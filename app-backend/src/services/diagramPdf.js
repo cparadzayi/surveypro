@@ -1170,6 +1170,11 @@ export async function generateDiagramPDF(options, logger) {
           const pa = tf(a), pb = tf(b)
           // Where a connecting ray already runs along this edge, the ray wins.
           if (alreadyDrawnAlong([pa.px, pa.py], [pb.px, pb.py], connRays, rayTol)) continue
+          // A boundary two neighbours share is drawn once: drawn by both, walked opposite ways, the two
+          // dash patterns filled each other's gaps and it printed solid (Scenic 1, stand 1343: 1344A-REMA,
+          // the 1344/1694 boundary running on from B).
+          if (alreadyDrawnAlong([pa.px, pa.py], [pb.px, pb.py],
+            neighbourSegs.map(([p, q]) => ({ tail: [p.px, p.py], tip: [q.px, q.py] })), rayTol)) continue
           doc.moveTo(pa.px, pa.py).lineTo(pb.px, pb.py)
           neighbourSegs.push([pa, pb])
         }

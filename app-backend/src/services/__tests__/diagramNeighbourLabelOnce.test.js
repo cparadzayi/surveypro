@@ -98,3 +98,29 @@ describe('only abutting neighbours, and offshoots beside a connection', () => {
     expect(stubAlongRay(b, [0, -10], ray)).toBe(false)
   })
 })
+
+// Scenic 1, stand 1343: the 1344/1694 boundary running on from B was drawn by both neighbours, walked opposite
+// ways, so the dashes filled each other's gaps and the offshoot printed solid.
+describe('a boundary two neighbours share is drawn once', () => {
+  const sq = (id, stand, y0, x0) => ({ type: 'Feature', properties: { id, stand, designation: stand, area_m2: 10000 },
+    geometry: { type: 'Polygon', coordinates: [[[y0, x0], [y0 + 100, x0], [y0 + 100, x0 + 100], [y0, x0 + 100], [y0, x0]]] } })
+  test('one dashed segment along the shared line, not two', async () => {
+    // subject S at the origin; N1 and N2 north of it, side by side, sharing the line y = 2144050
+    const S = sq('S', '1', 2144000, 85000)
+    const N1 = { ...sq('N1', '2', 2144000, 85100), geometry: { type: 'Polygon', coordinates: [[[2144000, 85100], [2144050, 85100], [2144050, 85200], [2144000, 85200], [2144000, 85100]]] } }
+    const N2 = { ...sq('N2', '3', 2144050, 85100), geometry: { type: 'Polygon', coordinates: [[[2144050, 85100], [2144100, 85100], [2144100, 85200], [2144050, 85200], [2144050, 85100]]] } }
+    const out = await generateDiagramPDF({ parcels: { type: 'FeatureCollection', features: [S, N1, N2] },
+      metadata: { subjectParcelId: 'S', designation: '1', centralMeridian: 29 }, projection: 'EPSG:22289',
+      scale: 'auto', sheetSize: 'A4', recordOps: true }, { info() {}, warn() {}, error() {} })
+    const segs = out.ops.filter((o) => o.layer === 'NEIGHBOURS' && o.type === 'stroke')
+      .flatMap((o) => o.pts.slice(1).map((q, k) => [o.pts[k], q]))
+    expect(segs.length).toBeGreaterThan(0)
+    const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 0.5
+    let twice = 0
+    for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+      const [a, b] = segs[i], [c, d] = segs[j]
+      if ((same(a, c) && same(b, d)) || (same(a, d) && same(b, c))) twice++
+    }
+    expect(twice).toBe(0)
+  })
+})

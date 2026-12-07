@@ -754,9 +754,11 @@ function renderOnce(spec) {
   const panelW = L.panel.x1 - L.panel.x0;
   const panelH = L.panel.y1 - L.panel.y0;
   const scaleIndex = (s) => STANDARD_SCALES.indexOf(s);
+  /** The scale denominator an extent needs to fit the panel, before rounding to a prescribed rung. */
+  const needScale = (b) => Math.max((b.e1 - b.e0) / panelW, (b.n1 - b.n0) / panelH)
+    * 1000 * FIGURE_BREATHING;
   const pickScale = (b) => {
-    const need = Math.max((b.e1 - b.e0) / panelW, (b.n1 - b.n0) / panelH)
-      * 1000 * FIGURE_BREATHING;
+    const need = needScale(b);
     const fit = STANDARD_SCALES.find((s) => s >= need) ?? STANDARD_SCALES.at(-1);
     // The finest scale the figure fits at, but never finer than the one that
     // discharges the compilation-plot requirement. 1:2500 is itself prescribed,
@@ -799,35 +801,62 @@ function renderOnce(spec) {
    *  beside the survey's footprint, out of range of any figure scale). Empty on
    *  an ordinary sheet, so nothing is reserved or skipped. */
   const extensionNames = new Set();
-  if (scale === 'auto' || scale == null) {
-    const scaleAll = pickScale(bbAll);
-    let bbMain = bbAll, scaleMain = scaleAll, remote = [];
-    if (holdNames.size > 0) {
-      // The survey's own ground: the ring vertices, padded by up to a tenth of
-      // its size but never more than 150 m, never less than 30 m. A reference
-      // mark inside that band is part of the survey's fabric and stays on the
-      // figure; one beyond it is the outlier the merged map exists for.
-      const ringPts = [...holdNames].map((n) => byName.get(n)).filter(Boolean);
-      const re0 = Math.min(...ringPts.map((p) => p.e)),
-        re1 = Math.max(...ringPts.map((p) => p.e)),
-        rn0 = Math.min(...ringPts.map((p) => p.n)),
-        rn1 = Math.max(...ringPts.map((p) => p.n));
-      const pad = Math.min(150, Math.max(30,
-        Math.max(re1 - re0, rn1 - rn0) * 0.10));
-      const withinPad = (e, n) => e >= re0 - pad && e <= re1 + pad
-        && n >= rn0 - pad && n <= rn1 + pad;
-      const mainNames = [...byName.values()]
-        .filter((b) => holdNames.has(b.name) || withinPad(b.e, b.n));
-      const mainPts = mainNames.map((b) => [b.e, b.n]).concat(extraPts);
-      bbMain = {
+  /** Whether an extent, centred in the plan panel as the figure is, stays inside the neat line at 1:scale. A mark
+   *  outside the panel but inside the neat line is still on the sheet; one past the neat line is lost. */
+  const onSheetAt = (b, s) => {
+    const cx = (L.panel.x0 + L.panel.x1) / 2, cy = (L.panel.y0 + L.panel.y1) / 2, B = L.border;
+    return ((b.e1 - b.e0) * 1000) / s <= 2 * Math.min(cx - B.x0, B.x1 - cx)
+      && ((b.n1 - b.n0) * 1000) / s <= 2 * Math.min(cy - B.y0, B.y1 - cy);
+  };
+  /** Set aside the marks beyond the survey's band, nearest first, keeping each while `keeps(extent)` holds. */
+  const keepNearest = (bbMain, remote, keeps) => {
+    const gapTo = (b) => Math.hypot(
+      Math.max(bbMain.e0 - b.e, 0, b.e - bbMain.e1), Math.max(bbMain.n0 - b.n, 0, b.n - bbMain.n1));
+    let bbKept = bbMain;
+    for (const b of [...remote].sort((p, q) => gapTo(p) - gapTo(q))) {
+      const grown = {
+        e0: Math.min(bbKept.e0, b.e), e1: Math.max(bbKept.e1, b.e),
+        n0: Math.min(bbKept.n0, b.n), n1: Math.max(bbKept.n1, b.n),
+      };
+      if (keeps(grown)) bbKept = grown;
+      else extensionNames.add(b.name);
+    }
+    return bbKept;
+  };
+  /** The survey's own ground: the ring vertices, padded by up to a tenth of
+   *  its size but never more than 150 m, never less than 30 m. A reference
+   *  mark inside that band is part of the survey's fabric and stays on the
+   *  figure; one beyond it (`remote`) is the outlier the merged map exists for. */
+  const surveyBand = () => {
+    const ringPts = [...holdNames].map((n) => byName.get(n)).filter(Boolean);
+    const re0 = Math.min(...ringPts.map((p) => p.e)),
+      re1 = Math.max(...ringPts.map((p) => p.e)),
+      rn0 = Math.min(...ringPts.map((p) => p.n)),
+      rn1 = Math.max(...ringPts.map((p) => p.n));
+    const pad = Math.min(150, Math.max(30,
+      Math.max(re1 - re0, rn1 - rn0) * 0.10));
+    const withinPad = (e, n) => e >= re0 - pad && e <= re1 + pad
+      && n >= rn0 - pad && n <= rn1 + pad;
+    const mainPts = [...byName.values()]
+      .filter((b) => holdNames.has(b.name) || withinPad(b.e, b.n))
+      .map((b) => [b.e, b.n]).concat(extraPts);
+    return {
+      bbMain: {
         e0: Math.min(...mainPts.map((p) => p[0])),
         e1: Math.max(...mainPts.map((p) => p[0])),
         n0: Math.min(...mainPts.map((p) => p[1])),
         n1: Math.max(...mainPts.map((p) => p[1])),
-      };
+      },
+      remote: [...byName.values()]
+        .filter((b) => !holdNames.has(b.name) && !withinPad(b.e, b.n)),
+    };
+  };
+  if (scale === 'auto' || scale == null) {
+    const scaleAll = pickScale(bbAll);
+    let bbMain = bbAll, scaleMain = scaleAll, remote = [];
+    if (holdNames.size > 0) {
+      ({ bbMain, remote } = surveyBand());
       scaleMain = pickScale(bbMain);
-      remote = [...byName.values()]
-        .filter((b) => !holdNames.has(b.name) && !withinPad(b.e, b.n));
     }
     if (remote.length > 0 && scaleIndex(scaleMain) < scaleIndex(scaleAll)) {
       // The split is decided for the outlier that costs the scale, not for every mark beyond the band: a
@@ -835,21 +864,20 @@ function renderOnce(spec) {
       // a couple of hundred metres out on a sheet with room to spare, were set aside with DB, 700 m away,
       // and sent to a map of their own for no reason). The nearest are tried first and each is kept while
       // the figure still draws at the main scale with it.
-      const gapTo = (b) => Math.hypot(
-        Math.max(bbMain.e0 - b.e, 0, b.e - bbMain.e1), Math.max(bbMain.n0 - b.n, 0, b.n - bbMain.n1));
-      let bbKept = bbMain;
-      for (const b of [...remote].sort((p, q) => gapTo(p) - gapTo(q))) {
-        const grown = {
-          e0: Math.min(bbKept.e0, b.e), e1: Math.max(bbKept.e1, b.e),
-          n0: Math.min(bbKept.n0, b.n), n1: Math.max(bbKept.n1, b.n),
-        };
-        if (pickScale(grown) === scaleMain) bbKept = grown;
-        else extensionNames.add(b.name);
-      }
-      bb = bbKept;
+      bb = keepNearest(bbMain, remote, (grown) => pickScale(grown) === scaleMain);
       scale = scaleMain;
     } else {
       scale = scaleAll;
+    }
+  } else if (holdNames.size > 0 && !onSheetAt(bbAll, scale)) {
+    // The surveyor's scale is kept, so a mark that cannot be drawn at it is the one that gives way: the same band
+    // and nearest-first rule as above, each mark kept while the drawing still stays inside the neat line. The
+    // whole extent used to be centred regardless: generateWorkingPlan judged the paper by the AUTO render, which
+    // set DB (Scenic 1, 455 m beyond SLE) aside, then drew at the fixed 1:2500 centred on the stands AND DB, so the
+    // stands ran off the top of the sheet and DB off the bottom.
+    const { bbMain, remote } = surveyBand();
+    if (remote.length > 0 && onSheetAt(bbMain, scale)) {
+      bb = keepNearest(bbMain, remote, (grown) => onSheetAt(grown, scale));
     }
   }
   const mm = (v) => (v * scale) / 1000;              // paper mm -> ground metres

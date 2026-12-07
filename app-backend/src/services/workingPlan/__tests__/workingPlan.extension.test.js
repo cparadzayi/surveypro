@@ -285,6 +285,30 @@ describe('generateWorkingPlan — the divided figure', () => {
     expect(texts(out.dxf, 'BEACON-TEXT')).toContain('R2')
   })
 
+  test('an explicit scale the far mark cannot share: the mark gives way, the figure stays on the sheet', () => {
+    // Scenic 1 at the surveyor's 1:2500: DB, 455 m beyond the stands, cannot be drawn on the same A4 sheet at
+    // that scale. The paper was chosen by the AUTO render (which sets such a mark aside), then the sheet was
+    // drawn at 1:2500 centred on the stands AND the mark, so the stands ran off the top and the mark off the
+    // bottom. Now the mark goes to the outlying-marks map and the figure is centred on the survey.
+    const out = generateWorkingPlan({
+      ...survey([{ name: 'DB', X: 2144700, Y: -85650, symbol: 'found', label: 'auto' }]),
+      scale: 2500,
+    })
+    expect(out.scale).toBe(2500)
+    expect(out.sheetSize).toBe('A4')
+    expect(texts(out.dxf, 'BEACON-TEXT')).not.toContain('DB')
+    expect(texts(out.dxf, 'INSET')).toContain('DB')
+    // the ring's four corners stand inside the neat line
+    const border = sheetBorder(out.dxf)
+    const xs = border.map((p) => p[0]), ys = border.map((p) => p[1])
+    const corners = inserts(out.dxf)
+    expect(corners).toHaveLength(4)
+    for (const [x, y] of corners) {
+      expect(x).toBeGreaterThan(Math.min(...xs)); expect(x).toBeLessThan(Math.max(...xs))
+      expect(y).toBeGreaterThan(Math.min(...ys)); expect(y).toBeLessThan(Math.max(...ys))
+    }
+  })
+
   test('carries the control, and the far marks that would flatten the survey map, on the trig map to a stated scale', () => {
     // A trig ten kilometres out is carried on the locality map, plotted at a true scale; so is a far mark
     // whose distance would push the outlying-marks map a prescribed scale coarser. The marks that can share

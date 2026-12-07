@@ -923,6 +923,17 @@ watch(points, () => {
 
 onMounted(async () => {
   if (props.embedded) return   // workflow reloads via its own existing-beacons path
+  // A network handed over by another module (Cape to Lo) is the one to compare: it is saved to the project in
+  // place of the earlier one, not replaced by it.
+  const handed = store.takeHandoff()
+  if (handed) {
+    importMsg.value = { ok: true, text: `Loaded ${handed.count} beacons from ${handed.from}.` }
+    if (activeProjectId.value) {
+      await persistNetwork()
+      if (lastSavedSnapshot) importMsg.value.text += ' Saved to project database.'
+    }
+    return
+  }
   const pid = activeProjectId.value
   if (!pid) return
   try {

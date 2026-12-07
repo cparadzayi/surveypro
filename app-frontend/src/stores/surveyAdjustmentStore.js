@@ -23,6 +23,9 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
   const method  = ref('coords')
   const result = ref(null)    // { method, pts, ... } per-mode shape
   const error  = ref(null)    // string | null
+  // A network handed over by another module (Cape to Lo): { from: string } until the comparison screen takes it,
+  // so the screen does not replace it with the network saved to the project.
+  const handoff = ref(null)
 
   // ── ACTIONS ────────────────────────────────────────────────────────────────
   function addPoint() {
@@ -58,7 +61,7 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
    * @param {Array<{name, yH, xH, yS, xS}>} rows  Parsed beacon rows
    *   (Y = Westing, X = Southing — Cape Lo).
    */
-  function setPoints(rows) {
+  function setPoints(rows, from = null) {
     points.value = rows.map((r, i) => ({
       id: i + 1,
       name: r.name,
@@ -68,6 +71,14 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
     nextId = rows.length + 1
     result.value = null
     error.value  = null
+    handoff.value = from ? { from, count: rows.length } : null
+  }
+
+  /** The handed-over network's note, once; null when the points were not handed over. */
+  function takeHandoff() {
+    const h = handoff.value
+    handoff.value = null
+    return h
   }
 
   function setSurveyClass(c) {
@@ -142,9 +153,9 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
   // ── EXPOSE ─────────────────────────────────────────────────────────────────
   return {
     // state
-    points, sigma0, critW, surveyClass, sigma0Auto, method, result, error,
+    points, sigma0, critW, surveyClass, sigma0Auto, method, result, error, handoff,
     // actions
-    addPoint, removePoint, updatePoint, loadSample, setPoints,
+    addPoint, removePoint, updatePoint, loadSample, setPoints, takeHandoff,
     setSurveyClass, setSigma0, setCheckMethod, compute,
   }
 })

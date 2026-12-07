@@ -8,7 +8,10 @@
 import { defineStore } from 'pinia'
 import { listCoordinatePoints } from '../services/spatial'
 
-export type WorkingPointSource = 'survey' | 'layer' | 'typed' | 'polar' | 'intersection' | 'comparison' | 'historical'
+export type WorkingPointSource = 'survey' | 'layer' | 'typed' | 'polar' | 'intersection' | 'comparison' | 'historical' | 'legacy'
+
+/** The suffix that names a legacy (Cape) beacon carried onto Lo by the Cape to Lo module. */
+export const LEGACY_SUFFIX = ' (legacy)'
 
 /** The suffix that names a beacon's historical (original survey) position among the working points. */
 export const HISTORICAL_SUFFIX = ' (hist)'

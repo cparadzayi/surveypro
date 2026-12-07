@@ -1,5 +1,6 @@
 import { describe, test, expect } from '@jest/globals'
-import { generateDiagramPDF, contiguousLabels, connectionReachExtent, beaconDescriptionHeight } from '../diagramPdf.js'
+import { generateDiagramPDF, contiguousLabels, connectionReachExtent, beaconDescriptionHeight, stubAlongRay } from '../diagramPdf.js'
+import { touchesSubject } from '../diagram/neighbourBuffer.js'
 
 // Examiners' note (Scenic 1, SR 236/2026): the stand east of 1694 was lettered on the side it shares AND named
 // again from its own outline, so the diagram read as two properties.
@@ -77,5 +78,23 @@ describe('room for connections and wrapped beacon descriptions', () => {
     expect(beaconDescriptionHeight(short, 120)).toBe(33)
     expect(beaconDescriptionHeight(long, 120)).toBeGreaterThan(33)
     expect(beaconDescriptionHeight([short[0]], 120)).toBe(22)
+  })
+})
+
+// Scenic 1, stand 1345 (examiner and surveyor): 1694, 7,41 m off beyond 1344, was named as an abutter; and
+// the 973/road boundary leaving B got no offshoot because B carries the SLE -> DB connection.
+describe('only abutting neighbours, and offshoots beside a connection', () => {
+  const subj = [[0, 0], [100, 0], [100, 100], [0, 100]]
+  test('a neighbour sharing a side or a corner touches; one 7,41 m off does not', () => {
+    expect(touchesSubject([[100, 0], [200, 0], [200, 100], [100, 100], [100, 0]], subj)).toBe(true)
+    expect(touchesSubject([[100, 100], [200, 100], [200, 200], [100, 200], [100, 100]], subj)).toBe(true)
+    expect(touchesSubject([[107.41, 0], [200, 0], [200, 100], [107.41, 100], [107.41, 0]], subj)).toBe(false)
+  })
+  test('a stub is dropped only when it runs along the ray', () => {
+    const b = [0, 0], ray = { px: 0, py: 100 }
+    expect(stubAlongRay(b, [0, 10], ray)).toBe(true)
+    expect(stubAlongRay(b, [3, 10], ray)).toBe(true)
+    expect(stubAlongRay(b, [10, 3], ray)).toBe(false)
+    expect(stubAlongRay(b, [0, -10], ray)).toBe(false)
   })
 })

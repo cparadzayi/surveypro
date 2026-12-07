@@ -117,6 +117,18 @@ function distPointToRing(p, ring) {
 }
 
 /**
+ * Does this neighbour touch the subject? True when a corner of either ring lies on the other's boundary
+ * (within `tol` metres, the slop of a lodged coordinate). Parcels sharing a side or a corner always have one.
+ * `neighbourRing` is raw GeoJSON, `subjectYX` a normalized [y,x] ring.
+ */
+export function touchesSubject(neighbourRing, subjectYX, tol = 0.05) {
+  const nb = dropClose((neighbourRing ?? []).map((p) => normalizeCapeLoYX(p[0], p[1])))
+  const subj = dropClose(subjectYX ?? [])
+  if (nb.length < 2 || subj.length < 2) return false
+  return nb.some((p) => distPointToRing(p, subj) <= tol) || subj.some((p) => distPointToRing(p, nb) <= tol)
+}
+
+/**
  * Edges of a clipped strip that lie on the ORIGINAL neighbour boundary — the real
  * cadastral edges — excluding the buffer clip line (the artificial outer edge of
  * the clip polygon). `stripRing` is a normalized [y,x] ring (clip output);

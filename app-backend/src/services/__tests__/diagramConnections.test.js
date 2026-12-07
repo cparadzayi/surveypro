@@ -28,6 +28,8 @@ const beacons = {
   features: [
     bcn('62Bx', 0, 0), bcn('1B', 0, 60), bcn('1A', 80, 60), bcn('62Ax', 80, 0),
     bcn('PARENT', 400, 300),
+    // straight on from C through B, the way B's abutment stub on side AB runs
+    bcn('ONLINE', -110, 60),
   ],
 }
 const base = {
@@ -92,17 +94,19 @@ describe('connecting data — DXF', () => {
     expect(p[3]).toEqual(p[2])
   })
 
-  test('drops the abutment stub at a beacon that carries a connection', async () => {
-    // Two marks on one beacon make two different claims a reader cannot tell
-    // apart. Side AB abuts at B, which is also where the connection leaves.
+  test('drops the abutment stub where it would run along the connection', async () => {
+    // Two marks one way from one beacon make two different claims a reader
+    // cannot tell apart. Side AB abuts at B, and the connection leaves B the
+    // way the stub would run.
     const ann = [{ side: 'AB', role: 'contiguous', label: 'REM.', end: 'to' }]
     const lines = async (metadata) => entities(
       (await generateDiagramDXF({ ...base, metadata }, logger)).dxfBuffer.toString('utf8'),
       'LINE', 'ADJOINING').length
 
     const stubOnly = await lines({ ...base.metadata, sideAnnotations: ann })
-    const connOnly = await lines(withConn().metadata)
-    const both = await lines(withConn({ sideAnnotations: ann }).metadata)
+    const along = { connections: [{ fromBeacon: '1B', toBeacon: 'ONLINE', distanceM: 110 }] }
+    const connOnly = await lines(withConn(along).metadata)
+    const both = await lines(withConn({ ...along, sideAnnotations: ann }).metadata)
 
     expect(stubOnly).toBeGreaterThan(0)            // one stub, cut into dashes
     expect(connOnly).toBeGreaterThan(0)            // a dashed shaft, likewise
@@ -115,9 +119,21 @@ describe('connecting data — DXF', () => {
     // and the neighbour is still named -- it stops being marked twice, not
     // stops being identified
     const t = (await generateDiagramDXF(
-      { ...base, metadata: withConn({ sideAnnotations: ann }).metadata }, logger,
+      { ...base, metadata: withConn({ ...along, sideAnnotations: ann }).metadata }, logger,
     )).dxfBuffer.toString('utf8')
     expect(entities(t, 'TEXT', 'ADJOINING').map((d) => (d['1'] || [''])[0])).toContain('REM.')
+  })
+
+  test('keeps the abutment stub where the connection leaves the beacon another way', async () => {
+    // Scenic 1, stand 1345: B's connection runs on to DB, the 973/road boundary
+    // leaves B the other way; the examiner wanted that boundary's offshoot.
+    const ann = [{ side: 'AB', role: 'contiguous', label: 'REM.', end: 'to' }]
+    const lines = async (metadata) => entities(
+      (await generateDiagramDXF({ ...base, metadata }, logger)).dxfBuffer.toString('utf8'),
+      'LINE', 'ADJOINING').length
+    const stubOnly = await lines({ ...base.metadata, sideAnnotations: ann })
+    const connOnly = await lines(withConn().metadata)
+    expect(await lines(withConn({ sideAnnotations: ann }).metadata)).toBe(stubOnly + connOnly)
   })
 
   test('dashes the connection shaft, as the stub it replaces was dashed', async () => {

@@ -11,7 +11,7 @@ import {
 } from './diagram/diagramLayout.js'
 import { offsetPolygonPt } from './diagram/offsetPolygon.js'
 import { recordPdfOps } from './diagram/pdfOps.js'
-import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges } from './diagram/neighbourBuffer.js'
+import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges, touchesSubject } from './diagram/neighbourBuffer.js'
 import { sharpVertices, insetDenominator, planDetailInset } from './diagram/detailInset.js'
 import { placeVertexLabel } from './diagram/vertexLabel.js'
 import { edgeStrip } from './diagram/edgeStrip.js'
@@ -405,6 +405,17 @@ function drawConnections(doc, ctx) {
   }
 }
 
+/** A contiguous stub and a connection ray leaving the same beacon within this angle are one mark to a reader. */
+const STUB_RAY_CLASH_DEG = 30
+/** Whether the stub corner -> tip runs along the ray from the corner toward `to` (page points). */
+export function stubAlongRay(corner, tip, to) {
+  const sx = tip[0] - corner[0], sy = tip[1] - corner[1]
+  const rx = to.px - corner[0], ry = to.py - corner[1]
+  const sl = Math.hypot(sx, sy), rl = Math.hypot(rx, ry)
+  if (!(sl > 0) || !(rl > 0)) return true
+  return (sx * rx + sy * ry) / (sl * rl) >= Math.cos((STUB_RAY_CLASH_DEG * Math.PI) / 180)
+}
+
 /**
  * Draw adjoining features from metadata.sideAnnotations: burnt-sienna road strips,
  * blue servitude strips (of a defined ground width), and dashed contiguous stubs,
@@ -413,7 +424,7 @@ function drawConnections(doc, ctx) {
 function drawAdjoiningFeatures(doc, ctx, logger) {
   const {
     annotations, geometry, subjPt, subjCentroid, subjSegs, neighbourSegs,
-    denom, labelObstacles, boxToSegs, connected, bounds,
+    denom, labelObstacles, boxToSegs, connMarks = [], tf, bounds,
   } = ctx
   if (!Array.isArray(annotations) || annotations.length === 0) return
   const n = geometry.vertices.length
@@ -551,18 +562,23 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
       // Dashed outward stub at each abutting terminal (both when the neighbour spans the
       // side; one when it abuts near a single terminal). Which ends + the label anchor
       // come from the shared contiguousMarks helper.
-      // A terminal carrying a connecting-data ray gets no stub: two marks on
-      // one beacon make two different claims a reader cannot tell apart.
-      const marks = contiguousMarks(a, b, ann.end, {
-        from: connected?.has(geometry.vertices[i].letter),
-        to: connected?.has(geometry.vertices[(i + 1) % n].letter),
-      })
+      // A stub that would run along a connecting-data ray from the same beacon is
+      // dropped: two marks one way make two claims a reader cannot tell apart.
       const st = edgeStrip(a, b, CONTIG_STUB_PT, cen) // st[3]=a+out, st[2]=b+out
       // Each stub keeps the direction of the figure's own adjacent side (see continuedStubTip), not the
       // perpendicular to the side it abuts.
       const pa = subjPt[(i - 1 + n) % n], pb = subjPt[(i + 2) % n]
       const tipA = continuedStubTip(a, [pa.px, pa.py], st[3])
       const tipB = continuedStubTip(b, [pb.px, pb.py], st[2])
+      // Only a stub that runs along the ray (within STUB_RAY_CLASH_DEG) is one a reader cannot tell apart
+      // from it; a stub leaving the beacon another way is kept (Scenic 1, stand 1345: B's connection runs
+      // on south to DB, the 973/road boundary leaves B to the east).
+      const clashes = (letter, corner, tip) => connMarks.some((m) => m.fromLetter === letter
+        && stubAlongRay(corner, tip, tf(m.toYX)))
+      const marks = contiguousMarks(a, b, ann.end, {
+        from: clashes(geometry.vertices[i].letter, a, tipA),
+        to: clashes(geometry.vertices[(i + 1) % n].letter, b, tipB),
+      })
       // A stub whose line the neighbour's own boundary already draws is not
       // drawn again. The boundary says the neighbour is there AND where it
       // runs; the stub only said the first of those.
@@ -1016,7 +1032,7 @@ export async function generateDiagramPDF(options, logger) {
   const sidesTable = buildSidesTable(geometry, options.beacons)
   // Resolved before ANY of this is drawn. A connection decides things beyond its own mark: which beacons keep an
   // abutment stub, which neighbour edges it covers, and which beacons the Description of Beacons must name.
-  const { marks: connMarks, suppressed: connected } = resolveConnections({
+  const { marks: connMarks } = resolveConnections({
     geometry, beacons: options.beacons, connections: metadata.connections,
   })
   // The corners AND the beacons the connections tie to, each under its letter.
@@ -1123,7 +1139,9 @@ export async function generateDiagramPDF(options, logger) {
 
   // Abutting neighbours: clip to the 10 m buffer, faint outline + label at the
   // clipped strip. The whole-site OUTSIDE FIGURE parcel is excluded; parcels that
-  // don't reach the buffer clip to nothing and are omitted.
+  // don't reach the buffer clip to nothing and are omitted, and so is one that
+  // reaches the buffer without touching the figure: it does not abut (Scenic 1,
+  // stand 1345: 1694 stood 7,41 m off beyond 1344 and was named as if it did).
   doc.layer('NEIGHBOURS')
   doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
   const neighbourSegs = [] // drawn neighbour line segments (pt) — labels avoid these
@@ -1141,6 +1159,7 @@ export async function generateDiagramPDF(options, logger) {
     for (const nb of neighbours) {
       if (isOutsideFigureFeature(nb)) continue
       const nbRing = nb?.geometry?.coordinates?.[0] ?? []
+      if (!touchesSubject(nbRing, geometry.vertices.map((v) => [v.y, v.x]))) continue
       const strips = clipRingToPolygon(nbRing, buffer)
       if (!strips.length) continue
       // Draw only the real neighbour boundary edges within the buffer — not the
@@ -1212,7 +1231,7 @@ export async function generateDiagramPDF(options, logger) {
   drawAdjoiningFeatures(doc, {
     annotations: metadata.sideAnnotations,
     geometry, subjPt, subjCentroid, subjSegs, neighbourSegs, denom, labelObstacles, boxToSegs,
-    connected, bounds: layout.figure,
+    connMarks, tf, bounds: layout.figure,
   }, logger)
 
   // Continuous, well-defined black boundary on top of the band and of the road / servitude colour, so every side

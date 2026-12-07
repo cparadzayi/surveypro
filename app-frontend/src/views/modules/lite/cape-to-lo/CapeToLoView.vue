@@ -2,7 +2,7 @@
   <ModuleScaffold
     title="Lite • Cape to Lo"
     :breadcrumbs="[{ label: 'Home', to: '/' }, { label: 'Lite', to: '/modules/lite' }, { label: 'Cape to Lo' }]"
-    description="Legacy beacons in Cape roods or feet, carried to metres and onto Lo (trig) through common points of a survey tied to trig."
+    description="Legacy beacons in Cape roods or feet (or English feet), carried to metres and onto Lo (trig) through common points of a survey tied to trig."
     :tabs="ribbonTabs"
     @action="runRibbonAction"
   >
@@ -16,6 +16,7 @@
           <select v-model="unit" class="block rounded border px-2 py-1 text-sm">
             <option value="rood">Cape roods (1 rood = 12 Cape feet = {{ CAPE.ROOD_M }} m)</option>
             <option value="foot">Cape feet (1 ft = {{ CAPE.FOOT_M }} m)</option>
+            <option value="englishFoot">English feet (1 ft = {{ ENGLISH.FOOT_M }} m)</option>
             <option value="metre">Metres</option>
           </select>
         </label>
@@ -163,7 +164,7 @@ import { listCoordinatePoints } from '../../../../services/spatial'
 import { useLiteWorkingPointsStore, LEGACY_SUFFIX, HISTORICAL_SUFFIX } from '../../../../stores/liteWorkingPoints'
 import { useSurveyAdjustmentStore } from '../../../../stores/surveyAdjustmentStore'
 import {
-  CAPE, deriveLo, parseLegacyPoints, findLinkPoints, swingSeconds,
+  CAPE, ENGLISH, deriveLo, parseLegacyPoints, findLinkPoints, swingSeconds,
   type CapeUnit, type Frame, type Pt, type LoCandidate,
 } from '../../../../utils/capeToLo'
 

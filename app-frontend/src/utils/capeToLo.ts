@@ -13,13 +13,21 @@ export const CAPE = {
   MORGEN_M2: 8565.18047,
 } as const;
 
-export type CapeUnit = 'foot' | 'rood' | 'metre';
+/** English (imperial) measures, from the same table of conversion factors (Conversion factors IMP, 2015-01-03). */
+export const ENGLISH = {
+  FOOT_M: 0.304799472,
+  SQFOOT_M2: 0.092902718,
+  ACRE_M2: 4046.8424,
+} as const;
+
+/** 'foot' and 'rood' are Cape measure; 'englishFoot' is the English foot. */
+export type CapeUnit = 'foot' | 'rood' | 'englishFoot' | 'metre';
 export type Frame = 'plan' | 'lo';
 export interface Pt { name: string; a: number; b: number }          // a,b as recorded
 export interface Local { name: string; Y: number; X: number }      // Lo-signed local metres
 export interface Control { name: string; local: [number, number]; lo: [number, number] } // [Y,X]
 
-const factor = (u: CapeUnit) => (u === 'foot' ? CAPE.FOOT_M : u === 'rood' ? CAPE.ROOD_M : 1);
+const factor = (u: CapeUnit) => (u === 'foot' ? CAPE.FOOT_M : u === 'rood' ? CAPE.ROOD_M : u === 'englishFoot' ? ENGLISH.FOOT_M : 1);
 
 /** Step 1-2: Cape roods/feet -> metric, expressed in the Lo-signed local frame. */
 export function capeToLocal(pts: Pt[], unit: CapeUnit, frame: Frame): Local[] {

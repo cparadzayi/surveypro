@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { CAPE, capeToLocal, deriveLo, fitSimilarity, findLinkPoints, parseLegacyPoints, swingSeconds, toListed } from '../capeToLo'
+import { CAPE, ENGLISH, capeToLocal, deriveLo, fitSimilarity, findLinkPoints, parseLegacyPoints, swingSeconds, toListed } from '../capeToLo'
 
 // Hertfordshire: the old survey's beacons in Cape roods on the plan (E, N), linked to trig through 40 and FS2,
 // whose Lo co-ordinates come from a survey tied to trig.
@@ -18,6 +18,9 @@ describe('Cape measure to metric', () => {
     const [p] = capeToLocal([{ name: 'A', a: 10, b: 20 }], 'foot', 'plan')
     expect(p.Y).toBeCloseTo(-10 * CAPE.FOOT_M, 9)
     expect(p.X).toBeCloseTo(-20 * CAPE.FOOT_M, 9)
+    const [e] = capeToLocal([{ name: 'A', a: 10, b: 20 }], 'englishFoot', 'plan')
+    expect([e.Y, e.X]).toEqual([-10 * 0.304799472, -20 * 0.304799472])
+    expect(ENGLISH.SQFOOT_M2).toBeCloseTo(ENGLISH.FOOT_M ** 2, 8)
     const [q] = capeToLocal([{ name: 'A', a: 10, b: 20 }], 'metre', 'lo')
     expect([q.Y, q.X]).toEqual([10, 20])
   })

@@ -279,6 +279,14 @@
           </div>
         </div>
 
+        <!-- Properties at a beacon that the working plan does not draw (the examiners ask for them on the WP and its insets) -->
+        <div class="config-group" role="group" aria-labelledby="cfg-wp-abutters-label">
+          <label class="config-label" id="cfg-wp-abutters-label" for="plan-wp-abutters">Working plan: abutting properties at beacons</label>
+          <p class="text-xs text-gray-500 mb-1">One beacon per line, names separated by ';'. Start a name with N, NE, E, SE, S, SW, W or NW to put it on that side. Parcels drawn on the plan are named already.</p>
+          <textarea id="plan-wp-abutters" v-model="beaconAbuttersText" rows="4" class="config-input font-mono text-xs"
+            placeholder="DB: S Sebanga Park Township&#10;SLE: SE Road; E Shurugwi Township" @change="persistSideAnnotations" />
+        </div>
+
         </div>
 
         <div id="cfg-panel-layers" v-show="configTab === 'layers'" role="tabpanel" aria-labelledby="cfg-tab-layers">
@@ -476,7 +484,7 @@ import { listAdoptedBeacons } from '@/services/adoptedBeacons'
 import { saveDocument, getOutputManifest, supersedeDocument } from '@/services/documentStorage'
 import { coordinatesChangedAt, outdatedDiagrams, DIAGRAM_DIR, type DiagramFormat } from './diagramFreshness'
 import { generateWorkingPlanDXF, generateWorkingPlanPDF } from '@/services/workingPlan'
-import { buildWorkingPlanSpec, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames } from './workingPlanSpec'
+import { buildWorkingPlanSpec, parseBeaconAbutters, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames } from './workingPlanSpec'
 import { useComprehensivePDF } from '@/composables/useComprehensivePDF'
 import { dispensationFromWorkflow } from '@/composables/useDispensationCertificate'
 import { dsgCertificateFromWorkflow } from '@/composables/useDSGCertificate'
@@ -808,6 +816,8 @@ const { updateSurveyProject } = useSurveyors()
 const officeNumbers = ref<OfficeNumbers>(officeNumbersFrom(null))
 let savedOfficeNumbers: OfficeNumbers = officeNumbersFrom(null)
 const diagramSgNumbers = ref<Record<string, string>>({})
+// The working plan's abutting properties at beacons, as the surveyor typed them (parseBeaconAbutters reads it).
+const beaconAbuttersText = ref('')
 // General Plan: the number the office gave each sheet, by sheet number.
 const gpSheetNumbers = ref<Record<string, string>>({})
 const gpSheetRows = computed(() =>
@@ -2614,6 +2624,7 @@ async function persistSideAnnotations() {
         diagramSgNumbers: diagramSgNumbers.value,
         gpSheetNumbers: gpSheetNumbers.value,
         gpSheetCodes: gpSheetCodes.value,
+        beaconAbutters: beaconAbuttersText.value,
       },
     })
   } catch (e: any) {
@@ -2671,6 +2682,7 @@ async function loadSideAnnotations() {
     diagramSgNumbers.value = hydrateDiagramSgNumbers(ws?.step_data?.['survey-plan']?.diagramSgNumbers)
     gpSheetNumbers.value = hydrateDiagramSgNumbers(ws?.step_data?.['survey-plan']?.gpSheetNumbers)
     gpSheetCodes.value = hydrateDiagramSgNumbers(ws?.step_data?.['survey-plan']?.gpSheetCodes)
+    { const t = ws?.step_data?.['survey-plan']?.beaconAbutters; if (typeof t === 'string') beaconAbuttersText.value = t }
     const savedLabels = ws?.step_data?.['survey-plan']?.subjectLabels
     const labels: Record<string, SubjectLabelState> = {}
     if (savedLabels && typeof savedLabels === 'object') {
@@ -5104,6 +5116,9 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
       // Sides tagged `contiguous` name the neighbouring properties, which the
       // working plan letters just outside the boundary they abut.
       sideAnnotations: sideAnnotationsBySubject.value,
+      // Properties the surveyor names at a beacon that the sheet does not draw (examiners: "add abutting property
+      // south of beacon DB on the WP inset").
+      beaconAbutters: parseBeaconAbutters(beaconAbuttersText.value),
     })
   }
 }
@@ -5672,6 +5687,7 @@ async function generateComprehensivePDF() {
       instrumentBaseSerial: surveyorInfo.instrumentBaseSerial || '',
       instrumentRoverSerial: surveyorInfo.instrumentRoverSerial || '',
       alignment,
+      loZone: config.value.centralMeridian,
     }
 
     // Party-wall servitude rows for the Field Book and Calculations tables: the

@@ -138,3 +138,23 @@ describe('report on survey narrative content', () => {
     expect(raw).not.toContain('equipment');
   });
 });
+// Examiners' note (Scenic 1, SR 236/2026): "Add Lo system to Report on Survey".
+describe('the Survey based on line states the Lo system', () => {
+  const base = {
+    surveyorName: 'C. Paradzayi', licenseNumber: 'PLS 1', firm: 'SurveyPro', address: 'Gweru',
+    surveyDate: '2026-09-30', surveyOf: 'STAND 1694', district: 'Selukwe', assistant: 'N/A',
+  };
+  it('prints "Lo 29° through Trigonometrical beacons" for a Lo 29 survey', async () => {
+    const { pdf } = await generateNarrativeReportOnSurveyPDF(reportData, { ...base, loZone: 29 });
+    const raw = await rawPdfText(pdf);
+    expect(raw).toMatch(/Lo 29\xb0 through Trigonometrical beacons/);
+  });
+  it('states nothing when the zone is unknown, and never for a local-system survey', async () => {
+    const none = await rawPdfText((await generateNarrativeReportOnSurveyPDF(reportData, { ...base })).pdf);
+    expect(none).not.toMatch(/Lo \d+\xb0/);
+    const local = { ...reportData, surveyBasis: { trigStations: false, townSurveyMarks: false, officialControlPoints: false,
+      previousSurvey: false, localSystem: true, localSystemDetails: { baseMeasurementComparison: 'Base compared with tape', trueNorthMethod: 'Sun observation' } } } as any;
+    const raw = await rawPdfText((await generateNarrativeReportOnSurveyPDF(local, { ...base, loZone: 29 })).pdf);
+    expect(raw).not.toMatch(/Lo 29\xb0/);
+  });
+});

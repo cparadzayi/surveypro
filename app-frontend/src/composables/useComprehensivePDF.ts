@@ -29,6 +29,8 @@ export interface NarrativeReportOptions {
   assistant?: string
   /** SI 727 para (5) results, stated in the report's Beacons on line paragraph. */
   alignment?: import('../../../app-shared/beaconAlignment').AlignmentResult[]
+  /** The Lo system (central meridian) the "Survey based on" line states. */
+  loZone?: number | string | null
 }
 
 export interface ComprehensivePDFOptions {

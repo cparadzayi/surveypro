@@ -925,7 +925,8 @@ const buildReportPdf = async () => {
     standNames: designation.standNames,
     instrumentDescription: workflowState.surveyorInfo.instrumentDescription || '',
     instrumentBaseSerial: workflowState.surveyorInfo.instrumentBaseSerial || '',
-    instrumentRoverSerial: workflowState.surveyorInfo.instrumentRoverSerial || ''
+    instrumentRoverSerial: workflowState.surveyorInfo.instrumentRoverSerial || '',
+    loZone: (workflowState.projectInfo as any)?.centralMeridian,
   }
 
   // The S.R. number the office issued, as saved with the project, wins over whatever this report holds

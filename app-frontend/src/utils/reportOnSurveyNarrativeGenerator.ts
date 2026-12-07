@@ -33,6 +33,14 @@ export interface ReportGenerationOptions {
   instrumentRoverSerial?: string;
   /** SI 727 para (5): new beacons on the parent boundary and their displacement from it. */
   alignment?: AlignmentResult[];
+  /** The Lo system the survey is co-ordinated on (central meridian, e.g. 29): "Survey based on Lo 29° through ...". */
+  loZone?: number | string | null;
+}
+
+/** "Lo 29°" for a valid Zimbabwe zone (25-33, odd), else '' -- the system is stated only when it is known. */
+export function loSystemPhrase(zone: number | string | null | undefined): string {
+  const n = Number(String(zone ?? '').replace(/^\s*lo\s*/i, ''));
+  return Number.isInteger(n) && n >= 25 && n <= 33 && n % 2 === 1 ? `Lo ${n}°` : '';
 }
 
 /** Join a list in the practitioner-report manner: "A, B and C" (no serial comma). */
@@ -315,6 +323,13 @@ export class NarrativeReportOnSurveyGenerator {
       }
     }
     
+    // The examiners: the report must state the system the co-ordinates are on, in the sample's
+    // "Survey based on Lo 29° through Trigonometrical beacons ..." form.
+    // Only a survey tied to official control is on Lo; a local-system survey is not claimed to be.
+    const lo = loSystemPhrase(options.loZone);
+    const onOfficialControl = /^(Trigonometrical|Town Survey|Official Control|Previous Survey)/.test(narrativeText);
+    if (lo && onOfficialControl) narrativeText = `${lo} through ${narrativeText}`;
+
     if (!narrativeText) {
       narrativeText = 'Not specified.';
     }

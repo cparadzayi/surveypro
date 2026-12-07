@@ -214,13 +214,45 @@ function drawBeaconDescription(doc, layout, groups) {
     // All subject beacons share one description.
     doc.text(`All          : ${groups[0].description}`, R.x, R.y + 11)
   } else {
+    // Each group steps down by the height it took: a long one wraps ("A, B, ... G : 12mm iron peg in / concrete")
+    // and a fixed 11 pt step set the next group over its second line (Scenic 1, stand 973).
     let y = R.y + 11
     for (const g of groups) {
-      doc.text(`${g.names}  :  ${g.description}`, R.x, y, { width: R.width })
-      y += 11
+      const text = beaconGroupText(g)
+      doc.text(text, R.x, y, { width: R.width })
+      y += beaconGroupStep(doc, text, R.width)
     }
   }
   doc.restore()
+}
+
+const beaconGroupText = (g) => `${g.names}  :  ${g.description}`
+/** How far one description group moves the next down: the 11 pt row, plus each further line it wraps onto. */
+function beaconGroupStep(doc, text, width) {
+  doc.save().font('Helvetica-Bold').fontSize(DIAGRAM_FONTS.beacon)
+  const extra = doc.heightOfString(text, { width }) - doc.heightOfString('X', { width })
+  doc.restore()
+  return 11 + Math.max(0, extra)
+}
+/** The Description of Beacons block's height below its top: the caption row and every group as drawn. */
+export function beaconDescriptionHeight(groups, width) {
+  if (groups.length <= 1) return 22
+  measuringDoc ??= new PDFDocument()
+  return 11 + groups.reduce((t, g) => t + beaconGroupStep(measuringDoc, beaconGroupText(g), width), 0)
+}
+
+const normalisedName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
+
+/** The names lettered on contiguous sides of the subject (sideAnnotations), normalised for comparison. */
+export function contiguousLabels(annotations) {
+  const names = new Set()
+  const lists = Array.isArray(annotations) ? [annotations] : Object.values(annotations ?? {})
+  for (const list of lists) {
+    for (const a of Array.isArray(list) ? list : []) {
+      if (a?.role === 'contiguous' && normalisedName(a.label)) names.add(normalisedName(a.label))
+    }
+  }
+  return names
 }
 
 /** Centre of the remaining extent on the page, or null when the sheet has none.
@@ -250,6 +282,29 @@ function connectionRayLength(doc, m, from, to, denom) {
   const need = pad + tw + CONNECTION_TEXT_TO_HEAD_MM * PT_PER_MM + head
   const reach = Math.hypot(to.px - from.px, to.py - from.py)
   return Math.min(Math.max(CONNECTION_STUB_MM * PT_PER_MM, need), reach * 0.9)
+}
+
+let measuringDoc = null
+/**
+ * The figure's ground extent grown to take in each connection as drawn at 1:denom: the ray (connectionRayLength),
+ * the gap to the far beacon's letter and the letter itself, turned back into ground metres along the connection.
+ * Exported for testing.
+ */
+export function connectionReachExtent(extent, marks, denom) {
+  if (!marks?.length) return extent
+  measuringDoc ??= new PDFDocument()
+  const ptPerM = (PT_PER_MM * 1000) / denom
+  let { minY, maxY, minX, maxX } = extent
+  for (const m of marks) {
+    const dy = m.toYX[0] - m.fromYX[0], dx = m.toYX[1] - m.fromYX[1]
+    const L = Math.hypot(dy, dx)
+    if (!(L > 0)) continue
+    const ray = connectionRayLength(measuringDoc, m, { px: 0, py: 0 }, { px: L * ptPerM, py: 0 }, denom)
+    const reachM = Math.min(L, (ray + CONNECTION_TIP_LETTER_GAP_MM * PT_PER_MM + DIAGRAM_FONTS.label * 1.5) / ptPerM)
+    const y = m.fromYX[0] + (dy / L) * reachM, x = m.fromYX[1] + (dx / L) * reachM
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y); minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+  }
+  return { ...extent, minY, maxY, minX, maxX, widthM: maxY - minY, heightM: maxX - minX }
 }
 
 /**
@@ -695,7 +750,7 @@ function paintDetailInsets(doc, plans) {
     doc.restore()
     doc.font('Helvetica').fontSize(fs)
     for (const l of pl.labels) {
-      doc.fillColor(l.kind === 'name' ? '#555555' : '#000000').text(l.text, l.x, l.y, { lineBreak: false })
+      doc.fillColor('#000000').text(l.text, l.x, l.y, { lineBreak: false })
     }
     doc.save().lineWidth(1).strokeColor('#000000').circle(pl.c[0], pl.c[1], pl.R).stroke().restore()
     doc.save().dash(2, { space: 1.5 }).lineWidth(0.6).strokeColor('#000000')
@@ -975,7 +1030,7 @@ export async function generateDiagramPDF(options, logger) {
   // Visual bottom of the two blocks: the Approval text runs to APPROVED_CONTENT_H (three rows with the
   // signature gap), the beacon list to a heading + one row per description group; take the lower.
   const approvalContentH = APPROVED_CONTENT_H
-  const beaconContentH = 11 + Math.max(1, beaconGroups.length) * 11
+  const beaconContentH = beaconDescriptionHeight(beaconGroups, layout.beaconDesc.width)
   const blocksBottom = tableBottom + BEACON_DESC_GAP + Math.max(approvalContentH, beaconContentH)
   // Region for the figure + scale bar group: below the blocks, above the statement.
   // Centre the group with equal top/bottom margins; reserve the scale bar's band and
@@ -1003,8 +1058,23 @@ export async function generateDiagramPDF(options, logger) {
     y: layout.figure.y + (layout.figure.height - layout.northArrow.height) / 2,
   }
 
-  const { denom, label, escalatedFrom } = pickDiagramScale(extent, layout.figure, requestedScale)
-  const tf = makeTransform(extent, layout.figure, denom)
+  // A connection reaches past the figure by a fixed length on PAPER (its ray, distance, arrowhead and the far
+  // beacon's letter), which the ground extent does not know. From a corner on the edge of the figure box it ran onto
+  // the scale bar (Scenic 1: SLE -> DB, 455,67 m, straight down from the bottom corner). The figure is fitted with
+  // each connection's far end as it is drawn at the scale being tried; a changed scale changes that reach, so the
+  // fit is repeated until the scale settles.
+  const connectionExtent = (d) => connectionReachExtent(extent, connMarks, d)
+  let fitted = extent
+  let { denom, label, escalatedFrom } = pickDiagramScale(extent, layout.figure, requestedScale)
+  for (let i = 0; i < 4 && connMarks.length; i++) {
+    fitted = connectionExtent(denom)
+    const next = pickDiagramScale(fitted, layout.figure, requestedScale)
+    if (next.denom === denom) break
+    ;({ denom, label } = next)
+    escalatedFrom = next.escalatedFrom ?? escalatedFrom
+    fitted = connectionExtent(denom)
+  }
+  const tf = makeTransform(fitted, layout.figure, denom)
   logger?.info?.(
     `[Diagram] scale 1:${denom}` +
     (escalatedFrom ? ` (escalated from a requested 1:${escalatedFrom} that would not fit)` : '') +
@@ -1055,7 +1125,7 @@ export async function generateDiagramPDF(options, logger) {
   // clipped strip. The whole-site OUTSIDE FIGURE parcel is excluded; parcels that
   // don't reach the buffer clip to nothing and are omitted.
   doc.layer('NEIGHBOURS')
-  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#555555')
+  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
   const neighbourSegs = [] // drawn neighbour line segments (pt) — labels avoid these
   const neighbourLabels = [] // { anchor, text } drawn after the subject, placed outward
   const connRays = connMarks.map((m) => {
@@ -1192,9 +1262,14 @@ export async function generateDiagramPDF(options, logger) {
   // Neighbour stand labels: same outward (away from the subject centroid),
   // line-avoiding placement, clear of the drawn lines AND the vertex labels.
   doc.layer('NEIGHBOURS')
-  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#555555')
+  // Examiners (Scenic 1): "use one colour, black" -- the neighbours' names were grey beside black letters.
+  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
+  // A neighbour the surveyor already letters on a contiguous side ("973" along the side it shares) is not
+  // named a second time from its outline: the examiners read two "973"s as two properties.
+  const letteredNeighbours = contiguousLabels(metadata.sideAnnotations)
   for (const nl of neighbourLabels) {
     if (detailInsets.taken.has(nl.nb)) continue
+    if (letteredNeighbours.has(normalisedName(nl.text))) continue
     const labelW = doc.widthOfString(nl.text)
     const pos = placeVertexLabel(nl.anchor, subjCentroid, {
       beaconR: 0, gap: 1, labelW, labelH: DIAGRAM_FONTS.label, segments: subjSegs.concat(neighbourSegs, labelObstacles),
@@ -1230,7 +1305,7 @@ export async function generateDiagramPDF(options, logger) {
     perPt: denom * 0.000352778,
     figCenterPx: layout.figure.x + layout.figure.width / 2,
     figCenterPy: layout.figure.y + layout.figure.height / 2,
-    center: { x: -(extent.minY + extent.maxY) / 2, y: -(extent.minX + extent.maxX) / 2 },
+    center: { x: -(fitted.minY + fitted.maxY) / 2, y: -(fitted.minX + fitted.maxX) / 2 },
     page: { width: dims.width, height: dims.height },
   }
   return { pdfBuffer, scale: label, sheetSize, ground, ...(recorder ? { ops: recorder.ops } : {}) }

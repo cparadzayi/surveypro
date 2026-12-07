@@ -2099,8 +2099,34 @@ const crowded = crowdedClusters(
     }
     return out;
   };
+  /**
+   * The properties the SURVEYOR names at a beacon (spec.beaconAbutters, by beacon name): land the plan does
+   * not draw, such as the property south of a far found beacon or the township round a corner on the parent
+   * boundary. The examiners ask for them (Scenic 1: "add abutting property south of beacon DB on the WP inset").
+   * Each entry is "name" or { label, toward } with toward a compass point (N, NE, ... NW), which sets the side
+   * of the sign it is lettered on.
+   */
+  const ABUT_COMPASS = { E: 0, NE: 1, N: 2, NW: 3, W: 4, SW: 5, S: 6, SE: 7 };
+  const manualAbuttersOf = (b) => {
+    const list = spec.beaconAbutters?.[b.name];
+    if (!Array.isArray(list)) return [];
+    return list.map((e) => {
+      const label = String(typeof e === 'string' ? e : e?.label ?? '').trim();
+      const k = ABUT_COMPASS[String(typeof e === 'string' ? '' : e?.toward ?? '').trim().toUpperCase()];
+      return label ? { label, ...(k !== undefined ? { bearing: (k * Math.PI) / 4 } : {}) } : null;
+    }).filter(Boolean);
+  };
   /** [{ label, bearing? }] -- bearing in radians, ground axes (east 0, north +pi/2). */
   const abuttersOf = (b) => {
+    const derived = drawnAbuttersOf(b), manual = manualAbuttersOf(b);
+    const out = [...derived];
+    for (const m of manual) {
+      const i = out.findIndex((o) => o.label === m.label);
+      if (i < 0) out.push(m); else if (m.bearing !== undefined) out[i] = m;
+    }
+    return out;
+  };
+  const drawnAbuttersOf = (b) => {
     const on = abutShapes.filter((p) => p.ring.includes(b.name) && p.label);
     if (on.length) {
       return on.map((p) => ({
@@ -2550,7 +2576,13 @@ const crowded = crowdedClusters(
       // The abutting properties of a found or placed beacon, each lettered on the side of the sign
       // it lies toward (its true bearing), turned aside in steps until clear of the name and of its
       // fellows. A detail's marks are spread, but their bearings to the parcels are the real ones.
-      if (!plain && ABUT_SYMBOLS.has(b.symbol ?? 'peg') && wedges.length === 0) {
+      // With a wedge diagram, only the names the surveyor added that no wedge already shows (the road and the
+      // township round SLE of Scenic 1), lettered outside the diagram's circle.
+      const wedgeLabels = new Set(wedges.map((w) => w.label));
+      // A plain station (the trig map draws no wedge diagrams) letters only the names the surveyor gave it.
+      const loose = plain ? manualAbuttersOf(b) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
+        : wedges.length ? manualAbuttersOf(b).filter((a) => !wedgeLabels.has(a.label)) : abuttersOf(b);
+      if (loose.length) {
         // textRect's width is 0.63 of the height a character, which is a little short of Arial's digits
         // and capitals; the fit therefore measures a longer string than is drawn, so two labels that
         // measure as touching are never drawn overlapping.
@@ -2558,10 +2590,10 @@ const crowded = crowdedClusters(
         const taken = [roomFor(b.name, at[0], at[1] + nameRise + mm(0.5), 'center')];
         if (b.cpName) taken.push(roomFor(b.cpName, at[0], at[1] - down - mm(0.5) - h, 'center'));
         const clear = (r) => !taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
-        const reach = iRing + mm(1.1);
+        const reach = (wedges.length ? R : iRing) + mm(1.1);
         const turns = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6];
         const radii = [1, 1.8, 2.6];   // the nearest ring first, a wider one when every side of it is taken
-        for (const a of abuttersOf(b)) {
+        for (const a of loose) {
           if (!a.label || a.label === b.name) continue;
           const base = a.bearing ?? -Math.PI / 2;   // no bearing: beneath the sign
           let drawn = null;
@@ -2639,7 +2671,7 @@ const crowded = crowdedClusters(
       let dn = reachDown(b) + (b.cpName ? 0.5 + lh * 1.15 : 0);
       let half = Math.max(strW(b.name) / 2, b.cpName ? strW(b.cpName) / 2 : 0, 1.2);
       if (wedge) { dn = Math.max(dn, R); half = Math.max(half, R); }
-      else if (abuts) { u += 6; dn += 6; half += 6; }
+      if ((abuts && (!wedge || manualAbuttersOf(b).length)) || (plain && manualAbuttersOf(b).length)) { u += 6; dn += 6; half += 6; }
       return { l: half, r: half, u, d: dn };
     };
     const centreOf = (bs) => ({

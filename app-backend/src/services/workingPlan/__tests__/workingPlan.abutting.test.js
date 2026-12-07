@@ -178,3 +178,32 @@ describe('the parcels circle is not added when the main figure already shows its
     expect(generateWorkingPlan({ ...base, abutInset: true }).insetCount).toBe(2)
   })
 })
+
+// Examiners (Scenic 1, SR 236/2026): "add abutting property south of beacon DB on the WP inset", "add all abutting
+// properties to beacon SLE", "add abutting properties to found beacon OF2 on WP". The plan names only parcels it
+// draws, so the surveyor names the rest (spec.beaconAbutters).
+describe('properties the surveyor names at a beacon', () => {
+  test('a found beacon off every ring letters the named properties beside it', () => {
+    const spec = { ...withSymbols({ '88X2': 'found' }), beaconAbutters: { '88X2': [{ label: 'Stand 88A' }, { label: 'Gardens Drive', toward: 'S' }] } }
+    const t = textsOn(generateWorkingPlan(spec).dxf, 'PARCEL-TEXT')
+    expect(t.some((x) => x.includes('Stand 88A') && x.includes('Gardens Drive'))).toBe(true)
+  })
+
+  test('the trig map letters the names given for a station once each (DB, SLE of Scenic 1)', () => {
+    const sd5 = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
+    const spec = { ...brackenhurstSpec,
+      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'SD5', X: sd5.X, Y: sd5.Y, symbol: 'peg' }] },
+      beaconAbutters: { SD5: [{ label: 'Main Road', toward: 'SE' }, { label: 'Brackenhurst Township', toward: 'S' }] } }
+    const inset = textsOn(generateWorkingPlan(spec).dxf, 'INSET')
+    const plain = textsOn(generateWorkingPlan({ ...spec, beaconAbutters: undefined }).dxf, 'INSET')
+    expect(inset.filter((x) => x === 'Main Road')).toHaveLength(1)
+    expect(inset.filter((x) => x === 'Brackenhurst Township')).toHaveLength(1)
+    expect(inset.length).toBe(plain.length + 2)
+  })
+
+  test('without beaconAbutters the sheet is unchanged', () => {
+    const a = generateWorkingPlan(brackenhurstSpec).dxf
+    const b = generateWorkingPlan({ ...brackenhurstSpec, beaconAbutters: {} }).dxf
+    expect(b).toBe(a)
+  })
+})

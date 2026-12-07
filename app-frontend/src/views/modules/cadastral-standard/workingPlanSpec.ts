@@ -181,6 +181,34 @@ export interface WorkingPlanSpec {
   remainderRing?: string[]
   /** Survey Record number, already prefixed for printing. */
   srNumber?: string
+  /**
+   * Properties the surveyor names at a beacon, by beacon name, for land the plan does not draw (the property
+   * south of a far found beacon, the township round a corner). Lettered round the beacon on the sheet and in the
+   * insets; toward is a compass point (N ... NW) giving the side. Absent when none were entered.
+   */
+  beaconAbutters?: BeaconAbutters
+}
+
+export type BeaconAbutters = Record<string, Array<{ label: string; toward?: string }>>
+
+/**
+ * The surveyor's abutting-property notes, one beacon per line: "DB: S Sebanga Park Township" or
+ * "SLE: 1345; 973; SE Road; E Shurugwi Township". Names are separated by ';'; a leading compass point (N, NE,
+ * E, SE, S, SW, W, NW) followed by a space says which side of the beacon the property lies. Blank lines and
+ * lines without a beacon name are ignored.
+ */
+export function parseBeaconAbutters(text: string | null | undefined): BeaconAbutters {
+  const out: BeaconAbutters = {}
+  for (const raw of String(text ?? '').split(/\r?\n/)) {
+    const m = /^\s*([^:]+?)\s*:\s*(.*)$/.exec(raw)
+    if (!m) continue
+    const names = m[2].split(';').map(x => x.trim()).filter(Boolean).map(x => {
+      const d = /^(N|NE|E|SE|S|SW|W|NW)\s+(.+)$/i.exec(x)
+      return d ? { label: d[2].trim(), toward: d[1].toUpperCase() } : { label: x }
+    })
+    if (names.length) out[m[1]] = [...(out[m[1]] ?? []), ...names]
+  }
+  return out
 }
 
 export interface WorkingPlanSpecResult {
@@ -196,6 +224,8 @@ export interface WorkingPlanSpecResult {
 }
 
 export interface WorkingPlanSpecContext {
+  /** The surveyor's named abutting properties per beacon (parseBeaconAbutters), passed to the sheet as they are. */
+  beaconAbutters?: BeaconAbutters
   /**
    * The sheets a stored cut divides the outside figure into (deriveStoredSheets), and the cut polylines. With
    * two or more sheets a General Plan's working plan draws the split line and letters each part with its sheet
@@ -1307,6 +1337,7 @@ export function buildWorkingPlanSpec(
       ...(!general && remainderLabel ? { remainderLabel } : {}),
       ...(!general && remainderRing && remainderRing.length >= 3 ? { remainderRing } : {}),
       ...(srNumber ? { srNumber } : {}),
+      ...(ctx.beaconAbutters && Object.keys(ctx.beaconAbutters).length > 0 ? { beaconAbutters: ctx.beaconAbutters } : {}),
     },
     skippedParcels,
     beaconCount: byName.size,

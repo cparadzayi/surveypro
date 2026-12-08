@@ -1,4 +1,5 @@
 import { bearingSouthBetween, roundBearingSouth, bankersRound, degToDMS, polarForward } from './zim-geo.js'
+import { sideBearing } from '../../../app-shared/straightLine.js'
 
 /**
  * Compute edges with residuals for a polygon
@@ -11,11 +12,14 @@ import { bearingSouthBetween, roundBearingSouth, bankersRound, degToDMS, polarFo
  * - Residuals computed via traverse from rounded observations
  * 
  * @param {Array} points - Array of {y, x} points (Cape Lo coordinates)
- * @param {Object} options - { includeResiduals: boolean }
+ * @param {Object} options - { includeResiduals: boolean, linePoints?: Array<{y, x}> }
+ *   linePoints: every beacon of the survey at its stored precision. A side on a straight line of beacons then
+ *   takes the WHOLE line's direction (app-shared/straightLine.js), so beacons placed on one line print one
+ *   direction (SR 236/237: SLE, 1345A and REMA on DB-97Z).
  * @returns {Object} { edges: Array, residuals: { sumDy, sumDx } }
  */
 export function computeEdgesWithResiduals(points, options = {}) {
-  const { includeResiduals = true } = options
+  const { includeResiduals = true, linePoints = null } = options
   
   if (!Array.isArray(points) || points.length < 3) {
     throw new Error('At least 3 points required')
@@ -34,7 +38,8 @@ export function computeEdgesWithResiduals(points, options = {}) {
     const dy = b.y - a.y
     const dx = b.x - a.x
     const distance = Math.hypot(dy, dx)
-    const brg = bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x })
+    const own = bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x })
+    const brg = linePoints ? sideBearing(a, b, linePoints, own) : own
     const distRounded = bankersRound(distance, 2)
     const secRes = distance < 6000 ? 10 : 1
     const bearingRoundedDeg = roundBearingSouth(brg, secRes)

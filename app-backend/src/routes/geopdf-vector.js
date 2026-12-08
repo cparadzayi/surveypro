@@ -587,7 +587,9 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
               hectaresThreshold: 10000,
               roundMetersDecimals: 2,
               roundHectaresDecimals: 4,
-              includeResiduals: true
+              includeResiduals: true,
+              // This query's y is the southing and x the westing: { y: westing, x: southing } for the line rule.
+              linePoints: coordinatePointsList.map((pt) => ({ y: Number(pt.x), x: Number(pt.y) }))
             })
             
             // Attach computed data to parcel properties

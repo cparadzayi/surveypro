@@ -46,6 +46,8 @@ export interface AreaComputeRequest {
   roundMetersDecimals?: number
   roundHectaresDecimals?: number
   includeResiduals?: boolean
+  /** Every beacon of the survey (stored precision): a side on a straight line of them takes the line's direction. */
+  linePoints?: Array<{ y: number; x: number }>
   save?: boolean
   layer_id?: number
   properties?: Record<string, any>

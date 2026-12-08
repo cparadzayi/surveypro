@@ -1,5 +1,6 @@
 import PDFDocument from 'pdfkit'
 import { deriveSubjectGeometry } from './diagram/subjectGeometry.js'
+import { normalizeCapeLoYX } from './pdfkitGeoPDF/geometry.js'
 import { parcelExtent, pickDiagramScale, makeTransform, beaconRadiusPt } from './diagram/diagramScale.js'
 import { buildSidesTable, buildFigureRepresents, formatDiagramArea } from './diagram/sidesTable.js'
 import { resolveStatementDesignation, statementDesignation } from './diagram/designation.js'
@@ -1054,7 +1055,14 @@ export async function generateDiagramPDF(options, logger) {
   const margins = marginsPt()
   const layout = computeDiagramLayout({ pageWidthPt: dims.width, pageHeightPt: dims.height, margins })
 
-  const geometry = deriveSubjectGeometry(subject)
+  // Every beacon of the request, for the straight-line rule (a side on a line of beacons prints the line's direction).
+  const linePoints = (options.beacons?.features ?? []).map((f) => {
+    const c = f?.geometry?.coordinates
+    if (!Array.isArray(c)) return null
+    const [y, x] = normalizeCapeLoYX(c[0], c[1])
+    return { y: Number(y), x: Number(x) }
+  }).filter(Boolean)
+  const geometry = deriveSubjectGeometry(subject, { linePoints })
   // 10 m offset buffer of the subject; the figure is sized to it so only a thin
   // ring of surrounding context is shown (falls back to the subject extent).
   let buffer = []

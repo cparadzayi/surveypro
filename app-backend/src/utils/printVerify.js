@@ -11,6 +11,7 @@
  */
 import { bankersRound } from './zim-geo.js'
 import { describeAlignment } from '../../../app-shared/beaconAlignment.js'
+import { sideBearing } from '../../../app-shared/straightLine.js'
 
 /** Names the template and sample data use. They are never a real beacon. */
 const TEMPLATE_NAME = /^BM\s?\d{3}$/i
@@ -73,9 +74,11 @@ export function letteredDistances(text) {
 /**
  * What a connection's distance and direction may legitimately be: computed from the stored 3 dp coordinates or
  * from the Co-ordinate List's banker's 2 dp ones (the diagram is drawn from either), the distance rounded to
- * 2 dp by banker's rounding. Direction in seconds, south-oriented as the sides table prints it.
+ * 2 dp by banker's rounding. Direction in seconds, south-oriented as the sides table prints it. The record prints
+ * the direction as the Calculations do: the direction of the straight line of beacons the connection lies on, if
+ * any (app-shared/straightLine.js), rounded half-to-even to 10" under 6000 m; that figure is allowed too.
  */
-function connectionFigures(a, b) {
+function connectionFigures(a, b, points = []) {
   const r2 = (v) => Math.sign(v) * bankersRound(Math.abs(v), 2)
   const out = []
   for (const [ay, ax, by, bx] of [[a.y, a.x, b.y, b.x], [r2(a.y), r2(a.x), r2(b.y), r2(b.x)]]) {
@@ -83,6 +86,11 @@ function connectionFigures(a, b) {
     let deg = Math.atan2(dy, dx) * 180 / Math.PI
     if (deg < 0) deg += 360
     out.push({ distance: bankersRound(Math.hypot(dy, dx), 2), directionSec: deg * 3600 })
+  }
+  const own = out[0].directionSec / 3600
+  const res = Math.hypot(b.y - a.y, b.x - a.x) < 6000 ? 10 : 1
+  for (const deg of [own, sideBearing(a, b, points, own)]) {
+    out.push({ distance: out[0].distance, directionSec: (bankersRound((deg * 3600) / res, 0) * res) % 1296000 })
   }
   return out
 }
@@ -198,7 +206,7 @@ export function verifyPrinted({
       warn('CONNECTION_UNKNOWN_BEACON', `Stand ${c.stand}: the connection ${c.from} to ${c.to} names a beacon with no co-ordinate in the survey`)
       continue
     }
-    const figs = connectionFigures(a, b)
+    const figs = connectionFigures(a, b, [...byName.values()])
     const allowed = [...new Set(figs.map((f) => f.distance))]
     expected.push({ ...c, allowed })
     if (c.distance == null) continue   // given, not printed here

@@ -43,7 +43,8 @@ export function computeAreaConsistency(points, options = {}) {
     hectaresThreshold = 10000,
     roundMetersDecimals = 0,
     roundHectaresDecimals = 4,
-    includeResiduals = true
+    includeResiduals = true,
+    linePoints = null
   } = options
   
   if (!Array.isArray(points) || points.length < 3) {
@@ -76,7 +77,7 @@ export function computeAreaConsistency(points, options = {}) {
   const areaHectaresRounded = bankersRound(absArea / 10000, roundHectaresDecimals)
   
   // Compute edges with residuals
-  const edgeResult = computeEdgesWithResiduals(points, { includeResiduals })
+  const edgeResult = computeEdgesWithResiduals(points, { includeResiduals, linePoints })
   const edges = edgeResult.edges
   
   // Calculate closure metrics

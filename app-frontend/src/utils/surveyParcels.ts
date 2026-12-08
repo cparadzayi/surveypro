@@ -267,9 +267,21 @@ export async function computeBaseMapBeaconLabels(
  * for QGIS vertices next, on-the-fly geometry matching last. Area & residuals
  * are recomputed for a consistent comparison against every other stage.
  */
+/** { y, x } of each point that has both, for the straight-line rule (either axis order; the rule sorts it out). */
+function toLinePoints(points?: any[]): Array<{ y: number; x: number }> | undefined {
+  if (!Array.isArray(points) || points.length === 0) return undefined
+  const out = points
+    .map((p) => ({ y: Number(p?.y ?? p?.Y), x: Number(p?.x ?? p?.X) }))
+    .filter((p) => Number.isFinite(p.y) && Number.isFinite(p.x))
+  return out.length ? out : undefined
+}
+
 export async function parcelFromBaseRecord(
   record: BaseMapParcel,
-  coordinatePoints?: any[]
+  coordinatePoints?: any[],
+  /** Every beacon of the survey, adopted ones included: a side on a straight line of beacons prints the line's
+   *  direction (app-shared/straightLine.js). Defaults to `coordinatePoints`. */
+  linePoints?: any[]
 ): Promise<SurveyParcel | null> {
   const designation = record.stand ?? record.designation ?? String(record.id)
   const digitized = digitizedPoints(record, coordinatePoints)
@@ -292,6 +304,7 @@ export async function parcelFromBaseRecord(
       includeResiduals: true,
       roundMetersDecimals: 2,
       roundHectaresDecimals: 4,
+      linePoints: toLinePoints(linePoints ?? coordinatePoints),
     })
   } catch (error) {
     console.error(`[SurveyParcels] ❌ Failed to recompute area for ${designation}:`, error)

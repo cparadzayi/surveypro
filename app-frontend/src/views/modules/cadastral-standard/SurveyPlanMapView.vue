@@ -5640,7 +5640,7 @@ async function generateComprehensivePDF() {
     console.log('[ComprehensivePDF] 🔄 Processing parcels with on-the-fly metadata computation...')
     
     const computedParcels = (await Promise.all(
-      dbParcels.map((dbParcel: any) => parcelFromBaseRecord(asBaseMapParcel(dbParcel), coordinatePointsForMatching))
+      dbParcels.map((dbParcel: any) => parcelFromBaseRecord(asBaseMapParcel(dbParcel), coordinatePointsForMatching, coordinatePoints.value))
     ))
       .filter((p): p is SurveyParcel => p !== null)
       .map(p => ({

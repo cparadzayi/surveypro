@@ -115,6 +115,12 @@ export default async function computeRoutes(app) {
           roundMetersDecimals: { type: 'number' }, // default 0 for area < threshold
           roundHectaresDecimals: { type: 'number' }, // default 4 for area >= threshold
           includeResiduals: { type: 'boolean' },
+          // Every beacon of the survey ({ y, x }, stored precision): a side on a straight line of them takes the
+          // line's direction (app-shared/straightLine.js).
+          linePoints: {
+            type: 'array',
+            items: { type: 'object', required: ['y', 'x'], properties: { y: { type: 'number' }, x: { type: 'number' } } }
+          },
           // Optional persistence
           save: { type: 'boolean' },
           layer_id: { type: 'number' },
@@ -129,6 +135,7 @@ export default async function computeRoutes(app) {
       roundMetersDecimals = 0,
       roundHectaresDecimals = 4,
       includeResiduals = true,
+      linePoints = null,
       save = false,
       layer_id,
       properties = {}
@@ -144,7 +151,8 @@ export default async function computeRoutes(app) {
       hectaresThreshold,
       roundMetersDecimals,
       roundHectaresDecimals,
-      includeResiduals
+      includeResiduals,
+      linePoints
     })
 
     // Ensure closed ring for GeoJSON

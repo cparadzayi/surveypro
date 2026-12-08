@@ -21,6 +21,7 @@
 import { normalizeCapeLoYX } from '../pdfkitGeoPDF/geometry.js'
 import { bearingSouthBetween, bankersRound } from '../../utils/zim-geo.js'
 import { LODGED_COORDINATE_DECIMALS } from '../../utils/area-computation.js'
+import { sideBearing } from '../../../../app-shared/straightLine.js'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
 
@@ -30,7 +31,11 @@ export function letterAt(i) {
   return LETTERS[Math.floor(i / 26) - 1] + LETTERS[i % 26]
 }
 
-export function deriveSubjectGeometry(subjectFeature) {
+/**
+ * `linePoints` ({ y, x }, every beacon at its stored precision): a side on a straight line of beacons takes the
+ * whole line's direction (app-shared/straightLine.js), as the Area & Consistency sheets do.
+ */
+export function deriveSubjectGeometry(subjectFeature, { linePoints = null } = {}) {
   const ring = subjectFeature?.geometry?.coordinates?.[0] ?? []
   // Normalize each point to canonical [Y=Westing, X=Southing] and round to the
   // lodged precision (two decimals, banker's) before deriving anything. Mirror
@@ -64,7 +69,9 @@ export function deriveSubjectGeometry(subjectFeature) {
       to: b.letter,
       distance: Math.hypot(dy, dx),
       // South-oriented bearing (0=South, clockwise) — matches zim-geo/General Plan.
-      bearingDeg: bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }),
+      bearingDeg: linePoints
+        ? sideBearing(a, b, linePoints, bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }))
+        : bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }),
     })
   }
 

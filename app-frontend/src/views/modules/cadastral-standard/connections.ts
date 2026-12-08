@@ -11,6 +11,7 @@
 
 import { bankersRound } from '@/utils/dms'
 import { alignmentLimits } from '../../../../../app-shared/beaconAlignment'
+import { sideBearing } from '../../../../../app-shared/straightLine'
 
 /** One connection, stored against beacon NAMES.
  *
@@ -290,6 +291,20 @@ export interface ConnectingDataRow {
   distance: number
 }
 
+/**
+ * A connection's direction as the record prints it: the direction of the straight line of beacons it lies on, if
+ * any (app-shared/straightLine.js: SR 237's SLE -> DB lies on DB-97Z with 1345A and REMA, so it prints that
+ * line's direction, as the diagram's sides along it do), rounded half-to-even to the nearest 10" for a line under
+ * 6000 m and to the nearest second beyond (SI 727, as every other direction of the record).
+ */
+export function connectionDirectionDeg(a: LoPoint, b: LoPoint, points: Map<string, LoPoint>): number {
+  const own = bearingSouthBetween(a, b)
+  const deg = sideBearing(a, b, [...points.values()], own)
+  const res = distanceBetween(a, b) < 6000 ? 10 : 1
+  const sec = bankersRound((normalizeBearingSouth(deg) * 3600) / res, 0) * res
+  return normalizeBearingSouth(sec / 3600)
+}
+
 /** The rows for one stand's connections; a connection whose beacons are not both in `points` is left out. */
 export function connectingDataRows(
   stand: string,
@@ -309,7 +324,7 @@ export function connectingDataRows(
       toBeacon: c.toBeacon,
       fromY: a.Y, fromX: a.X, toY: b.Y, toX: b.X,
       dY: b.Y - a.Y, dX: b.X - a.X,
-      direction: formatBearingDMS(bearingSouthBetween(a, b)),
+      direction: formatBearingDMS(connectionDirectionDeg(a, b, points)),
       distance: bankersRound(distance, 2),
     })
   }

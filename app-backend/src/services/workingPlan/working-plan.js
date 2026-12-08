@@ -404,6 +404,8 @@ export const LAYERS = [
   // one family. A 6 mm stub carries about two dashes at this pattern.
   // This diverges from the diagram, which draws its abutment stubs solid.
   ['ADJOINING', 7, 'PLANDASH'],
+  // A connection: the survey's tie to a beacon off its boundary, dashed as the diagram draws it.
+  ['CONNECTION', 7, 'PLANDASH'],
   ['BEACONS', 2, 'CONTINUOUS'],
   ['BEACON-TEXT', 2, 'CONTINUOUS'],
   ['PARCEL-TEXT', 5, 'CONTINUOUS'],
@@ -1947,6 +1949,36 @@ const crowded = crowdedClusters(
     if (marks.stubTo) stub(B, alongBase(c.to, B, continuedStubTip(B, advB, st[2])), b.symbol);
   }
 
+  /* ---- connections: the survey's ties to beacons off its boundary (SR 237: SLE -> DB), a dashed line from
+         sign rim to sign rim. On the figure only when both ends are drawn there; a tie to a mark the sheet sets
+         aside is drawn in the inset that holds the mark (connectionLine, below). A connection along a drawn
+         side is that side, and is not drawn twice. */
+  const onFigure = new Set(figureBeacons().map((b) => b.name));
+  const drawnRings = [...spec.parcels.map((p) => p.ring), spec.remainderRing ?? []];
+  const isRingSide = (x, y) => drawnRings.some((r) => {
+    const i = r.indexOf(x), j = r.indexOf(y);
+    return i >= 0 && j >= 0 && (Math.abs(i - j) === 1 || Math.abs(i - j) === r.length - 1);
+  });
+  const connections = (spec.connections ?? [])
+    .map((c) => ({ from: String(c?.from ?? '').trim(), to: String(c?.to ?? '').trim() }))
+    .filter((c) => c.from && c.to && c.from !== c.to && byName.has(c.from) && byName.has(c.to) && !isRingSide(c.from, c.to));
+  /** The line between two points shortened at each end by `rFrom` / `rTo` (null when they overlap). */
+  const rimToRim = (A, B, rFrom, rTo) => {
+    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (!(len > rFrom + rTo)) return null;
+    const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len;
+    return [[A[0] + ux * rFrom, A[1] + uy * rFrom], [B[0] - ux * rTo, B[1] - uy * rTo]];
+  };
+  for (const c of connections) {
+    if (!onFigure.has(c.from) || !onFigure.has(c.to)) continue;
+    const a = G(c.from), b = G(c.to);
+    const seg = rimToRim([a.e, a.n], [b.e, b.n], mm(symbolClearance(a.symbol)), mm(symbolClearance(b.symbol)));
+    if (!seg) continue;
+    d.line(seg[0], seg[1], { layer: 'CONNECTION' });
+    // A line on the sheet like any boundary: the beacon names set later keep off it.
+    segments.push(seg);
+  }
+
   /* ---- road and servitude names, set along the line they belong to */
   /** Axis-aligned box of a rotated label, so it can join the shared obstacle set. */
   const rotatedRect = (text, x, y, hgt, ang, wf) => {
@@ -2643,7 +2675,10 @@ const crowded = crowdedClusters(
      *  sign by the same half-millimetre gap. The clearances use the inset's
      *  own symbol scale so a trig shrunk to its cell is cleared by that
      *  smaller reach, not by the figure's. */
-    const letter = (at, b, { plain = false } = {}) => {
+    // `ties` are the directions (radians, sheet frame) of the connection lines at this mark: the name keeps off them.
+    // `taken` (optional, shared by the marks of one inset) holds the rectangles already lettered or signed there:
+    // the name takes the first side clear of them too, and this mark's own lettering is added to it.
+    const letter = (at, b, { plain = false, ties = [], taken = null } = {}) => {
       const h = mm(L.text.insetLabel);
       const k = (iRing * 2) / mm(L.symbol.foundOuterDia);
       const up = (() => {
@@ -2687,14 +2722,36 @@ const crowded = crowdedClusters(
             { layer: 'INSET', style: 'ARIAL', align: 'center' });
         }
       }
-      // Designation ABOVE the symbol (above the wedge diagram when there is one).
+      // Designation ABOVE the symbol (above the wedge diagram when there is one) -- unless a connection line
+      // arrives from above (DB of SR 237, tied from SLE to its north), when it goes to the clearest side instead.
       const nameRise = wedges.length ? R : up;
-      d.text(b.name, [at[0], at[1] + nameRise + mm(0.5)], h,
-        { layer: 'INSET', style: 'ARIAL', align: 'center' });
+      const sideReach = wedges.length ? R : iRing;
+      const cpAt = b.cpName ? [at[0], at[1] - down - mm(0.5) - h] : null;
+      const cpRect = cpAt ? textRect(b.cpName, cpAt[0], cpAt[1], h, 'center') : null;
+      const meets = (r) => (taken ?? []).some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+      const nameAt = (() => {
+        const clearOf = (dir) => ties.every((t) => Math.cos(t - dir) < Math.cos(Math.PI / 3.6));
+        const options = [
+          { dir: Math.PI / 2, x: at[0], y: at[1] + nameRise + mm(0.5), align: 'center' },
+          { dir: 0, x: at[0] + sideReach + mm(0.8), y: at[1] - h / 2, align: 'left' },
+          { dir: Math.PI, x: at[0] - sideReach - mm(0.8), y: at[1] - h / 2, align: 'right' },
+          ...(b.cpName ? [] : [{ dir: -Math.PI / 2, x: at[0], y: at[1] - down - mm(0.5) - h, align: 'center' }]),
+        ];
+        // Clear of the ties and of what is lettered round it (SLB, the site of SR 237, set above its sign stood on
+        // the O.C.P of 6091/V); else clear of the ties alone; else above, as always.
+        return options.find((o) => clearOf(o.dir) && !meets(textRect(b.name, o.x, o.y, h, o.align)))
+          ?? options.find((o) => clearOf(o.dir)) ?? options[0];
+      })();
+      d.text(b.name, [nameAt.x, nameAt.y], h,
+        { layer: 'INSET', style: 'ARIAL', align: nameAt.align });
       // Monument name BELOW the symbol (control points only).
       if (b.cpName) {
-        d.text(b.cpName, [at[0], at[1] - down - mm(0.5) - h], h,
+        d.text(b.cpName, cpAt, h,
           { layer: 'INSET', style: 'ARIAL', align: 'center' });
+      }
+      if (taken) {
+        taken.push(textRect(b.name, nameAt.x, nameAt.y, h, nameAt.align));
+        if (cpRect) taken.push(cpRect);
       }
 
       // The abutting properties of a found or placed beacon, each lettered on the side of the sign
@@ -2711,9 +2768,10 @@ const crowded = crowdedClusters(
         // drawn overlapping. (textRect measures the printed width now; it used to be 0.63 of the height a
         // character, and this padded a string of W's 1.3 times as long to make up for it.)
         const roomFor = (str, x, y, align) => textRect(`${str}W`, x, y, h, align);
-        const taken = [roomFor(b.name, at[0], at[1] + nameRise + mm(0.5), 'center')];
-        if (b.cpName) taken.push(roomFor(b.cpName, at[0], at[1] - down - mm(0.5) - h, 'center'));
-        const clear = (r) => !taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+        // What else this inset has lettered or signed (`taken`) is avoided too, other marks' names included.
+        const near = [...(taken ?? []), roomFor(b.name, nameAt.x, nameAt.y, nameAt.align)];
+        if (b.cpName) near.push(roomFor(b.cpName, at[0], at[1] - down - mm(0.5) - h, 'center'));
+        const clear = (r) => !near.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
         const reach = (wedges.length ? R : iRing) + mm(1.1);
         const turns = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6];
         const radii = [1, 1.8, 2.6];   // the nearest ring first, a wider one when every side of it is taken
@@ -2733,7 +2791,8 @@ const crowded = crowdedClusters(
               drawn ??= { px, y, align, r };   // nothing clear: the first choice, rather than none
             }
           }
-          taken.push(drawn.r);
+          near.push(drawn.r);
+          if (taken) taken.push(drawn.r);
           d.text(a.label, [drawn.px, drawn.y], h, { layer: 'INSET', style: 'ARIAL', align: drawn.align });
         }
       }
@@ -2821,6 +2880,42 @@ const crowded = crowdedClusters(
       return r;
     };
 
+    // A connection to a mark this inset holds, drawn in the inset's own mapping `I` (ground -> sheet ground).
+    // `held` are the marks it draws a sign for; only ties with an end among `reach` (the marks the inset is
+    // there to show) are drawn. An end the inset does not draw (the survey's own beacon in the trig map, where
+    // the survey is a marker) starts at the rim of the drawn sign it falls under, if any.
+    /** The directions (radians) of the ties leaving mark `b` in the inset mapping `I`. */
+    const tieAngles = (I, b) => {
+      const out = [];
+      for (const c of connections) {
+        const other = c.from === b.name ? c.to : c.to === b.name ? c.from : null;
+        if (!other) continue;
+        const o = byName.get(other), p = I(b.e, b.n), q = I(o.e, o.n);
+        if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 0) out.push(Math.atan2(q[1] - p[1], q[0] - p[0]));
+      }
+      return out;
+    };
+    const connectionLines = (I, held, reach) => {
+      const at = new Map(held.map((b) => [b.name, b]));
+      const wanted = new Set(reach.map((b) => b.name));
+      for (const c of connections) {
+        if (!wanted.has(c.from) && !wanted.has(c.to)) continue;
+        const ends = [c.from, c.to].map((n) => {
+          const b = byName.get(n);
+          const p = I(b.e, b.n);
+          if (at.has(n)) return { p, r: mm(symbolClearance(at.get(n).symbol)) };
+          let r = 0;
+          for (const h of held) {
+            const q = I(h.e, h.n), rh = mm(symbolClearance(h.symbol));
+            if (Math.hypot(q[0] - p[0], q[1] - p[1]) < rh) r = Math.max(r, rh - Math.hypot(q[0] - p[0], q[1] - p[1]));
+          }
+          return { p, r };
+        });
+        const seg = rimToRim(ends[0].p, ends[1].p, ends[0].r, ends[1].r);
+        if (seg) d.line(seg[0], seg[1], { layer: 'CONNECTION' });
+      }
+    };
+
     if (ins.kind === 'merged') {
       // THE OUTLYING MARKS. One measured map for the figure and the marks the
       // divided figure set apart from it, at a scale that shows both -- no
@@ -2877,8 +2972,10 @@ const crowded = crowdedClusters(
       for (const b of ins.far) {
         const at = I(b.e, b.n);
         drawSign(at, b.symbol);
-        letter(at, b);
+        letter(at, b, { ties: tieAngles(I, b) });
       }
+      // The ties from the survey out to these marks (SLE -> DB), both ends drawn here.
+      connectionLines(I, [...ins.far, ...figureBeacons()], ins.far);
 
       // The frame hugs what the map plotted: the footprint's corners and the
       // marks it drew. One station high on the sheet gets its inscription
@@ -3000,11 +3097,20 @@ const crowded = crowdedClusters(
       });
       const D = fit.denominator;
       const I = (e, n) => S(fit.cx + ((e - ic.e) / D) * 1000, fit.cy - ((n - ic.n) / D) * 1000);
+      // Every sign first, then the stations' lettering: the control (its name and monument name fixed round the
+      // triangle) before the survey's own marks, whose names take whichever side is clear of what is set.
+      const lettered = [];
       for (const b of ib) {
         const at = I(b.e, b.n);
         drawSign(at, b.symbol);
-        letter(at, b, { plain: true });
+        const r = mm(symbolClearance(b.symbol));
+        lettered.push([at[0] - r, at[1] - r, at[0] + r, at[1] + r]);
       }
+      for (const b of [...ib.filter((x) => x.cpName), ...ib.filter((x) => !x.cpName)]) {
+        letter(I(b.e, b.n), b, { plain: true, ties: b.name && byName.has(b.name) ? tieAngles(I, b) : [], taken: lettered });
+      }
+      // A far mark promoted here keeps its tie to the survey, which this map shows as its site marker.
+      connectionLines(I, ib, ins.beacons.filter((b) => extensionNames.has(b.name)));
       caption([B.x0 + 5, B.y0 + 6], `(1:${D})`);
       const Tl = (e, n) => [fit.cx + ((e - ic.e) / D) * 1000, fit.cy - ((n - ic.n) / D) * 1000];
       placeTick(Tl, (x, y) => [ic.e + ((x - fit.cx) * D) / 1000, ic.n - ((y - fit.cy) * D) / 1000], D,

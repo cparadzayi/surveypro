@@ -161,6 +161,16 @@ it('builds up to four heading lines', () => {
     ])
   })
 
+  it('names a township stand by its designation alone: no district line without a parent (SR 237)', () => {
+    expect(workingPlanTitle({ designation: 'Shurugwi Township', district: 'SELUKWE' }, ['973']))
+      .toEqual(['WORKING PLAN OF', 'STANDS 973 SHURUGWI TOWNSHIP'])
+  })
+
+  it('keeps the district for land that is not a township stand', () => {
+    expect(workingPlanTitle({ designation: 'Remainder of Sebanga Poort', district: 'Selukwe' }))
+      .toEqual(['WORKING PLAN OF', 'REMAINDER OF SEBANGA POORT', 'SELUKWE DISTRICT'])
+  })
+
   it('omits the lines it has no data for', () => {
     expect(workingPlanTitle({ designation: 'Stand 405' })).toEqual(['WORKING PLAN OF', 'STAND 405'])
   })
@@ -2053,5 +2063,26 @@ describe('the base\'s side tags on the working plan', () => {
     const along = ((note.X - mid.X) * (b.X - a.X) + (note.Y - mid.Y) * (b.Y - a.Y)) / Math.hypot(b.X - a.X, b.Y - a.Y)
     expect(Math.abs(along)).toBeLessThan(1e-6)
     expect(note.Y).toBeLessThan(mid.Y)   // DA is the stand's eastern side (smaller westing), so outward is east
+  })
+})
+
+describe('buildWorkingPlanSpec connections', () => {
+  it('passes the ties whose two ends are on the sheet, once each', () => {
+    const { spec } = buildWorkingPlanSpec(ctx({
+      connections: [
+        { from: 'SD4', to: 'SD6' },
+        { from: 'SD4', to: 'SD6' },
+        { from: ' SD5 ', to: 'SD3' },
+        { from: 'SD4', to: 'NOWHERE' },
+        { from: 'SD4', to: 'SD4' },
+        { from: '', to: 'SD3' },
+      ],
+    }))
+    expect(spec.connections).toEqual([{ from: 'SD4', to: 'SD6' }, { from: 'SD5', to: 'SD3' }])
+  })
+
+  it('leaves the field out when there are none', () => {
+    expect(buildWorkingPlanSpec(ctx()).spec).not.toHaveProperty('connections')
+    expect(buildWorkingPlanSpec(ctx({ connections: [{ from: 'SD4', to: 'NOWHERE' }] })).spec).not.toHaveProperty('connections')
   })
 })

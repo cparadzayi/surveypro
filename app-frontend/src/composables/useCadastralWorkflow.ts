@@ -538,7 +538,9 @@ async function loadWorkflowState(surveyProjectId: number) {
         if (setupData.township) {
           workflowState.projectInfo.township = setupData.township
         }
-        if (setupData.parent_property) {
+        // An empty saved value clears it too: a project set up from another one's details must not keep that
+        // project's parent in memory (SR 237 printed SR 236's "of Sebanga Park of Sebanga Poort").
+        if (typeof setupData.parent_property === 'string') {
           workflowState.projectInfo.parentProperty = setupData.parent_property
         }
         if (setupData.whole_portion) {

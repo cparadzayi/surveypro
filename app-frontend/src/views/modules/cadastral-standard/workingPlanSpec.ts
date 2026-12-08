@@ -198,6 +198,12 @@ export interface WorkingPlanSpec {
    * offshoot stub at that corner runs along the neighbour's own boundary instead of carrying the stand's side on.
    */
   baseOffshoots?: Record<string, Array<{ X: number; Y: number }>>
+  /**
+   * The survey's connections (a corner tied to a beacon off its boundary, SR 237's SLE -> DB), drawn as a dashed
+   * line where both ends are drawn: on the figure, or in the inset that holds the far end. Both ends are beacons
+   * of the sheet; absent when there are none.
+   */
+  connections?: Array<{ from: string; to: string }>
 }
 
 export type BaseAbutters = Record<string, Array<{ label: string; bearing?: number; distanceM?: number }>>
@@ -285,6 +291,8 @@ export interface WorkingPlanSpecResult {
 export interface WorkingPlanSpecContext {
   /** The surveyor's named abutting properties per beacon (parseBeaconAbutters), passed to the sheet as they are. */
   beaconAbutters?: BeaconAbutters
+  /** The survey's connections by beacon name (generated and the surveyor's own); kept when both ends are on the sheet. */
+  connections?: Array<{ from: string; to: string }>
   /**
    * The sheets a stored cut divides the outside figure into (deriveStoredSheets), and the cut polylines. With
    * two or more sheets a General Plan's working plan draws the split line and letters each part with its sheet
@@ -727,9 +735,13 @@ export function workingPlanTitle(projectInfo: any, standNames: string[] = []): s
   const phrase = designationPhrase(surveyOf || designation, standNames)
   const parent = String(projectInfo?.parentProperty ?? '').trim()
   const district = String(projectInfo?.district ?? '').trim()
-  if (surveyOf || designation) lines.push(phrase || designation.toUpperCase())
+  const land = phrase || designation.toUpperCase()
+  if (surveyOf || designation) lines.push(land)
   if (parent) lines.push(`OF ${parent.toUpperCase()}`)
-  if (district) lines.push(`${district.toUpperCase()} DISTRICT`)
+  // A stand of a township is named in full by its designation: no district line unless a parent is named
+  // ("STANDS 973 SHURUGWI TOWNSHIP", not followed by "SELUKWE DISTRICT"). A farm or a subdivided parent keeps it.
+  const townshipOnly = !parent && /\bTOWNSHIP\b/i.test(land)
+  if (district && !townshipOnly) lines.push(`${district.toUpperCase()} DISTRICT`)
   return lines.slice(0, 4)
 }
 
@@ -1382,6 +1394,13 @@ export function buildWorkingPlanSpec(
   const outlying = outlyingControl(beacons, seen)
   const onSheet = outlying.length > 0 ? beacons.filter(b => !outlying.includes(b)) : beacons
   const inset = buildInset(ctx.calibration, ctx.controlPoints, figureBeacons, outlying)
+  const sheetNames = new Set(onSheet.map(b => b.name))
+  const ties = new Map<string, { from: string; to: string }>()
+  for (const c of ctx.connections ?? []) {
+    const from = String(c?.from ?? '').trim(), to = String(c?.to ?? '').trim()
+    if (from && to && from !== to && sheetNames.has(from) && sheetNames.has(to)) ties.set(`${from}>${to}`, { from, to })
+  }
+  const connections = [...ties.values()]
 
   return {
     spec: {
@@ -1413,6 +1432,7 @@ export function buildWorkingPlanSpec(
       ...(!general && remainderRing && remainderRing.length >= 3 ? { remainderRing } : {}),
       ...(srNumber ? { srNumber } : {}),
       ...(ctx.beaconAbutters && Object.keys(ctx.beaconAbutters).length > 0 ? { beaconAbutters: ctx.beaconAbutters } : {}),
+      ...(connections.length > 0 ? { connections } : {}),
     },
     skippedParcels,
     beaconCount: byName.size,

@@ -1,0 +1,83 @@
+import { describe, test, expect } from '@jest/globals'
+import { generateWorkingPlan } from '../working-plan.js'
+import { brackenhurstSpec } from './fixtures/brackenhurstSpec.js'
+
+/** LINE entities on the CONNECTION layer, as [[e, n], [e, n]] (DXF x = easting = -Y, y = northing = -X). */
+function connectionLines(dxf) {
+  const L = dxf.split('\n').map((l) => l.trim())
+  const out = []
+  for (let i = 0; i < L.length - 1; i++) {
+    if (L[i] !== '0' || L[i + 1] !== 'LINE') continue
+    const d = {}
+    for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+    if (d['8'] === 'CONNECTION') out.push([[+d['10'], +d['20']], [+d['11'], +d['21']]])
+  }
+  return out
+}
+const B = (name) => brackenhurstSpec.beacons.find((b) => b.name === name)
+const ground = (b) => [-b.Y, -b.X]
+const dist = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1])
+
+// A connection is the survey's tie from a corner to a beacon off its boundary (SR 237: SLE -> DB, 455,67 m). The
+// working plan draws it dashed wherever both ends are drawn: on the figure, or in the inset that holds the far end.
+describe('connections on the working plan', () => {
+  test('a tie between two beacons of the figure is one dashed line from sign rim to sign rim', () => {
+    const out = generateWorkingPlan({ ...brackenhurstSpec, connections: [{ from: 'SD1', to: 'SD3' }] })
+    const lines = connectionLines(out.dxf)
+    expect(lines).toHaveLength(1)
+    const [a, b] = lines[0]
+    const sd1 = ground(B('SD1')), sd3 = ground(B('SD3'))
+    // starts at SD1 and ends at SD3, short of each centre by the sign's reach (under 2 m at the sheet's scale)
+    expect(dist(a, sd1)).toBeGreaterThan(0)
+    expect(dist(a, sd1)).toBeLessThan(2.5 * out.scale / 1000)
+    expect(dist(b, sd3)).toBeGreaterThan(0)
+    expect(dist(b, sd3)).toBeLessThan(2.5 * out.scale / 1000)
+  })
+
+  test('the layer is declared dashed', () => {
+    const dxf = generateWorkingPlan({ ...brackenhurstSpec, connections: [{ from: 'SD1', to: 'SD3' }] }).dxf
+    const L = dxf.split('\n').map((l) => l.trim())
+    const i = L.findIndex((l, k) => l === 'CONNECTION' && L[k - 1] === '2')
+    expect(i).toBeGreaterThan(0)
+    expect(L.slice(i, i + 12)).toContain('PLANDASH')
+  })
+
+  test('a tie along a drawn side is that side, and is not drawn again', () => {
+    expect(connectionLines(generateWorkingPlan({ ...brackenhurstSpec, connections: [{ from: 'SD4', to: '86B' }] }).dxf))
+      .toHaveLength(0)
+  })
+
+  test('a tie naming a beacon the sheet does not hold draws nothing', () => {
+    expect(connectionLines(generateWorkingPlan({ ...brackenhurstSpec, connections: [{ from: 'SD1', to: 'NOPE' }] }).dxf))
+      .toHaveLength(0)
+  })
+
+  const farTie = (spec, metres) => {
+    const sd1 = B('SD1')
+    const far = { name: 'DB', X: sd1.X + metres, Y: sd1.Y, symbol: 'found' }
+    return connectionLines(generateWorkingPlan({
+      ...spec, beacons: [...spec.beacons, far], connections: [{ from: 'SD1', to: 'DB' }],
+    }).dxf)
+  }
+  const notFromFigure = (line) => Math.min(dist(line[0], ground(B('SD1'))), dist(line[1], ground(B('SD1'))))
+
+  test('a tie to a far mark is drawn in the outlying-marks map that holds it, not across the figure', () => {
+    // 700 m from the survey, as DB is from SR 237: too far for the figure. With no control the sheet has no trig
+    // map, so the mark goes to the outlying-marks map.
+    const { inset, ...noControl } = brackenhurstSpec
+    const lines = farTie(noControl, 700)
+    expect(lines).toHaveLength(1)
+    // drawn at the inset's scale: far shorter on the sheet than the 700 m tie on the figure's ground
+    expect(dist(lines[0][0], lines[0][1])).toBeLessThan(700 / 4)
+    expect(notFromFigure(lines[0])).toBeGreaterThan(5)
+  })
+
+  test('a tie to a far mark moved to the trig map is drawn there, from the survey\'s place on that map', () => {
+    // At the trig map's scale a 700 m tie is shorter than the two signs it joins, and nothing is left to draw;
+    // 3 km shows.
+    const lines = farTie(brackenhurstSpec, 3000)
+    expect(lines).toHaveLength(1)
+    expect(dist(lines[0][0], lines[0][1])).toBeLessThan(3000 / 4)
+    expect(notFromFigure(lines[0])).toBeGreaterThan(5)
+  })
+})

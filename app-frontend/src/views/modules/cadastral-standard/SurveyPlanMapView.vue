@@ -760,6 +760,36 @@ function connectingDataForCalculations(): ConnectingDataRow[] {
   return rows
 }
 /**
+ * Every connection of the survey, as the working plan draws them (a dashed tie from a corner to the beacon it is
+ * connected to): each stand's generated ties with the surveyor's own over them, where the subdivision has a
+ * remaining extent, and every stored one besides (SR 237's stand 973 has no remainder, and its SLE -> DB is stored).
+ */
+function workingPlanConnections(): Array<{ from: string; to: string }> {
+  const out = new Map<string, { from: string; to: string }>()
+  const add = (c: Connection | StoredConnection) => {
+    if (!c?.fromBeacon || !c?.toBeacon || (c as StoredConnection).dismissed) return
+    out.set(`${c.fromBeacon}>${c.toBeacon}`, { from: c.fromBeacon, to: c.toBeacon })
+  }
+  const list = Array.isArray(parcels.value) ? parcels.value : []
+  const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
+  const remainder = rem ? ringNames(rem) : []
+  if (rem && remainder.length >= 3) {
+    const points = loPointsByName()
+    const newBeacons = new Set<string>()
+    const subjects = list.filter(p => p !== rem && p?.id !== rem?.id)
+    for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
+    for (const p of subjects) {
+      const ring = p?.geom?.coordinates?.[0]
+      if (!Array.isArray(ring) || ring.length < 3) continue
+      const corners = vertexBeaconNames(ring as Array<[number, number]>, points)
+      const generated = autoConnections({ corners, remainder, newBeacons, points })
+      mergeConnections(generated, connectionsBySubject.value[String(p.id)] ?? []).forEach(add)
+    }
+  }
+  for (const stored of Object.values(connectionsBySubject.value ?? {})) for (const c of stored ?? []) add(c)
+  return [...out.values()]
+}
+/**
  * SI 727 para (5): each new beacon of the subdivision that stands on the parent property's boundary, and how far
  * off the line between the two parent beacons it is. A parent beacon is a found one (status F); the rings are every
  * parcel's, the remainder's included, so a beacon whose two parent neighbours are in different stands (SD3 of
@@ -5132,6 +5162,8 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
       // Properties the surveyor names at a beacon that the sheet does not draw (examiners: "add abutting property
       // south of beacon DB on the WP inset").
       beaconAbutters: parseBeaconAbutters(beaconAbuttersText.value),
+      // the dashed ties from a corner to the beacon it is connected to (SLE -> DB of SR 237)
+      connections: workingPlanConnections(),
     }
     let built = buildWorkingPlanSpec(specContext)
     // What the cadastral base says about land the sheet does not draw (another survey's stands round this one),

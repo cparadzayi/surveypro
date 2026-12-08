@@ -39,8 +39,15 @@ try {
   if (!found) { console.error(`no project matching "${query}"`); process.exit(2) }
   if (found.many) console.warn(`more than one project matches "${query}"; using "${found.name}"`)
 
+  // The survey's own points and the beacons it adopted from earlier records (never in coordinate_points, but
+  // printed in the Co-ordinate List's ADOPTED BEACONS section, on the diagrams as corners, and as the far end
+  // of a connection: SR 237's SLE -> DB). A name the survey has itself is the survey's.
   const points = (await client.query(
-    `select name, status, ST_X(geom)::float8 as y, ST_Y(geom)::float8 as x from ${found.sc}.coordinate_points where project_id = $1`,
+    `select name, status, ST_X(geom)::float8 as y, ST_Y(geom)::float8 as x from ${found.sc}.coordinate_points where project_id = $1
+     union all
+     select a.point_name, a.status, a.y::float8, a.x::float8 from ${found.sc}.project_adopted_beacons a
+      where a.project_id = $1
+        and not exists (select 1 from ${found.sc}.coordinate_points c where c.project_id = $1 and c.name = a.point_name)`,
     [found.id],
   )).rows
 

@@ -3,7 +3,7 @@
  * (docs/ABUTTING_BASE_LAYER_DESIGN.md §5, §6, §9 step 3). Every query runs on the
  * caller's own pool (request.db), so it only ever sees that surveyor's schema.
  */
-import { deriveAbutters, toSideAnnotations, abuttersAtBeacons } from '../../../app-shared/abutters.js'
+import { deriveAbutters, toSideAnnotations, abuttersAtBeacons, baseSidesOfSheet, baseOffshootsAtBeacons } from '../../../app-shared/abutters.js'
 import { ringFromGeoJSON, describeProjectParcel, toAbuttersBase } from '../utils/cadastralBase.js'
 
 /** Base parcels that may abut: everything but superseded (§5.3), rings as [y, x]. */
@@ -112,16 +112,20 @@ export async function deriveForParcel(db, { projectId, parcelId }) {
 /**
  * The base parcels each beacon of a working plan stands on (design §9 step 4), for land the sheet does not
  * draw. `drawn` are the rings the sheet draws ([y, x] points): those parcels, their parts and their parent
- * are set aside, so a project's own stands (in the base or not) are never named twice. Labels follow §5.4:
- * the stand number within `township`, the full designation outside it.
+ * are set aside, so a project's own stands (in the base or not) are never named twice. Each parcel is named by
+ * its identifier alone ("1694", not "Stand 1694 Sebanga Park Township": the working plan has no room for more).
+ * Also, the diagram's way of showing a neighbour: for each of `subjects` (a drawn ring with its beacon names, in
+ * its own side order) the side annotations the base proposes, and at each corner of a drawn ring the directions
+ * in which the base's boundaries leave it, for the offshoot stubs. The neighbours' outlines are not drawn.
  */
-export async function beaconAbuttersFromBase(db, { beacons, drawn = [], township }) {
+export async function beaconAbuttersFromBase(db, { beacons, drawn = [], subjects = [], township }) {
   const rows = await loadBaseRows(db)
-  if (!rows.length) return {}
-  return abuttersAtBeacons({
-    beacons,
-    drawn,
-    base: rows.map((row) => ({ ...toAbuttersBase(row), id: `base:${row.id}` })),
-    options: { includeLodged: true, townshipOfSubject: township },
-  })
+  if (!rows.length) return { abutters: {}, sides: {}, offshoots: {} }
+  const base = rows.map((row) => ({ ...toAbuttersBase(row), id: `base:${row.id}` }))
+  const options = { includeLodged: true, townshipOfSubject: township, labels: 'identifier' }
+  return {
+    abutters: abuttersAtBeacons({ beacons, drawn, base, options }),
+    sides: baseSidesOfSheet({ subjects, drawn, base, options }),
+    offshoots: baseOffshootsAtBeacons({ beacons, drawn, base, options }),
+  }
 }

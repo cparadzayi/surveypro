@@ -99,6 +99,20 @@ export function abutterLabel(parcel, townshipOfSubject) {
   return parcel.designation || (parcel.stand != null ? String(parcel.stand) : String(parcel.id));
 }
 
+/**
+ * The shortest name that identifies a base parcel, for a sheet where space is short (the working plan): the
+ * stand number ("1694" for Stand 1694 Sebanga Park Township), "Rem." for a remainder (as the diagram letters
+ * it), a road by its name, "State Land". Anything without a number keeps its designation.
+ */
+export function parcelIdentifier(parcel) {
+  const kind = parcel.kind || 'stand';
+  if (kind === 'road') return parcel.roadName || parcel.designation || 'Road';
+  if (kind === 'state_land') return 'State Land';
+  if (kind === 'remainder') return 'Rem.';
+  const stand = parcel.stand != null ? String(parcel.stand).trim() : '';
+  return stand || parcel.designation || String(parcel.id);
+}
+
 /** Side role for a base parcel's kind. */
 export function roleOf(kind) {
   if (kind === 'road') return 'road';
@@ -144,7 +158,8 @@ export function deriveAbutters({ subject, base = [], options = {} }) {
       findings.push({ code: 'within-subject', baseId: raw.id, label: abutterLabel(raw, options.townshipOfSubject) });
       continue;
     }
-    parcels.push({ raw, ring, status, tol, label: abutterLabel(raw, options.townshipOfSubject), kind: raw.kind || 'stand' });
+    const label = options.labels === 'identifier' ? parcelIdentifier(raw) : abutterLabel(raw, options.townshipOfSubject);
+    parcels.push({ raw, ring, status, tol, label, kind: raw.kind || 'stand' });
   }
   const eligible = (p) => p.status === 'approved' || (p.status === 'lodged' && options.includeLodged);
 
@@ -319,6 +334,27 @@ export function toSideAnnotations(derived) {
  *   only beacons that stand on something; bearing in degrees from true north toward the parcel's middle.
  */
 export function abuttersAtBeacons({ beacons = [], drawn = [], base = [], options = {} }) {
+  const parcels = sheetParcels(drawn, base, options).parcels;
+  const out = {};
+  for (const b of beacons) {
+    const V = toPoint(b);
+    if (!b?.name || !Number.isFinite(V.y) || !Number.isFinite(V.x)) continue;
+    const touching = parcels
+      .filter((p) => distToRing(V, p.ring) <= p.tol)
+      .map((p) => ({ baseId: p.raw.id, label: p.label, kind: p.kind, bearing: groundBearing(V, p.mid), distanceM: Math.hypot(V.y - p.mid.y, V.x - p.mid.x) }))
+      // One entry per name: the same stand from two sources (a project snapshot and a data search) is one neighbour.
+      .filter((a, i, all) => all.findIndex((o) => o.label.toLowerCase() === a.label.toLowerCase()) === i)
+      .sort((a, c) => a.bearing - c.bearing);
+    if (touching.length) out[b.name] = touching;
+  }
+  return out;
+}
+
+/**
+ * The base parcels a sheet may show beside what it draws (as abuttersAtBeacons): eligible by status, and not
+ * one of the drawn rings, a part of one or its parent. Also returns the drawn rings as points.
+ */
+function sheetParcels(drawn, base, options) {
   const prec = Math.max(Number(options.precisionM) || 0, DEFAULT_PRECISION_M);
   const rings = drawn.map(normaliseRing).filter((r) => r.length >= 3).map((r) => ({ r, mid: centroid(r) }));
   const parcels = [];
@@ -330,17 +366,75 @@ export function abuttersAtBeacons({ beacons = [], drawn = [], base = [], options
     const tol = Math.max(prec, Number(raw.precisionM) || 0) + ROUNDING_SLOP_M;
     const mid = centroid(ring);
     if (rings.some(({ r, mid: dm }) => sameVertexSet(ring, r, tol) || pointInRing(mid, r) || pointInRing(dm, ring))) continue;
-    parcels.push({ raw, ring, tol, mid, label: abutterLabel(raw, options.townshipOfSubject), kind: raw.kind || 'stand' });
+    const label = options.labels === 'identifier' ? parcelIdentifier(raw) : abutterLabel(raw, options.townshipOfSubject);
+    parcels.push({ raw, ring, tol, mid, label, kind: raw.kind || 'stand' });
   }
+  return { parcels, rings: rings.map(({ r }) => r) };
+}
+
+/**
+ * Side annotations the base proposes for each ring a sheet draws (the working plan's neighbours, lettered the
+ * diagram's way: one name off the middle of each side it abuts, offshoot stubs where its boundary leaves). Each
+ * subject is derived against the base parcels the sheet does not draw (sheetParcels), so a stand drawn beside
+ * it is not named as its neighbour. A side shared by several base parcels is left for the surveyor.
+ *
+ * @param {object} args
+ * @param {Array<{ key: string, ring: Array }>} args.subjects  the rings to annotate, in their own side order
+ * @param {Array<Array>} [args.drawn]  every ring the sheet draws
+ * @returns {Record<string, Array<{ side: string, role: string, label: string, end?: string, widthM?: number }>>}
+ */
+export function baseSidesOfSheet({ subjects = [], drawn = [], base = [], options = {} }) {
+  const { parcels } = sheetParcels(drawn, base, options);
+  const pool = parcels.map((p) => p.raw);
+  const out = {};
+  for (const s of subjects) {
+    if (s?.key == null) continue;
+    const derived = deriveAbutters({ subject: { ring: s.ring }, base: pool, options });
+    const { annotations } = toSideAnnotations(derived);
+    if (annotations.length) out[String(s.key)] = annotations;
+  }
+  return out;
+}
+
+/**
+ * Where the base's boundaries leave each corner of a drawn ring, for the offshoot stubs: from each sheet beacon
+ * standing on a drawn ring, the directions along base parcel boundaries that do not run along a drawn ring.
+ * A beacon at a base corner gives the corner's two edges, one partway along a base side gives both ways along
+ * it. Each direction is given by a point on the base line (`toward`, Lo), at most 5 m out; directions within
+ * half a degree of each other are one.
+ *
+ * @returns {Record<string, Array<{ y: number, x: number, bearing: number }>>}
+ */
+export function baseOffshootsAtBeacons({ beacons = [], drawn = [], base = [], options = {} }) {
+  const { parcels, rings } = sheetParcels(drawn, base, options);
+  const onDrawn = (p, tol) => rings.some((r) => distToRing(p, r) <= tol);
   const out = {};
   for (const b of beacons) {
     const V = toPoint(b);
     if (!b?.name || !Number.isFinite(V.y) || !Number.isFinite(V.x)) continue;
-    const touching = parcels
-      .filter((p) => distToRing(V, p.ring) <= p.tol)
-      .map((p) => ({ baseId: p.raw.id, label: p.label, kind: p.kind, bearing: groundBearing(V, p.mid) }))
-      .sort((a, c) => a.bearing - c.bearing);
-    if (touching.length) out[b.name] = touching;
+    if (!rings.some((r) => r.some((c) => Math.hypot(c.y - V.y, c.x - V.x) <= DEFAULT_PRECISION_M + ROUNDING_SLOP_M))) continue;
+    const dirs = [];
+    const add = (to, tol) => {
+      const len = Math.hypot(to.y - V.y, to.x - V.x);
+      if (len <= tol) return;
+      const k = Math.min(len, 5) / len;
+      const P = { y: V.y + (to.y - V.y) * k, x: V.x + (to.x - V.x) * k };
+      const half = { y: V.y + (to.y - V.y) * k / 2, x: V.x + (to.x - V.x) * k / 2 };
+      if (onDrawn(half, tol) && onDrawn(P, tol)) return; // along a boundary the sheet draws
+      const bearing = groundBearing(V, P);
+      if (dirs.some((d) => Math.abs(((d.bearing - bearing + 540) % 360) - 180) < 0.5)) return;
+      dirs.push({ y: P.y, x: P.x, bearing });
+    };
+    for (const p of parcels) {
+      for (let i = 0; i < p.ring.length; i++) {
+        const A = p.ring[i], B = p.ring[(i + 1) % p.ring.length];
+        const dA = Math.hypot(A.y - V.y, A.x - V.x), dB = Math.hypot(B.y - V.y, B.x - V.x);
+        if (dA <= p.tol) add(B, p.tol);
+        else if (dB <= p.tol) add(A, p.tol);
+        else if (distToSegment(V, A, B) <= p.tol) { add(A, p.tol); add(B, p.tol); }
+      }
+    }
+    if (dirs.length) out[b.name] = dirs.sort((a, c) => a.bearing - c.bearing);
   }
   return out;
 }

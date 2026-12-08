@@ -9,6 +9,7 @@ import path from 'path'
 import { fileURLToPath } from 'url'
 import {
   deriveAbutters, toSideAnnotations, abutterLabel, groundBearing, normaliseRing, abuttersAtBeacons,
+  parcelIdentifier, baseSidesOfSheet, baseOffshootsAtBeacons,
 } from '../../../../app-shared/abutters.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -252,5 +253,76 @@ describe('abuttersAtBeacons', () => {
     const at = abuttersAtBeacons({ beacons, drawn: [s973.ring], base: lodged, options: { includeLodged: true } })
     expect(Object.keys(at).length).toBeGreaterThan(0)
     expect(at.FAR).toBeUndefined()
+  })
+})
+
+// The working plan names a parcel by its identifier alone and draws the base's sides it has beacons for.
+describe('identifier labels and the base\'s sides on a sheet', () => {
+  const sr236 = SCENIC.filter((p) => p.project === 3)
+  const s973 = stand('973')
+  const beacons = []
+  const seen = new Set()
+  for (const p of SCENIC) for (const v of normaliseRing(p.ring)) {
+    const k = `${v.y.toFixed(2)},${v.x.toFixed(2)}`
+    if (!seen.has(k)) { seen.add(k); beacons.push({ name: `V${beacons.length}`, y: v.y, x: v.x }) }
+  }
+
+  test('parcelIdentifier: the stand number, Rem., State Land, a road\'s name', () => {
+    expect(parcelIdentifier({ kind: 'stand', stand: '1694', designation: 'Stand 1694 Sebanga Park Township' })).toBe('1694')
+    expect(parcelIdentifier({ kind: 'remainder', designation: 'Remainder of Sebanga Park' })).toBe('Rem.')
+    expect(parcelIdentifier({ kind: 'state_land' })).toBe('State Land')
+    expect(parcelIdentifier({ kind: 'road', roadName: 'Main Road' })).toBe('Main Road')
+    expect(parcelIdentifier({ kind: 'stand', designation: 'Farm Glenara' })).toBe('Farm Glenara')
+  })
+
+  test('identifier labels, each name once a beacon, with the distance to the parcel', () => {
+    const base = sr236.map((p) => ({ ...p, designation: `Stand ${p.stand} Sebanga Park Township` }))
+    const at = abuttersAtBeacons({ beacons, drawn: [s973.ring], base, options: { townshipOfSubject: 'Scenic', labels: 'identifier' } })
+    const all = Object.values(at).flat()
+    expect(new Set(all.map((a) => a.label))).toEqual(new Set(['1343', '1344', '1345', '1694']))
+    for (const list of Object.values(at)) expect(new Set(list.map((a) => a.label)).size).toBe(list.length)
+    for (const a of all) expect(a.distanceM).toBeGreaterThan(0)
+  })
+
+  const ring973 = normaliseRing(s973.ring).map((v) => beacons.find((b) => Math.hypot(b.y - v.y, b.x - v.x) < 0.01))
+
+  test('973\'s sheet: the base proposes 1345, 1344 and 1694 on the sides they share, the diagram\'s way', () => {
+    const sides = baseSidesOfSheet({ subjects: [{ key: '973', ring: ring973 }], drawn: [s973.ring], base: sr236, options: { labels: 'identifier' } })
+    expect(sides['973'].map((a) => [a.label, a.role, a.end])).toEqual([
+      ['1345', 'contiguous', 'both'], ['1344', 'contiguous', 'to'], ['1694', 'contiguous', 'to'],
+    ])
+    // A stand the sheet draws beside 973 is not proposed as its neighbour.
+    const both = baseSidesOfSheet({ subjects: [{ key: '973', ring: ring973 }], drawn: [s973.ring, stand('1345').ring], base: sr236, options: { labels: 'identifier' } })
+    expect(both['973'].map((a) => a.label)).not.toContain('1345')
+  })
+
+  test('the offshoots leave 973\'s corners along SR 236\'s boundaries, never along 973', () => {
+    const at = baseOffshootsAtBeacons({ beacons, drawn: [s973.ring], base: sr236 })
+    const corners = new Set(ring973.map((b) => b.name))
+    expect(Object.keys(at).every((n) => corners.has(n))).toBe(true)
+    expect(Object.keys(at)).toHaveLength(4)
+    const pts = normaliseRing(s973.ring)
+    const onRing = (p) => pts.some((a, i) => {
+      const b = pts[(i + 1) % pts.length]; const dy = b.y - a.y, dx = b.x - a.x, l2 = dy * dy + dx * dx
+      const t = Math.max(0, Math.min(1, ((p.y - a.y) * dy + (p.x - a.x) * dx) / l2))
+      return Math.hypot(p.y - (a.y + t * dy), p.x - (a.x + t * dx)) < 0.02
+    })
+    for (const [name, dirs] of Object.entries(at)) {
+      const b = beacons.find((x) => x.name === name)
+      for (const d of dirs) {
+        expect(Math.hypot(d.y - b.y, d.x - b.x)).toBeLessThanOrEqual(5 + 1e-9)
+        expect(onRing(d)).toBe(false)
+      }
+    }
+  })
+
+  test('a General Plan\'s sheet (the outside figure drawn) proposes nothing and has no offshoots', () => {
+    const pts = sr236.flatMap((p) => normaliseRing(p.ring))
+    const ys = pts.map((p) => p.y), xs = pts.map((p) => p.x)
+    const [y0, y1, x0, x1] = [Math.min(...ys) - 1, Math.max(...ys) + 1, Math.min(...xs) - 1, Math.max(...xs) + 1]
+    const figure = [[y0, x0], [y1, x0], [y1, x1], [y0, x1]]
+    const ring = figure.map(([y, x], i) => ({ name: `F${i}`, y, x }))
+    expect(baseSidesOfSheet({ subjects: [{ key: 'of', ring }], drawn: [figure], base: sr236 })).toEqual({})
+    expect(baseOffshootsAtBeacons({ beacons: [...beacons, ...ring], drawn: [figure], base: sr236 })).toEqual({})
   })
 })

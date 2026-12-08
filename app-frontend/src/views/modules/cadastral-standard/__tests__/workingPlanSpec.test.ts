@@ -2010,3 +2010,48 @@ describe('baseAbutterRequest', () => {
     expect('township' in baseAbutterRequest({ beacons, parcels: [] })).toBe(false)
   })
 })
+
+// The cadastral base names a neighbour the diagram's way: a side tag on each side the surveyor left untagged.
+describe('the base\'s side tags on the working plan', () => {
+  it('withBaseSides adds the base\'s tag only on a side the surveyor left untagged', async () => {
+    const { withBaseSides } = await import('../workingPlanSpec')
+    const out = withBaseSides(
+      { 7: [{ side: 'AB', role: 'contiguous', label: '88' }, { side: 'BC', role: 'contiguous', label: '' }] },
+      { 7: [{ side: 'AB', role: 'contiguous', label: '1344' }, { side: 'BC', role: 'contiguous', label: '1345', end: 'to' }],
+        9: [{ side: 'CD', role: 'road', label: 'Main Road' }] },
+    )
+    expect(out[7]).toEqual([{ side: 'AB', role: 'contiguous', label: '88' }, { side: 'BC', role: 'contiguous', label: '1345', end: 'to' }])
+    expect(out[9]).toEqual([{ side: 'CD', role: 'road', label: 'Main Road' }])
+    expect(withBaseSides(undefined, {})).toEqual({})
+  })
+
+  // A skewed stand: its side DA's middle is far from the line through the figure's centre.
+  const skew = beaconFC([
+    { name: 'K1', x: 2144000, y: -85700 }, { name: 'K2', x: 2144000, y: -85600 },
+    { name: 'K3', x: 2144100, y: -85500 }, { name: 'K4', x: 2144100, y: -85690 },
+  ])
+  const skewCtx = (sideAnnotations?: any) => ctx({
+    beacons: skew,
+    parcels: [{ id: 7, stand: '973', metadata: { cape_lo_points: ['K1', 'K2', 'K3', 'K4'].map(id => ({ id, y: 0, x: 0 })) } }],
+    ...(sideAnnotations ? { sideAnnotations } : {}),
+  })
+
+  it('reports each ring read for neighbours, keyed by parcel id, corners in side order', () => {
+    const { sideSubjects } = buildWorkingPlanSpec(skewCtx())
+    expect(sideSubjects).toEqual([{ key: '7', ring: [
+      { name: 'K1', y: -85700, x: 2144000 }, { name: 'K2', y: -85600, x: 2144000 },
+      { name: 'K3', y: -85500, x: 2144100 }, { name: 'K4', y: -85690, x: 2144100 },
+    ] }])
+  })
+
+  it('a neighbour\'s name stands square off the middle of its side, outside the stand', () => {
+    const { spec } = buildWorkingPlanSpec(skewCtx({ 7: [{ side: 'DA', role: 'contiguous', label: '1694' }] }))
+    const [note] = spec.notes ?? []
+    expect(note.text).toBe('1694')
+    const a = { X: 2144100, Y: -85690 }, b = { X: 2144000, Y: -85700 }
+    const mid = { X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2 }
+    const along = ((note.X - mid.X) * (b.X - a.X) + (note.Y - mid.Y) * (b.Y - a.Y)) / Math.hypot(b.X - a.X, b.Y - a.Y)
+    expect(Math.abs(along)).toBeLessThan(1e-6)
+    expect(note.Y).toBeLessThan(mid.Y)   // DA is the stand's eastern side (smaller westing), so outward is east
+  })
+})

@@ -82,13 +82,20 @@ export default async function cadastralBaseRoutes(app) {
     if (!Array.isArray(drawn) || drawn.length > 5000 || !drawn.every((r) => Array.isArray(r) && r.every(pt))) {
       return reply.code(400).send({ ok: false, error: 'drawn must be a list of rings of [y, x]' })
     }
+    const subjects = body.subjects == null ? [] : body.subjects
+    const corner = (p) => p && typeof p.name === 'string' && Number.isFinite(Number(p.y)) && Number.isFinite(Number(p.x))
+    if (!Array.isArray(subjects) || subjects.length > 5000
+        || !subjects.every((s) => s && (typeof s.key === 'string' || Number.isFinite(s.key)) && Array.isArray(s.ring) && s.ring.every(corner))) {
+      return reply.code(400).send({ ok: false, error: 'subjects must be a list of { key, ring: [{ name, y, x }] }' })
+    }
     const township = typeof body.township === 'string' ? body.township : undefined
-    const data = await beaconAbuttersFromBase(request.db, {
+    const { abutters, sides, offshoots } = await beaconAbuttersFromBase(request.db, {
       beacons: beacons.map((b) => ({ name: b.name, y: Number(b.y), x: Number(b.x) })),
       drawn: drawn.map((r) => r.map(([y, x]) => [Number(y), Number(x)])),
+      subjects: subjects.map((s) => ({ key: String(s.key), ring: s.ring.map((p) => ({ name: p.name, y: Number(p.y), x: Number(p.x) })) })),
       township,
     })
-    return { ok: true, data }
+    return { ok: true, data: abutters, sides, offshoots }
   })
 
   app.get('/cadastral-base/:id', guard, async (request, reply) => {

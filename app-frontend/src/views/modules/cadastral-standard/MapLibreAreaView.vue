@@ -1059,6 +1059,7 @@
 import { confirmDialog, notifyError, notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
 import { describeError } from '@/utils/errorMessage'
 import { loadCoverLetterhead } from '@/utils/letterheadInfo'
+import { withAdoptedPoints } from '@/utils/adoptedPoints'
 import { ref, onMounted, onBeforeUnmount, inject, computed, watch, nextTick } from 'vue';
 import maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -2109,6 +2110,15 @@ function handleRenameComplete(renames: Array<{ oldName: string; newName: string 
     description: c.description || ''
   }));
 
+  // the adopted beacons stay on the map (a name the survey has is the survey's)
+  const haveIds = new Set(capePoints.map((p) => String(p.id)));
+  const adoptedSr = new Map<string, string>();
+  for (const a of adoptedMapPoints.value) {
+    if (haveIds.has(String(a.id))) continue;
+    capePoints.push(a as CapeLoPoint);
+    adoptedSr.set(String(a.id), a.srNumber);
+  }
+
   const wgs84 = capeLoArrayToWGS84(capePoints, loZone);
 
   const newGeojson: GeoJSON.FeatureCollection = {
@@ -2118,7 +2128,10 @@ function handleRenameComplete(renames: Array<{ oldName: string; newName: string 
       .map((p: any) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [p.lng, p.lat] },
-        properties: { id: p.id, status: p.status }
+        properties: {
+          id: p.id, status: p.status,
+          ...(adoptedSr.has(String(p.id)) ? { adopted: true, srNumber: adoptedSr.get(String(p.id)) } : {})
+        }
       }))
   };
 
@@ -2213,7 +2226,7 @@ function pickSnapTargetsNow(): PickSnapTarget[] {
   if (pickSnapTargets) return pickSnapTargets;
   const zone = splitLoZone();
   const targets: PickSnapTarget[] = [];
-  for (const p of coordinatePoints.value as any[]) {
+  for (const p of mapPoints.value as any[]) {
     if (!Number.isFinite(p?.y) || !Number.isFinite(p?.x)) continue;
     try {
       const wgs = capeLoToWGS84({ id: String(p.id), y: p.y, x: p.x }, zone);
@@ -2591,7 +2604,7 @@ const splitSnapCandidates = computed<SnapCandidate[]>(() => {
       points: (p.metadata?.cape_lo_points as any[]) || [],
     }))
     .filter((p) => p.points.length >= 3);
-  return buildSnapIndex(coordinatePoints.value as any[], parcels).candidates;
+  return buildSnapIndex(mapPoints.value as any[], parcels).candidates;
 });
 
 /**
@@ -2816,6 +2829,32 @@ let verticesSource: maplibregl.GeoJSONSource | null = null;
 
 // Control points fetched from API
 const controlPoints = ref<any[]>([]);
+
+// Beacons adopted from an earlier approved survey (project_adopted_beacons). They are never field points, so
+// they stay out of coordinatePoints, which feeds the Calculations and the field book. A stand may still be built
+// on them (SR 237's stand 973 has four corners from SR 236/2026): the map draws them (flagged `adopted`, with no
+// rename/delete/adopt actions), and digitising, snapping, validation and the PDF's name matching use mapPoints.
+const adoptedBeaconRows = ref<any[]>([]);
+const adoptedMapPoints = computed(() => {
+  const have = new Set(coordinatePoints.value.map((p: any) => String(p.id)));
+  return (withAdoptedPoints([], adoptedBeaconRows.value) as any[])
+    .filter((p) => !have.has(p.name))
+    .map((p) => ({
+      id: p.name, x: p.x, y: p.y, status: p.status || 'F', description: p.description || '',
+      surveyDate: '', adopted: true, srNumber: p.sr_number ?? '',
+    }));
+});
+const mapPoints = computed(() => [...coordinatePoints.value, ...adoptedMapPoints.value]);
+async function loadAdoptedBeaconRows() {
+  const projectId = workflowState?.projectInfo?.projectId;
+  if (!projectId) { adoptedBeaconRows.value = []; return; }
+  try {
+    adoptedBeaconRows.value = await listAdoptedBeacons(projectId);
+  } catch (e: any) {
+    console.warn('[MapLibre] ⚠️ Adopted beacons not loaded:', e?.message);
+    adoptedBeaconRows.value = [];
+  }
+}
 
 // Fetch control points from API (same logic as coordinate list generator)
 const fetchControlPoints = async () => {
@@ -3065,7 +3104,7 @@ async function initializeMapOnce() {
     console.log(`[MapLibre] 🎯 Using Lo ${loZone} for transformation`);
     
     // Transform ALL points for adding to map
-    const allWgs84Points = capeLoArrayToWGS84(coordinatePoints.value as CapeLoPoint[], loZone);
+    const allWgs84Points = capeLoArrayToWGS84(mapPoints.value as CapeLoPoint[], loZone);
     console.log(`[MapLibre] ✅ Transformation complete: ${allWgs84Points.length} WGS84 points`);
     
     // Calculate and log survey centroid
@@ -4247,7 +4286,8 @@ function addSurveyPoints(wgs84Points: any[]) {
     }))
   };
   
-  // Create GeoJSON for survey pegs
+  // Create GeoJSON for survey pegs (adopted beacons among them are flagged: the click popup is information only)
+  const adoptedSr = new Map(adoptedMapPoints.value.map((p) => [String(p.id), p.srNumber]));
   const pegGeojson: GeoJSON.FeatureCollection = {
     type: 'FeatureCollection',
     features: pegPoints.map(point => ({
@@ -4258,7 +4298,8 @@ function addSurveyPoints(wgs84Points: any[]) {
       },
       properties: {
         id: point.id,
-        status: point.status
+        status: point.status,
+        ...(adoptedSr.has(String(point.id)) ? { adopted: true, srNumber: adoptedSr.get(String(point.id)) } : {})
       }
     }))
   };
@@ -4436,12 +4477,28 @@ function addSurveyPoints(wgs84Points: any[]) {
     
     // If drawing mode is active, add point to polygon
     if (isDrawing.value) {
-      // Find the full point data from coordinatePoints
-      const point = coordinatePoints.value.find(p => p.id === props.id);
+      // Find the full point data (an adopted beacon can be a corner too)
+      const point = mapPoints.value.find(p => p.id === props.id);
       if (point) {
         handlePointClick(point);
       }
       return; // Don't show popup in drawing mode
+    }
+
+    // An adopted beacon is not a field point of this survey: it is renamed, moved or removed in the Import CSV
+    // step's adopted-beacons panel, not here.
+    if (props.adopted === true || props.adopted === 'true') {
+      const sr = String(props.srNumber ?? '').replace(/[<>&"]/g, '');
+      new maplibregl.Popup({ closeButton: true, className: 'beacon-action-popup' })
+        .setLngLat(e.lngLat)
+        .setHTML(`
+          <div style="padding:8px;min-width:160px">
+            <div style="font-weight:700;font-size:13px;margin-bottom:4px;color:#1e293b">${String(props.id).replace(/[<>&"]/g, '')}</div>
+            <div style="font-size:12px;color:#475569">Adopted beacon${sr ? ` (S.R. ${sr})` : ''}.<br>Edit it in the Import CSV step.</div>
+          </div>
+        `)
+        .addTo(map!);
+      return;
     }
 
     // Show a small popup with Rename + Edit Coords options
@@ -5351,7 +5408,7 @@ function wouldCreateIntersection(newPoint: any): boolean {
     newPoint.id
   ];
   
-  const allPoints = coordinatePoints.value.map(p => ({
+  const allPoints = mapPoints.value.map(p => ({
     pointId: p.id,
     y: p.y,
     x: p.x,
@@ -5838,7 +5895,7 @@ async function loadParcelsFromDatabase() {
               let minDistance = Infinity;
               
               if (hasCoordinatePoints) {
-                for (const pt of coordinatePoints.value) {
+                for (const pt of mapPoints.value) {
                   const dist = Math.sqrt(Math.pow(pt.y - vertexY, 2) + Math.pow(pt.x - vertexX, 2));
                   if (dist < tolerance && dist < minDistance) {
                     matchedPoint = pt;
@@ -6387,7 +6444,7 @@ async function autoSaveParcel(parcel: Parcel, closureError: number) {
         workflowState.projectInfo.projectId,
         parcel.designation,
         parcel.points,
-        coordinatePoints.value,
+        mapPoints.value,
         geometry,
         existingDbId // Exclude self from duplicate check when updating existing parcel
       );
@@ -6853,7 +6910,7 @@ function beginVertexDrag(index: number) {
   // Candidate set = project coordinate points ∪ every saved parcel's vertices,
   // minus everything this parcel already lists.
   const snapIndex = buildSnapIndex(
-    coordinatePoints.value as any[],
+    mapPoints.value as any[],
     (Array.from(savedParcels.value.values()) as any[]).map(p => ({
       id: p.id,
       designation: p.designation || p.stand,
@@ -7829,7 +7886,7 @@ async function exportAreaConsistencyPDF() {
   const allParcels: Parcel[] = [];
   
   // Coordinate points for the shared geometry-matching fallback (beacon names)
-  let coordinatePointsForPDF: any[] = coordinatePoints.value || [];
+  let coordinatePointsForPDF: any[] = mapPoints.value || [];
   if (!coordinatePointsForPDF.length) {
     coordinatePointsForPDF = await listCoordinatePoints(Number(projectId)).catch(() => []);
   }
@@ -8988,7 +9045,8 @@ onMounted(async () => {
     // Fetch control points from API before initializing maps
     console.log('[MapLibre] 📡 Fetching control points...');
     await Promise.race([
-      fetchControlPoints(),
+      // adopted beacons too: the parcels loaded next may have corners among them
+      Promise.all([fetchControlPoints(), loadAdoptedBeaconRows()]),
       new Promise((_, reject) => setTimeout(() => reject(new Error('Control points fetch timeout')), 5000))
     ]).catch(error => {
       console.warn('[MapLibre] ⚠️ Control points fetch failed:', error);

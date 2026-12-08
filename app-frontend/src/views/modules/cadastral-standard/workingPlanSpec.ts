@@ -193,15 +193,24 @@ export interface WorkingPlanSpec {
    * beacon with no beaconAbutters entry: the typed names are the override.
    */
   baseAbutters?: BaseAbutters
+  /**
+   * Where the cadastral base's boundaries leave each corner of a drawn ring, as a point on the line (Lo): an
+   * offshoot stub at that corner runs along the neighbour's own boundary instead of carrying the stand's side on.
+   */
+  baseOffshoots?: Record<string, Array<{ X: number; Y: number }>>
 }
 
-export type BaseAbutters = Record<string, Array<{ label: string; bearing?: number }>>
+export type BaseAbutters = Record<string, Array<{ label: string; bearing?: number; distanceM?: number }>>
 
 /**
  * The request for the base's beacon abutters: every beacon of the sheet as { name, y, x } (y westing, x
  * southing), and the rings the sheet draws (its parcels and the remainder), so the base leaves those out.
  */
-export function baseAbutterRequest(spec: Pick<WorkingPlanSpec, 'beacons' | 'parcels' | 'remainderRing'>, township?: string) {
+export function baseAbutterRequest(
+  spec: Pick<WorkingPlanSpec, 'beacons' | 'parcels' | 'remainderRing'>,
+  township?: string,
+  subjects: WorkingPlanSpecResult['sideSubjects'] = [],
+) {
   const at = new Map(spec.beacons.map(b => [b.name, [b.Y, b.X] as [number, number]]))
   const ringOf = (names: string[]) => names.map(n => at.get(n)).filter((p): p is [number, number] => !!p)
   const drawn = [...spec.parcels.map(p => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
@@ -209,8 +218,29 @@ export function baseAbutterRequest(spec: Pick<WorkingPlanSpec, 'beacons' | 'parc
   return {
     beacons: spec.beacons.map(b => ({ name: b.name, y: b.Y, x: b.X })),
     drawn,
+    ...(subjects.length ? { subjects } : {}),
     ...(township ? { township } : {}),
   }
+}
+
+type SideAnnotationList = NonNullable<WorkingPlanSpecContext['sideAnnotations']>[string]
+
+/**
+ * The surveyor's side tags with the base's proposals added on the sides the surveyor left untagged (a tagged
+ * side, whatever it says, is the surveyor's). Keyed by parcel id, as sideAnnotationsBySubject is.
+ */
+export function withBaseSides(
+  tagged: WorkingPlanSpecContext['sideAnnotations'],
+  fromBase: Record<string, SideAnnotationList>,
+): NonNullable<WorkingPlanSpecContext['sideAnnotations']> {
+  const out: NonNullable<WorkingPlanSpecContext['sideAnnotations']> = { ...(tagged ?? {}) }
+  for (const [id, list] of Object.entries(fromBase ?? {})) {
+    const own = out[id] ?? []
+    const taken = new Set(own.filter(a => String(a?.label ?? '').trim() !== '').map(a => String(a.side ?? '').toUpperCase()))
+    const added = (list ?? []).filter(a => a?.side && !taken.has(String(a.side).toUpperCase()))
+    if (added.length) out[id] = [...own.filter(a => !added.some(b => b.side === a.side)), ...added]
+  }
+  return out
 }
 
 export type BeaconAbutters = Record<string, Array<{ label: string; toward?: string }>>
@@ -245,6 +275,11 @@ export interface WorkingPlanSpecResult {
   missingBeacons: string[]
   /** Parcels that stored no named ring at all. */
   parcelsWithoutNamedRing: string[]
+  /**
+   * The rings whose sides were read for neighbours, keyed by parcel id, each corner { name, y, x } in the ring's
+   * own side order (AB, BC, ...): what the cadastral base is asked to propose side tags for.
+   */
+  sideSubjects: Array<{ key: string; ring: Array<{ name: string; y: number; x: number }> }>
 }
 
 export interface WorkingPlanSpecContext {
@@ -938,10 +973,23 @@ function sideFeatures(
       const side = sides[i]
       const mx = (side.a[0] + side.b[0]) / 2
       const my = (side.a[1] + side.b[1]) / 2
-      const dx = mx - cx, dy = my - cy
-      const len = Math.hypot(dx, dy)
-      const ux = len > 0 ? dx / len : 0
-      const uy = len > 0 ? dy / len : 0
+      // Straight out from the middle of the side, square to it, as the diagram letters a neighbour (the line
+      // from the figure's centre through the midpoint slid the name toward one beacon on a skewed figure).
+      // Outward is the normal whose side the figure's own ring is not on; a degenerate side falls back to
+      // the centre's direction.
+      const sx = side.b[0] - side.a[0], sy = side.b[1] - side.a[1]
+      const sl = Math.hypot(sx, sy)
+      let ux = 0, uy = 0
+      if (sl > 0) {
+        ux = sy / sl; uy = -sx / sl
+        const probe = sl * 1e-3
+        if (insideRing(mx + ux * probe, my + uy * probe, ring)) { ux = -ux; uy = -uy }
+      } else {
+        const dx = mx - cx, dy = my - cy
+        const len = Math.hypot(dx, dy)
+        ux = len > 0 ? dx / len : 0
+        uy = len > 0 ? dy / len : 0
+      }
       const at = pushClearOfFigure(
         mx + ux * offset, my + uy * offset, ux, uy, offset, allRings,
       )
@@ -1129,6 +1177,7 @@ export function buildWorkingPlanSpec(
   const missingBeacons: string[] = []
   const missingSeen = new Set<string>()
   const parcelsWithoutNamedRing: string[] = []
+  const sideSubjects: WorkingPlanSpecResult['sideSubjects'] = []
   const notes: NoteCandidate[] = []
   const roads: RoadCandidate[] = []
   const contiguous: NonNullable<WorkingPlanSpec['contiguous']> = []
@@ -1175,6 +1224,7 @@ export function buildWorkingPlanSpec(
         // of the remainder's handling lost every abutment on a side only the
         // remainder holds -- 87C on the Brackenhurst sheet, whose offshoot
         // simply stopped appearing.
+        sideSubjects.push({ key: String(p?.id ?? ''), ring: ofRing.map(n => ({ name: n, y: byName.get(n)!.Y, x: byName.get(n)!.X })) })
         const rf = sideFeatures(
           ofRing.map(n => ({ name: n, ...byName.get(n)! })),
           ctx.sideAnnotations?.[String(p?.id ?? '')],
@@ -1222,6 +1272,7 @@ export function buildWorkingPlanSpec(
     const area = Number(p?.area_m2)
     if (Number.isFinite(area) && area > 0) mutationAreas.push({ label, area })
 
+    sideSubjects.push({ key: String(p?.id ?? ''), ring: ring.map(n => ({ name: n, y: byName.get(n)!.Y, x: byName.get(n)!.X })) })
     const feats = sideFeatures(
       ring.map(n => ({ name: n, ...byName.get(n)! })),
       ctx.sideAnnotations?.[String(p?.id ?? '')],
@@ -1367,6 +1418,7 @@ export function buildWorkingPlanSpec(
     beaconCount: byName.size,
     missingBeacons,
     parcelsWithoutNamedRing,
+    sideSubjects,
   }
 }
 

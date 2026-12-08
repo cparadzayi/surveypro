@@ -420,6 +420,45 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    names 973 at SLE, 1345A, REMA and 97Z. Across the township line the names are full designations
    ("Stand 1345 Sebanga Park Township"), which is question 5. Tests: `abuttersAtBeacons` (4),
    `workingPlan.abutting` (+5), `cadastralBase.routes` (+2), `baseAbutterRequest` (1).
+   **Revised 8 Dec 2026, at the surveyor's request (keep the working plan uncluttered).** The working plan names a
+   base parcel by its identifier alone (`parcelIdentifier`: 1694 for Stand 1694 Sebanga Park Township, `Rem.`,
+   `State Land`, a road's name), whatever its township; the route asks for it with `labels: 'identifier'`. No
+   name is lettered twice: one the sheet already letters (a neighbour note from a side tag, a road, a stand) is
+   not repeated from the base, and one the base gives at several beacons is lettered once, at the nearest
+   (`distanceM`, beacon to the parcel's centroid) of the beacons that letter names at all (off every drawn ring);
+   each beacon's list is also deduped. A beacon the surveyor typed names at keeps exactly those.
+   **Neighbours the diagram's way (8 Dec 2026, at the surveyor's request).** The base's neighbours are not drawn as
+   whole outlines (that was tried first, after the report that SR 236's stands had no dotted lines on SR 237's
+   sheet, and taken out). They are shown as a diagram shows an abutting property: the name off the middle of the
+   side it shares, and an offshoot stub where its boundary leaves the corner, the stub following the neighbour's
+   ACTUAL boundary line rather than carrying the stand's own side on. `beacon-abutters` now also takes
+   `subjects` (each drawn ring with its parcel id and named corners, in its side order; `sideSubjects` from
+   `buildWorkingPlanSpec`) and returns `sides` (`baseSidesOfSheet`: `deriveAbutters` + `toSideAnnotations`
+   per subject against the base parcels the sheet does not draw) and `offshoots` (`baseOffshootsAtBeacons`: at
+   each corner of a drawn ring, a point up to 5 m along every base boundary leaving it that does not run along a
+   drawn ring). `SurveyPlanMapView` rebuilds the spec with the base's tags on the sides the surveyor left
+   untagged (`withBaseSides`; a tagged side is the surveyor's), so the names and stubs come out of the same
+   `sideFeatures` path as typed tags, and passes the offshoots as `spec.baseOffshoots`. The renderer turns each
+   stub to the base line nearest its default direction that heads out of the stand (same length; the default when
+   the base has none). Three label rules came with it, measured on SR 237's sheet: a neighbour's name stands
+   square off the middle of its side (it followed the line from the figure's centre, as the diagram's used to);
+   the stubs are lines the beacon names keep off; a neighbour's name keeps a little daylight round it; and a
+   beacon's name only takes a spot nearer that beacon than any other beacon of the figure, unless no such spot
+   exists (1345A, 2 m from REMA, had been set beside REMA). "1344" and "REMA" still printed touching although the
+   placer saw 4 mm between them: `textRect` allowed 0.63 x the text height a character, while the PDF prints
+   Helvetica at height / 0.718 (the height is the cap height), 30-40% wider ("REMA" 2.9 heights, "1344" 3.1).
+   The working plan now measures every label it places from the font's own widths (`workingPlan/textWidth.js`,
+   Helvetica's AFM; CAD's Arial has the same widths), in `textRect`, the road-name box and the road name's start
+   along its side; the golden test's audits measure the same way and judge a rotated label by its own slanted
+   rectangle, not the axis-aligned box round it. On Brackenhurst the grid settled at 20 m (six crosses, was 25 m)
+   and a few names moved, with no lettering overlapping; the reference was regenerated. On SR 237 all the names
+   stand clear. The last moved one name on the
+   Brackenhurst golden sheet (87A, now beside 87A rather than toward 87CR); the reference was regenerated. On
+   SR 237: 1345 on DE (stubs at SLE toward 1345C and at 1345A toward 1344D), 1344 on EF (stub at REMA toward
+   1344A), 1694 on FG (stub at 97Z toward 96C), 1343 beside 1343C. Tests: `abutters-shared` (identifier labels,
+   `baseSidesOfSheet`, `baseOffshootsAtBeacons`, General Plan case), `workingPlan.abutting` (offshoot along the
+   base line, an inward line refused, repeated names), `cadastralBase.routes` (`sides`, `offshoots`, subjects
+   refused), `workingPlanSpec` (`withBaseSides`, `sideSubjects`, square-off name).
 5. **Data-search import** (CSV by beacon name, Cape to Lo), roads and State Land by hand.
    **Done 8 Dec 2026.** `POST /cadastral-base` (all three guards) takes one parcel: `source_kind` `data_search` or
    `manual`, its kind and names, numbers, reference, and its corners in order. A corner is `{ name, y, x }` in Lo, or

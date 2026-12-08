@@ -247,7 +247,40 @@ describe('beacon-abutters', () => {
     const data = res.json().data
     expect(Object.keys(data)).toEqual(['P'])
     expect(data.P[0]).toMatchObject({ baseId: 'base:7', label: '1345', kind: 'stand' })
+    expect(data.P[0].distanceM).toBeGreaterThan(0)
+    expect(res.json().sides).toEqual({})
+    expect(res.json().offshoots).toEqual({})
     expect(sql.every((q) => !/survey_projects|land_parcels/.test(q.s))).toBe(true)
+  })
+})
+
+describe('beacon-abutters: the diagram\'s way of naming a neighbour', () => {
+  // A drawn stand (square, corners A-D) with a base stand sharing its west side AD.
+  const stand = [['A', -100, 2000000], ['B', -90, 2000000], ['C', -90, 2000010], ['D', -100, 2000010]]
+  const west = [[-110, 2000000], [-100, 2000000], [-100, 2000010], [-110, 2000010]]
+  const geo = (r) => JSON.stringify({ type: 'Polygon', coordinates: [[...r.map(([y, x]) => [x, y]), [r[0][1], r[0][0]]]] })
+
+  test('proposes a side tag for each subject and gives the direction the base boundary leaves each corner', async () => {
+    answer((s) => (/FROM cadastral_base_parcels/.test(s) ? { rows: [baseRow({ geojson: geo(west) })] } : null))
+    const res = await call('POST', '/cadastral-base/beacon-abutters', {
+      beacons: stand.map(([name, y, x]) => ({ name, y, x })),
+      drawn: [stand.map(([, y, x]) => [y, x])],
+      subjects: [{ key: '42', ring: stand.map(([name, y, x]) => ({ name, y, x })) }],
+      township: 'Sebanga Park Township',
+    })
+    expect(res.statusCode).toBe(200)
+    const body = res.json()
+    expect(body.sides['42']).toEqual([{ side: 'DA', role: 'contiguous', label: '1345', end: 'both' }])
+    expect(Object.keys(body.offshoots).sort()).toEqual(['A', 'D'])
+    expect(body.offshoots.A[0]).toMatchObject({ y: -105, x: 2000000 })
+  })
+
+  test('refuses subjects that are not { key, ring: [{ name, y, x }] }', async () => {
+    answer(() => null)
+    for (const subjects of [{}, [{ ring: [] }], [{ key: 'a', ring: [{ y: 1, x: 1 }] }]]) {
+      expect((await call('POST', '/cadastral-base/beacon-abutters', { beacons: [], subjects })).statusCode).toBe(400)
+    }
+    expect(fakeDb.query).not.toHaveBeenCalled()
   })
 })
 

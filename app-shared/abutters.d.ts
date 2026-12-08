@@ -74,5 +74,19 @@ export function abuttersAtBeacons(args: {
   beacons: { name: string; y: number; x: number }[]
   drawn?: Array<Array<[number, number] | { y: number; x: number }>>
   base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
-  options?: { includeLodged?: boolean; townshipOfSubject?: string; precisionM?: number }
-}): Record<string, { baseId: any; label: string; kind: string; bearing: number }[]>
+  options?: { includeLodged?: boolean; townshipOfSubject?: string; precisionM?: number; labels?: 'printed' | 'identifier' }
+}): Record<string, { baseId: any; label: string; kind: string; bearing: number; distanceM: number }[]>
+export function parcelIdentifier(parcel: { id?: any; kind?: string; stand?: string | null; designation?: string; roadName?: string }): string
+export function baseSidesOfSheet(args: {
+  subjects: Array<{ key: string; ring: Array<{ name: string; y: number; x: number }> }>
+  drawn?: Array<Array<[number, number] | { y: number; x: number }>>
+  base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
+  options?: { includeLodged?: boolean; precisionM?: number; townshipOfSubject?: string; labels?: 'printed' | 'identifier' }
+}): Record<string, Array<{ side: string; role: string; label: string; end?: string; widthM?: number }>>
+
+export function baseOffshootsAtBeacons(args: {
+  beacons: { name: string; y: number; x: number }[]
+  drawn?: Array<Array<[number, number] | { y: number; x: number }>>
+  base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
+  options?: { includeLodged?: boolean; precisionM?: number }
+}): Record<string, Array<{ y: number; x: number; bearing: number }>>

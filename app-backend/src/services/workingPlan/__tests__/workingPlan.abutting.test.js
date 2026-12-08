@@ -249,3 +249,63 @@ test('the base replaces the stand number guessed from a beacon\'s name (88X2 -> 
   expect(t.filter((x) => x === '88').length).toBe(plain.filter((x) => x === '88').length - 1)
   expect(t).toContain('Stand 88 Brackenhurst Township')
 })
+
+const names = (texts) => texts.flatMap((t) => t.split(',').map((s) => s.trim()))
+
+// A neighbour's offshoot follows the base's own boundary out of the corner (its outline is not drawn); a name the
+// sheet already letters is not repeated, and a name the base gives at several beacons is lettered once.
+describe('the base on the working plan: offshoots along its lines and no repeated names', () => {
+  const twoFound = withSymbols({ '88X2': 'found', RM15: 'found' })
+
+  /** ADJOINING lines starting within 5 m of a beacon, as unit directions (easting, northing). */
+  const stubsAt = (dxf, beacon) => {
+    const L = dxf.split('\n').map((l) => l.trim())
+    const out = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'LINE') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['8'] !== 'ADJOINING') continue
+      const a = [+d['10'], +d['20']], b = [+d['11'], +d['21']]
+      if (Math.hypot(a[0] + beacon.Y, a[1] + beacon.X) > 5) continue
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+      out.push([(b[0] - a[0]) / len, (b[1] - a[1]) / len])
+    }
+    return out
+  }
+  const b86B = brackenhurstSpec.beacons.find((b) => b.name === '86B')
+  const tagged = { ...brackenhurstSpec, contiguous: [{ from: 'SD4', to: '86B', end: 'both' }] }
+
+  test('the offshoot runs along the neighbour\'s own boundary where the base says it leaves the corner', () => {
+    const north = { X: b86B.X - 5, Y: b86B.Y }
+    const [u] = stubsAt(generateWorkingPlan({ ...tagged, baseOffshoots: { '86B': [north] } }).dxf, b86B)
+    expect(u[0]).toBeCloseTo(0, 6)
+    expect(u[1]).toBeCloseTo(1, 6)
+    const [plain] = stubsAt(generateWorkingPlan(tagged).dxf, b86B)
+    expect(Math.abs(plain[0])).toBeGreaterThan(0.1)
+  })
+
+  test('a base line heading into the stand is not taken; without one the stub is unchanged', () => {
+    const sd4 = brackenhurstSpec.beacons.find((b) => b.name === 'SD4')
+    const inward = { X: (b86B.X + sd4.X) / 2 + 3, Y: (b86B.Y + sd4.Y) / 2 - 3 }
+    const plain = generateWorkingPlan(tagged).dxf
+    expect(stubsAt(generateWorkingPlan({ ...tagged, baseOffshoots: { '86B': [inward] } }).dxf, b86B)).toEqual(stubsAt(plain, b86B))
+    expect(generateWorkingPlan({ ...tagged, baseOffshoots: {} }).dxf).toBe(plain)
+  })
+
+  test('a name the sheet already letters (86, from the notes) is not repeated from the base', () => {
+    const t = names(textsOn(generateWorkingPlan({ ...twoFound, baseAbutters: { RM15: [{ label: '86', bearing: 200, distanceM: 10 }] } }).dxf, 'PARCEL-TEXT'))
+    const plain = names(textsOn(generateWorkingPlan(twoFound).dxf, 'PARCEL-TEXT'))
+    expect(t.filter((x) => x === '86')).toHaveLength(plain.filter((x) => x === '86').length)
+  })
+
+  test('a name the base gives at two beacons is lettered once, never homed to a beacon on a ring', () => {
+    const at = (d1, d2) => names(textsOn(generateWorkingPlan({ ...twoFound, baseAbutters: {
+      SD1: [{ label: '1694', bearing: 90, distanceM: 1 }],
+      '88X2': [{ label: '1694', bearing: 200, distanceM: d1 }],
+      RM15: [{ label: '1694', bearing: 200, distanceM: d2 }],
+    } }).dxf, 'PARCEL-TEXT')).filter((x) => x === '1694')
+    expect(at(20, 40)).toHaveLength(1)
+    expect(at(40, 20)).toHaveLength(1)
+  })
+})

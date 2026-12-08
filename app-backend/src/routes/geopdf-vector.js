@@ -514,8 +514,15 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
         try {
           const dbConnection = request.db
           // Geometry is stored in project's native CRS — read directly, no transform needed
+          // With the beacons adopted from a previous survey (project_adopted_beacons), which can be a stand's
+          // corners (SR 237's 973 takes 97Z, REMA, 1345A and SLE from SR 236). Their y is the westing and x the
+          // southing, the other way round from this query's y/x; a name the survey has itself is the survey's.
           const coordinatePoints = await dbConnection.query(
-            `SELECT name, ST_Y(geom) as y, ST_X(geom) as x FROM coordinate_points WHERE project_id = $1`,
+            `SELECT name, ST_Y(geom) as y, ST_X(geom) as x FROM coordinate_points WHERE project_id = $1
+             UNION ALL
+             SELECT a.point_name, a.x::float8, a.y::float8 FROM project_adopted_beacons a
+              WHERE a.project_id = $1
+                AND NOT EXISTS (SELECT 1 FROM coordinate_points c WHERE c.project_id = $1 AND c.name = a.point_name)`,
             [projectId]
           )
           const projRow = await dbConnection.query('SELECT central_meridian FROM survey_projects WHERE id = $1', [projectId])

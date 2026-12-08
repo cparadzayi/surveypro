@@ -1449,6 +1449,7 @@ import MergeAnalysisDialog from '../../../components/cadastral/MergeAnalysisDial
 import LiveCSVValidator from '../../../components/cadastral/LiveCSVValidator.vue';
 import AdoptedBeaconsImport from '../../../components/cadastral/AdoptedBeaconsImport.vue';
 import { listAdoptedBeacons } from '../../../services/adoptedBeacons';
+import { withAdoptedPoints } from '../../../utils/adoptedPoints';
 import { 
   dbKeyToStepId, 
   stepIdToDbKey, 
@@ -2724,13 +2725,20 @@ async function refreshParcelSnapshotsAfterImport(): Promise<string> {
   if (!projectId) return '';
 
   try {
-    const [dbParcels, dbPoints] = await Promise.all([
+    const [dbParcels, dbPoints, adopted] = await Promise.all([
       listLandParcels(Number(projectId)),
       listCoordinatePoints(Number(projectId)),
+      // A stand's corner may be a beacon adopted from an earlier survey (never in coordinate_points): without
+      // it the stand would be left untouched as "vertex not in fresh registry".
+      listAdoptedBeacons(Number(projectId)).catch((e: any) => {
+        console.warn('[CSV Re-import] Adopted beacons not loaded:', e);
+        return [] as any[];
+      }),
     ]);
-    if (dbParcels.length === 0 || dbPoints.length === 0) return '';
+    const registryPoints = withAdoptedPoints(dbPoints as any[], adopted as any[]);
+    if (dbParcels.length === 0 || registryPoints.length === 0) return '';
 
-    const plan = planCoordinateRefresh(dbParcels, dbPoints);
+    const plan = planCoordinateRefresh(dbParcels, registryPoints);
     const lines: string[] = [];
     if (plan.blocked.length > 0) {
       lines.push(`Left untouched (vertex not in fresh registry): ${plan.blocked.map(b => `${b.designation} — ${b.detail}`).join('; ')}.`);

@@ -28,6 +28,7 @@ import { placeInsetTicks } from './insetTicks.js';
 import { clipSegmentToCircle, pointInPolygon, pointSegmentDistance } from '../diagram/detailInset.js';
 import { MEASURED_INSET_SCALES, DETAIL_INSET_SCALES } from '../../../../app-shared/insetScales.js';
 import { isReferenceMarkName } from '../../../../app-shared/beaconName.js';
+import { textWidthInHeights } from './textWidth.js';
 
 /* ------------------------------------------------------------------ layout */
 
@@ -1130,7 +1131,7 @@ const crowded = crowdedClusters(
   const hits = (rect) => occupied.some((o) =>
     rect[0] < o[2] && rect[2] > o[0] && rect[1] < o[3] && rect[3] > o[1]);
   const textRect = (s, x, y, hgt, align) => {
-    const w = 0.63 * hgt * s.length;
+    const w = hgt * textWidthInHeights(s);   // what the PDF prints (textWidth.js), not 0.63 a character
     const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
     return [x0, y - hgt * 0.15, x0 + w, y + hgt];
   };
@@ -1910,6 +1911,8 @@ const crowded = crowdedClusters(
       const r = mm(symbolClearance(symbol));
       const dx = (ux / len) * r, dy = (uy / len) * r;
       d.line([at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy], { layer: 'ADJOINING' });
+      // A line on the sheet like any boundary: the beacon names set later keep off it.
+      segments.push([[at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy]]);
     };
     // Each stub keeps the direction of the figure's own adjacent side, not the perpendicular to the side it abuts.
     const names = host.filter((n) => byName.has(n));
@@ -1920,14 +1923,34 @@ const crowded = crowdedClusters(
       if ((iA + 1) % nn === iB) { advA = at(iA - 1); advB = at(iB + 1); }
       else if ((iB + 1) % nn === iA) { advA = at(iA + 1); advB = at(iB - 1); }
     }
-    if (marks.stubFrom) stub(A, continuedStubTip(A, advA, st[3]), a.symbol);
-    if (marks.stubTo) stub(B, continuedStubTip(B, advB, st[2]), b.symbol);
+    // Where the cadastral base holds the neighbour, its stub runs along the neighbour's own boundary as it
+    // leaves the corner (spec.baseOffshoots): of the base lines leaving the beacon, the one nearest the default
+    // direction that heads out of the stand, not into it. Same length as the default stub.
+    const hostRing = names.map((n) => { const g = G(n); return [g.e, g.n]; });
+    const alongBase = (name, at, tip) => {
+      const len = Math.hypot(tip[0] - at[0], tip[1] - at[1]);
+      const ux = (tip[0] - at[0]) / (len || 1), uy = (tip[1] - at[1]) / (len || 1);
+      let best = null, bestCos = 0;
+      for (const t of spec.baseOffshoots?.[name] ?? []) {
+        const g = loToGround(t);
+        const dx = g.e - at[0], dy = g.n - at[1];
+        const dl = Math.hypot(dx, dy);
+        if (!(dl > 0)) continue;
+        const vx = dx / dl, vy = dy / dl;
+        if (pointInPolygon([at[0] + vx * len * 0.5, at[1] + vy * len * 0.5], hostRing)) continue;
+        const cos = vx * ux + vy * uy;
+        if (cos > bestCos) { bestCos = cos; best = [at[0] + vx * len, at[1] + vy * len]; }
+      }
+      return best ?? tip;
+    };
+    if (marks.stubFrom) stub(A, alongBase(c.from, A, continuedStubTip(A, advA, st[3])), a.symbol);
+    if (marks.stubTo) stub(B, alongBase(c.to, B, continuedStubTip(B, advB, st[2])), b.symbol);
   }
 
   /* ---- road and servitude names, set along the line they belong to */
   /** Axis-aligned box of a rotated label, so it can join the shared obstacle set. */
   const rotatedRect = (text, x, y, hgt, ang, wf) => {
-    const w = 0.63 * hgt * wf * text.length;
+    const w = hgt * wf * textWidthInHeights(text);
     const c = [[0, 0], [w, 0], [w, hgt], [0, hgt]].map(([u, v]) => [
       x + u * Math.cos(ang) - v * Math.sin(ang),
       y + u * Math.sin(ang) + v * Math.cos(ang)]);
@@ -1971,7 +1994,7 @@ const crowded = crowdedClusters(
     // size ladder and the last-resort fit all keep that sign.
     /** Candidates for a name of a given height, centred on the labelled side. */
     const roadTries = (hgt) => {
-      const start = halfLen - (0.63 * hgt * wf * rd.name.length) / 2;
+      const start = halfLen - (hgt * wf * textWidthInHeights(rd.name)) / 2;
       const out = [];
       for (const outK of [1, 1.8, 2.6]) {
         // Sliding ALONG the road is the cheapest freedom a road name has: it
@@ -2075,7 +2098,10 @@ const crowded = crowdedClusters(
         steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
       }
     }
-    const chosen = bestOf(steps, (c) => textRect(t.text, c[0], c[1], th, 'center'));
+    // Measured with a little daylight round it, so it does not touch a beacon name reserved already or set later.
+    const pad = th * 0.4;
+    const padded = (r) => [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad];
+    const chosen = bestOf(steps, (c) => padded(textRect(t.text, c[0], c[1], th, 'center')));
     const [px, py] = chosen.choice;
     occupied.push(chosen.rect);
     d.text(t.text, [px, py], th, { layer: 'PARCEL-TEXT', style: 'ARIAL', align: 'center' });
@@ -2162,9 +2188,44 @@ const crowded = crowdedClusters(
       return label ? { label, ...(k !== undefined ? { bearing: (k * Math.PI) / 4 } : {}) } : null;
     }).filter(Boolean);
   };
+  /**
+   * Base names on the main sheet are lettered once each and never beside a name the sheet already letters
+   * (a neighbour's note from the side tags, a road, a drawn parcel): a stand meeting four beacons would
+   * otherwise be named four times. Its one place is the beacon nearest the parcel's middle.
+   */
+  const wordIn = (text, name) => {
+    const t = String(text ?? '').toLowerCase(), n = String(name ?? '').toLowerCase().trim();
+    if (!n) return false;
+    const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(^|[^a-z0-9])${esc}($|[^a-z0-9])`).test(t);
+  };
+  const sheetNames = [
+    ...(spec.notes ?? []).map((t) => t.text), ...(spec.roads ?? []).map((r) => r.name),
+    ...(spec.parcels ?? []).map((p) => p.label), spec.remainderLabel,
+  ].filter(Boolean);
+  // Its place is chosen among the beacons that letter names beside them on the main sheet (a found or placed
+  // beacon of the figure, off every drawn ring): a beacon on 973's own side letters nothing, and a name homed
+  // there would not be lettered at all.
+  const letteringBeacons = new Set(figureBeacons()
+    .filter((b) => ABUT_SYMBOLS.has(b.symbol ?? 'placed') && !onAnyRing(b.name)).map((b) => b.name));
+  const baseHome = new Map();
+  for (const [name, list] of Object.entries(spec.baseAbutters ?? {})) {
+    if (Array.isArray(spec.beaconAbutters?.[name]) || !Array.isArray(list) || !letteringBeacons.has(name)) continue;
+    for (const e of list) {
+      const key = String(e?.label ?? '').trim().toLowerCase();
+      const d = Number.isFinite(Number(e?.distanceM)) ? Number(e.distanceM) : Infinity;
+      if (!key) continue;
+      const cur = baseHome.get(key);
+      if (!cur || d < cur.d) baseHome.set(key, { beacon: name, d });
+    }
+  }
+  const onSheetBase = (b, a) => !sheetNames.some((t) => wordIn(t, a.label))
+    && baseHome.get(a.label.toLowerCase())?.beacon === b.name;
   /** [{ label, bearing? }] -- bearing in radians, ground axes (east 0, north +pi/2). */
-  const abuttersOf = (b) => {
-    const derived = drawnAbuttersOf(b), manual = manualAbuttersOf(b);
+  const abuttersOf = (b, { mainSheet = false } = {}) => {
+    const typed = Array.isArray(spec.beaconAbutters?.[b.name]);
+    const derived = drawnAbuttersOf(b);
+    const manual = manualAbuttersOf(b).filter((a) => typed || !mainSheet || onSheetBase(b, a));
     const out = [...derived];
     for (const m of manual) {
       const i = out.findIndex((o) => o.label === m.label);
@@ -2201,6 +2262,7 @@ const crowded = crowdedClusters(
     return out;
   };
 
+  const figureNames = figureBeacons();
   for (const b of figureBeacons()) {
     const block = {
       placed: 'BCN_PLACED', peg: 'BCN_PLACED',
@@ -2230,8 +2292,19 @@ const crowded = crowdedClusters(
     // The whole compass at one distance, then further out. The last two steps
     // are for a name boxed in by a road label or a crowded corner: without them
     // it had nowhere left and fell back onto whatever was there.
-    const cands = [];
-    for (const k of [1, 1.5, 2.1, 3.0, 4.2]) for (const t of tries) cands.push(place(t, k));
+    const allCands = [];
+    for (const k of [1, 1.5, 2.1, 3.0, 4.2]) for (const t of tries) allCands.push(place(t, k));
+    // A name reads as the beacon it stands nearest: a spot whose middle is nearer another beacon of the figure
+    // than this one (1345A set beside REMA, 2 m away, once the offshoots kept it from its own side) is used
+    // only if there is no other spot at all, near or far.
+    const ownedBy = (c) => {
+      const r = textRect(b.name, b.e + c[0], b.n + c[1], h, c[2]);
+      const mx = (r[0] + r[2]) / 2, my = (r[1] + r[3]) / 2;
+      const own = Math.hypot(mx - b.e, my - b.n);
+      return !figureNames.some((o) => o.name !== b.name && Math.hypot(mx - o.e, my - o.n) < own);
+    };
+    const owned = allCands.filter(ownedBy);
+    const cands = owned.length ? owned : allCands;
     // Nothing free anywhere still letters the beacon -- a beacon without a name
     // is worse than a crowded one -- but in the emptiest of the 24 positions
     // rather than always on the preferred one. 24 spoke-and-step positions make
@@ -2252,6 +2325,8 @@ const crowded = crowdedClusters(
     if (!chosen.clear && boxedByLabels) {
       const far = [];
       for (const k of [6, 8.6, 12, 17, 24]) for (const t of tries) far.push(place(t, k));
+      const farOwned = far.filter(ownedBy);
+      if (farOwned.length) far.splice(0, far.length, ...farOwned);
       chosen = bestOf(far, (c) => textRect(b.name, b.e + c[0], b.n + c[1], h, c[2]));
       P = chosen.choice;
     }
@@ -2262,7 +2337,7 @@ const crowded = crowdedClusters(
     // A found or placed beacon off every drawn ring has no neighbours lettered around it, so its
     // abutting property is lettered beside it, as a stand number is.
     if (ABUT_SYMBOLS.has(b.symbol ?? 'placed') && !onAnyRing(b.name)) {
-      const text = abuttersOf(b).map((a) => a.label).filter((t) => t && t !== b.name).join(', ');
+      const text = abuttersOf(b, { mainSheet: true }).map((a) => a.label).filter((t) => t && t !== b.name).join(', ');
       if (text) {
         const ah = mm(L.text.adjoining);
         const spots = [];
@@ -2632,10 +2707,10 @@ const crowded = crowdedClusters(
       const loose = plain ? manualAbuttersOf(b) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
         : wedges.length ? manualAbuttersOf(b).filter((a) => !wedgeLabels.has(a.label)) : abuttersOf(b);
       if (loose.length) {
-        // textRect's width is 0.63 of the height a character, which is a little short of Arial's digits
-        // and capitals; the fit therefore measures a longer string than is drawn, so two labels that
-        // measure as touching are never drawn overlapping.
-        const roomFor = (str, x, y, align) => textRect('W'.repeat(Math.ceil(str.length * 1.3) + 1), x, y, h, align);
+        // Measured with a wide letter more than is drawn, so two labels that measure as touching are never
+        // drawn overlapping. (textRect measures the printed width now; it used to be 0.63 of the height a
+        // character, and this padded a string of W's 1.3 times as long to make up for it.)
+        const roomFor = (str, x, y, align) => textRect(`${str}W`, x, y, h, align);
         const taken = [roomFor(b.name, at[0], at[1] + nameRise + mm(0.5), 'center')];
         if (b.cpName) taken.push(roomFor(b.cpName, at[0], at[1] - down - mm(0.5) - h, 'center'));
         const clear = (r) => !taken.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);

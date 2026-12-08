@@ -481,10 +481,12 @@ import { loadCoverLetterhead } from '@/utils/letterheadInfo'
 import { listCoordinatePoints, updateLandParcel } from '@/services/spatial'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons } from '@/services/adoptedBeacons'
+import { withAdoptedPoints } from '@/utils/adoptedPoints'
 import { saveDocument, getOutputManifest, supersedeDocument } from '@/services/documentStorage'
 import { coordinatesChangedAt, outdatedDiagrams, DIAGRAM_DIR, type DiagramFormat } from './diagramFreshness'
 import { generateWorkingPlanDXF, generateWorkingPlanPDF } from '@/services/workingPlan'
-import { buildWorkingPlanSpec, parseBeaconAbutters, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames, baseAbutterRequest } from './workingPlanSpec'
+import { buildWorkingPlanSpec, parseBeaconAbutters, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames, baseAbutterRequest, withBaseSides } from './workingPlanSpec'
+import type { WorkingPlanSpecContext } from './workingPlanSpec'
 import { beaconAbuttersFromBase } from '@/services/cadastralBase'
 import { useComprehensivePDF } from '@/composables/useComprehensivePDF'
 import { dispensationFromWorkflow } from '@/composables/useDispensationCertificate'
@@ -1693,8 +1695,18 @@ async function loadData() {
     }
 
     // Load coordinate points via authenticated axios service
-    const allPoints = await listCoordinatePoints(props.projectId)
-    
+    const ownPoints = await listCoordinatePoints(props.projectId)
+    // With the beacons adopted from a previous survey: they can be corners of a stand or the end of a
+    // connection (SR 237's 973 takes 97Z, REMA, 1345A and SLE from SR 236, and connects SLE -> DB), and
+    // everything on this screen finds its beacons in this list. Nothing adopted if they cannot be read.
+    let adopted: any[] = []
+    try {
+      adopted = props.projectId ? await listAdoptedBeacons(props.projectId) : []
+    } catch (e: any) {
+      console.warn('[SurveyPlanMap] adopted beacons not read:', e?.message)
+    }
+    const allPoints = withAdoptedPoints(ownPoints, adopted)
+
     // Use all project coordinate points — backend handles spatial filtering
     coordinatePoints.value = allPoints
     console.log(`[SurveyPlanMap] 📍 Loaded ${allPoints.length} coordinate points (no frontend spatial filter)`)
@@ -5087,7 +5099,7 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
     const generalWorkingPlan = recordComposition.value?.includesGeneralPlans === true
     // The party-wall rows come from the Servitudes step, so fetch them before the spec is built.
     if (generalWorkingPlan) await loadServitudeStatementData()
-    const built = buildWorkingPlanSpec({
+    const specContext: WorkingPlanSpecContext = {
       kind: generalWorkingPlan ? 'general' : 'diagrams',
       partyWalls: generalWorkingPlan ? servitudeStatementRows.value : undefined,
       // A General Plan of several sheets: each sheet's stands and number, and the cut that divides them.
@@ -5120,16 +5132,28 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
       // Properties the surveyor names at a beacon that the sheet does not draw (examiners: "add abutting property
       // south of beacon DB on the WP inset").
       beaconAbutters: parseBeaconAbutters(beaconAbuttersText.value),
-    })
-    // What the cadastral base says the sheet's beacons stand on, for land the sheet does not draw (another
-    // survey's stands at a shared beacon). A beacon the surveyor typed names at keeps the typed names.
-    // Without a base (or if it cannot be read) the sheet is drawn as before.
+    }
+    let built = buildWorkingPlanSpec(specContext)
+    // What the cadastral base says about land the sheet does not draw (another survey's stands round this one),
+    // shown the diagram's way: the neighbour named off the middle of each side it abuts, on a side the surveyor
+    // left untagged (the spec is rebuilt with those tags), its offshoot stubs along its own boundary where that
+    // leaves the corner, and names at a beacon off the drawn rings. Never the neighbour's whole outline. A
+    // beacon or side the surveyor tagged keeps the surveyor's names. Without a base (or if it cannot be read)
+    // the sheet is drawn as before.
     if (built.spec.beacons.length && built.spec.parcels.length) {
       try {
-        const found = await beaconAbuttersFromBase(baseAbutterRequest(built.spec, props.projectInfo?.township))
+        const { abutters: found, sides, offshoots } = await beaconAbuttersFromBase(
+          baseAbutterRequest(built.spec, props.projectInfo?.township, built.sideSubjects))
+        if (Object.keys(sides).length) {
+          built = buildWorkingPlanSpec({ ...specContext, sideAnnotations: withBaseSides(specContext.sideAnnotations, sides) })
+        }
+        if (Object.keys(offshoots).length) {
+          built.spec.baseOffshoots = Object.fromEntries(Object.entries(offshoots)
+            .map(([name, list]) => [name, list.map(t => ({ X: t.x, Y: t.y }))]))
+        }
         if (Object.keys(found).length) {
           built.spec.baseAbutters = Object.fromEntries(Object.entries(found)
-            .map(([name, list]) => [name, list.map(a => ({ label: a.label, bearing: a.bearing }))]))
+            .map(([name, list]) => [name, list.map(a => ({ label: a.label, bearing: a.bearing, distanceM: a.distanceM }))]))
         }
       } catch (e: any) {
         console.warn('[SurveyPlanMap] cadastral base not read for the working plan:', e?.message)

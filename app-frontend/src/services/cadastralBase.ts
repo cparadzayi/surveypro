@@ -91,10 +91,18 @@ export async function deriveAbutters(projectId: number | string, parcelId: numbe
 export async function beaconAbuttersFromBase(request: {
   beacons: { name: string; y: number; x: number }[]
   drawn: [number, number][][]
+  /** Drawn rings to propose side tags for, keyed by parcel id, corners in the ring's side order. */
+  subjects?: { key: string; ring: { name: string; y: number; x: number }[] }[]
   township?: string
-}): Promise<Record<string, { label: string; bearing: number; kind: string; baseId: string }[]>> {
+}): Promise<{
+  abutters: Record<string, { label: string; bearing: number; distanceM: number; kind: string; baseId: string }[]>
+  /** Side tags the base proposes for each subject (by key), the diagram's way of naming a neighbour. */
+  sides: Record<string, { side: string; role: string; label: string; end?: 'from' | 'to' | 'both' | 'mid'; widthM?: number }[]>
+  /** Where the base's boundaries leave each corner of a drawn ring: a point on the line, y westing, x southing. */
+  offshoots: Record<string, { y: number; x: number; bearing: number }[]>
+}> {
   const { data } = await api.post('/cadastral-base/beacon-abutters', request)
-  return data.data ?? {}
+  return { abutters: data.data ?? {}, sides: data.sides ?? {}, offshoots: data.offshoots ?? {} }
 }
 
 /** A parcel from a data search, or a road / State Land by hand, as POST /cadastral-base takes it. */

@@ -5,6 +5,7 @@ import { describe, test, expect } from '@jest/globals'
 import { generateWorkingPlan, LAYOUT, LINETYPES, SHEET } from '../working-plan.js'
 import { SI727_SCALE_LADDER } from '../../../../../app-shared/si727Scales.js'
 import { brackenhurstSpec } from './fixtures/brackenhurstSpec.js'
+import { textWidthInHeights } from '../textWidth.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
@@ -211,7 +212,7 @@ describe('generateWorkingPlan — golden', () => {
       const a = G(f), b = G(to)
       // The label's own centre: the text is left-aligned and drawn along the
       // road from its insertion point, so the midpoint lies a half-length on.
-      const w = 0.63 * r.h * r.wf * r.t.length
+      const w = r.h * r.wf * textWidthInHeights(r.t)
       const a0 = (r.rot * Math.PI) / 180
       const cx = r.x + (w / 2) * Math.cos(a0), cy = r.y + (w / 2) * Math.sin(a0)
       const cross = (b[0] - a[0]) * (cy - a[1]) - (b[1] - a[1]) * (cx - a[0])
@@ -759,7 +760,7 @@ describe('generateWorkingPlan — golden', () => {
       return { labels, segs }
     }
     const rect = (l) => {
-      const w = 0.63 * l.h * l.t.length
+      const w = l.h * textWidthInHeights(l.t)
       const x0 = l.al === '1' ? l.x - w / 2 : l.al === '2' ? l.x - w : l.x
       return [x0, l.y - l.h * 0.15, x0 + w, l.y + l.h]
     }
@@ -794,24 +795,33 @@ describe('generateWorkingPlan — golden', () => {
           al: (d['72'] || ['0'])[0], rot: +(d['50'] || [0])[0], wf: +(d['41'] || [1])[0],
         })
       }
+      // Each label's own (rotated) rectangle, as printed: a road name set at 45 degrees is a slanted strip, and
+      // the axis-aligned box round it reaches labels the letters never touch.
       const box = (t) => {
-        const w = 0.63 * t.h * t.wf * t.t.length
-        if (Math.abs(t.rot) > 0.5) {
-          const a = (t.rot * Math.PI) / 180
-          const P = [[0, 0], [w, 0], [w, t.h], [0, t.h]].map(([u, v]) => [
-            t.x + u * Math.cos(a) - v * Math.sin(a),
-            t.y + u * Math.sin(a) + v * Math.cos(a)])
-          return [Math.min(...P.map((q) => q[0])), Math.min(...P.map((q) => q[1])),
-            Math.max(...P.map((q) => q[0])), Math.max(...P.map((q) => q[1]))]
+        const w = t.h * t.wf * textWidthInHeights(t.t)
+        const a = (t.rot * Math.PI) / 180
+        const x0 = Math.abs(t.rot) > 0.5 ? 0 : t.al === '1' ? -w / 2 : t.al === '2' ? -w : 0
+        return [[x0, -t.h * 0.15], [x0 + w, -t.h * 0.15], [x0 + w, t.h], [x0, t.h]].map(([u, v]) => [
+          t.x + u * Math.cos(a) - v * Math.sin(a),
+          t.y + u * Math.sin(a) + v * Math.cos(a)])
+      }
+      /** Two convex quadrilaterals overlap unless some edge's normal separates them. */
+      const meet = (A, B) => {
+        for (const P of [A, B]) {
+          for (let k = 0; k < P.length; k++) {
+            const p = P[k], q = P[(k + 1) % P.length]
+            const nx = q[1] - p[1], ny = p[0] - q[0]
+            const span = (R) => R.map(([x, y]) => x * nx + y * ny)
+            const sa = span(A), sb = span(B)
+            if (Math.max(...sa) <= Math.min(...sb) || Math.max(...sb) <= Math.min(...sa)) return false
+          }
         }
-        const x0 = t.al === '1' ? t.x - w / 2 : t.al === '2' ? t.x - w : t.x
-        return [x0, t.y - t.h * 0.15, x0 + w, t.y + t.h]
+        return true
       }
       const overlaps = []
       for (let i = 0; i < T.length; i++) {
         for (let j = i + 1; j < T.length; j++) {
-          const A = box(T[i]), B = box(T[j])
-          if (A[0] < B[2] && A[2] > B[0] && A[1] < B[3] && A[3] > B[1]) {
+          if (meet(box(T[i]), box(T[j]))) {
             overlaps.push(`${T[i].layer}:${T[i].t} <-> ${T[j].layer}:${T[j].t}`)
           }
         }
@@ -1110,7 +1120,7 @@ describe('generateWorkingPlan — golden', () => {
     const dashed = read('LINE', (d) => ((d['8'] || [])[0] === 'BOUNDARY-EXIST'
       ? [[+d['10'][0], +d['20'][0]], [+d['11'][0], +d['21'][0]]] : null))
     expect(dashed).toHaveLength(5)
-    const w = 0.63 * rem.h * 'REM'.length
+    const w = rem.h * textWidthInHeights('REM')
     const box = [rem.x - w / 2, rem.y - rem.h * 0.15, rem.x + w / 2, rem.y + rem.h]
     const hitsBox = ([px, py], [qx, qy]) => {
       for (let t = 0; t <= 1; t += 0.002) {

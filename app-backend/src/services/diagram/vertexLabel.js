@@ -43,9 +43,25 @@ function segIntersectsRect(a, b, r) {
     segSeg(a, b, c3, c4) || segSeg(a, b, c4, c1)
 }
 
+function pointInPolygon(p, poly) {
+  let inside = false
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j]
+    if ((a.py > p.py) !== (b.py > p.py)
+      && p.px < ((b.px - a.px) * (p.py - a.py)) / (b.py - a.py) + a.px) inside = !inside
+  }
+  return inside
+}
+
+/**
+ * @param {Array<{px:number,py:number}>} [options.figure]  the figure's ring: a box reaching into it is never
+ *   preferred over one outside, however crowded the outside is. Without it, a corner with no clear spot took the
+ *   least-crossed box, which could be inside the stand (SR 237 stand 973's E and F, two beacons 1,9 mm apart:
+ *   both letters landed in the parcel and read as belonging to it, or to the wrong beacon).
+ */
 export function placeVertexLabel(vertex, centroid, {
   beaconR = 2.5, labelW = 6, labelH = 8, gap = 2, step = 3, maxSteps = 8, segments = [],
-  fanDeg = 18, fanCount = 5, clearance = 2.2,
+  fanDeg = 18, fanCount = 5, clearance = 2.2, figure = null, others = null,
 } = {}) {
   // Outward bearing: away from the figure centre.
   const ux = vertex.px - centroid.px
@@ -72,14 +88,27 @@ export function placeVertexLabel(vertex, centroid, {
   // daylight around the letter rather than merely that nothing crosses it. A
   // letter missing the road shading by 0,13 mm -- which is what stand 404's D
   // did -- is clear by the arithmetic and touching to the eye.
-  const hits = (rect) => {
+  const hits = (rect, cl = clearance) => {
     const t = {
-      x: rect.x - clearance,
-      y: rect.y - clearance,
-      w: rect.w + 2 * clearance,
-      h: rect.h + 2 * clearance,
+      x: rect.x - cl,
+      y: rect.y - cl,
+      w: rect.w + 2 * cl,
+      h: rect.h + 2 * cl,
     }
-    return segments.reduce((n, [p, q]) => n + (segIntersectsRect(p, q, t) ? 1 : 0), 0)
+    const crossed = segments.reduce((n, [p, q]) => n + (segIntersectsRect(p, q, t) ? 1 : 0), 0)
+    if (!figure || figure.length < 3) return crossed
+    const probes = [
+      { px: rect.x, py: rect.y }, { px: rect.x + rect.w, py: rect.y },
+      { px: rect.x, py: rect.y + rect.h }, { px: rect.x + rect.w, py: rect.y + rect.h },
+      { px: rect.x + rect.w / 2, py: rect.y + rect.h / 2 },
+    ]
+    let n = crossed + (probes.some((q) => pointInPolygon(q, figure)) ? 1000 : 0)
+    // A letter nearer another beacon than its own reads as that beacon's.
+    if (others?.length) {
+      const c = probes[4], own = Math.hypot(c.px - vertex.px, c.py - vertex.py)
+      if (others.some((o) => Math.hypot(c.px - o.px, c.py - o.py) < own)) n += 500
+    }
+    return n
   }
 
   // Distance first, bearing second: ring 0 straight out, then fanned either way
@@ -94,6 +123,21 @@ export function placeVertexLabel(vertex, centroid, {
         // Nothing was clear yet; remember the least-obstructed box seen. Strict
         // `<` keeps the earliest -- which is the closest, given the loop order.
         if (best === null || n < best.n) best = { n, x: rect.x, y: rect.y }
+      }
+    }
+  }
+  // Nothing clear in the outward fan. Given the figure, every bearing round the beacon is tried, still nearest
+  // first; outside the figure and nearer its own beacon than any other is required (SR 237 stand 973: REMA and
+  // 1345A, 1,9 mm apart, with 1344 and 1345 lettered and a neighbour's line leaving each, filled the fan).
+  // At each distance with the full daylight, then with half of it: a letter a little tight to a line beside its own
+  // beacon reads better than one twice as far out.
+  if (figure && figure.length >= 3) {
+    for (let ring = 0; ring <= maxSteps; ring++) for (const cl of [clearance, clearance / 2]) {
+      for (let k = 0; k < 24; k++) {
+        const rect = rectAt(base + ((k % 2 ? 1 : -1) * Math.ceil(k / 2) * 15 * Math.PI) / 180, ring)
+        const n = hits(rect, cl)
+        if (n === 0) return { x: rect.x, y: rect.y }
+        if (n < best.n) best = { n, x: rect.x, y: rect.y }
       }
     }
   }

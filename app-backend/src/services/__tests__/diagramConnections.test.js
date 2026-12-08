@@ -405,33 +405,24 @@ describe('an abutment stub and the boundary it runs along', () => {
     const alone = await adjoining(false)
     const abutting = await adjoining(true)
     expect(alone.length).toBeGreaterThan(0)
-    // Both stubs when nothing else draws them; one once the neighbour is on the
-    // sheet drawing the other. Counted in dashes, so it stays proportional if
-    // the dash pattern is ever retuned.
-    expect(abutting.length).toBeLessThan(alone.length)
-    expect(abutting.length).toBeGreaterThan(0)
-    expect(abutting.length).toBeCloseTo(alone.length / 2, 0)
+    // Both stubs when nothing else draws them; none once the neighbour is on the sheet, because its boundary
+    // leaves both corners: along the stub's own line at A, at an angle at B.
+    expect(abutting.length).toBe(0)
   })
 
-  test('keeps the stub at the terminal whose boundary strikes off elsewhere', async () => {
-    // Only the covered stub goes. B's boundary leaves at an angle, so B's stub
-    // is still the only thing saying that side abuts -- it stays, and no
-    // surviving dash lies along a neighbour line: coincident in BOTH senses,
-    // near enough and parallel enough, which is what the rule tests.
+  test('where the boundary strikes off at an angle, that line is the corner’s stub (as on the working plan)', async () => {
+    // B's square-off stub used to be kept beside the neighbour's boundary leaving B at an angle, so B had two
+    // dashed lines where the working plan (spec.baseOffshoots) draws one, along the boundary. Now B's mark is
+    // the neighbour's own line, drawn from B outward (DXF ground units, both axes negated).
     const dxf = (await generateDiagramDXF(sheet(true), logger)).dxfBuffer.toString('utf8')
-    const adj = segs(dxf, 'ADJOINING')
     const nb = segs(dxf, 'NEIGHBOURS')
-    expect(adj.length).toBeGreaterThan(0)
-    expect(nb.length).toBeGreaterThan(0)
-    for (const a of adj) {
-      const mid = [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2]
-      const [ax, ay] = along(a[0], a[1])
-      for (const b of nb) {
-        if (dist(mid, b[0], b[1]) > 1) continue
-        const [bx, by] = along(b[0], b[1])
-        expect(Math.abs(ax * bx + ay * by)).toBeLessThan(Math.cos((8 * Math.PI) / 180))
-      }
-    }
+    const B = [-100, -260], toward = along(B, [-60, -230])
+    const onB = nb.filter(([p, q]) => [p, q].every((e) => {
+      const dx = e[0] - B[0], dy = e[1] - B[1]
+      return Math.abs(dx * toward[1] - dy * toward[0]) < 0.05 && dx * toward[0] + dy * toward[1] > -0.05
+    }))
+    expect(onB.length).toBeGreaterThan(0)
+    expect(segs(dxf, 'ADJOINING')).toHaveLength(0)
   })
 
   test('the neighbour is still named — it stops being marked twice, not identified', async () => {
@@ -445,5 +436,19 @@ describe('an abutment stub and the boundary it runs along', () => {
     const r = await generateDiagramPDF(sheet(true), logger)
     expect(Buffer.isBuffer(r.pdfBuffer)).toBe(true)
     expect(r.pdfBuffer.length).toBeGreaterThan(0)
+  })
+})
+
+describe('a road with offshoots', () => {
+  // The working plan letters a road's name along each offshoot as well as along its side (SR 237: Road before
+  // SLE, along SLE-SLC, after SLC); the diagram letters it the same way.
+  test('names the road along each offshoot as well as along the side', async () => {
+    const sheet = {
+      ...base,
+      metadata: { ...base.metadata, sideAnnotations: [{ side: 'AB', role: 'road', label: 'Road', offshoots: 'both' }] },
+    }
+    const dxf = (await generateDiagramDXF(sheet, logger)).dxfBuffer.toString('utf8')
+    const names = (kind) => entities(dxf, kind, 'DIAGRAM_ROAD').map((d) => (d['1'] || [''])[0]).filter((t) => t === 'Road')
+    expect(names('TEXT').length + names('MTEXT').length).toBe(3)
   })
 })

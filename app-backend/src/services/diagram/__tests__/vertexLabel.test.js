@@ -114,3 +114,30 @@ describe('a letter keeps daylight around it', () => {
     expect(right + 2 <= 160.5 || left - 2 >= 160.5).toBe(true)
   })
 })
+
+describe('placeVertexLabel with the figure and the other beacons (SR 237 stand 973, E and F)', () => {
+  // Two beacons 6 pt apart on the left side of a square figure, and lines everywhere, so no box is clear. The
+  // least-crossed box used to win wherever it was: inside the stand, or beside the other beacon.
+  const figure = [{ px: 0, py: 0 }, { px: 100, py: 0 }, { px: 100, py: 100 }, { px: 0, py: 100 }]
+  const own = { px: 0, py: 50 }, other = { px: 0, py: 56 }
+  const grid = []
+  for (let k = -60; k <= 160; k += 5) {
+    grid.push([{ px: k, py: -60 }, { px: k, py: 160 }], [{ px: -60, py: k }, { px: 160, py: k }])
+  }
+  const inside = (p) => p.px > 0 && p.px < 100 && p.py > 0 && p.py < 100
+
+  test('the letter stays outside the figure and nearer its own beacon than the other', () => {
+    const r = placeVertexLabel(own, { px: 50, py: 50 }, {
+      beaconR: 2, labelW: 6, labelH: 8, gap: 1.4, segments: grid, figure, others: [other],
+    })
+    const c = { px: r.x + 3, py: r.y + 4 }
+    for (const q of [{ px: r.x, py: r.y }, { px: r.x + 6, py: r.y + 8 }, c]) expect(inside(q)).toBe(false)
+    expect(Math.hypot(c.px - own.px, c.py - own.py)).toBeLessThan(Math.hypot(c.px - other.px, c.py - other.py))
+  })
+
+  test('without the figure the old search is unchanged', () => {
+    const a = placeVertexLabel(own, { px: 50, py: 50 }, { beaconR: 2, labelW: 6, labelH: 8, segments: [] })
+    const b = placeVertexLabel(own, { px: 50, py: 50 }, { beaconR: 2, labelW: 6, labelH: 8, segments: [], figure, others: [other] })
+    expect(b).toEqual(a)
+  })
+})

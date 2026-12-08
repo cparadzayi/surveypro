@@ -4,6 +4,7 @@ import {
   PROJECT_PRECISION_M, transitionError, editableFields, cleanField,
   ringFromGeoJSON, ringToWkt, ringNamesFromEdges, describeProjectParcel,
 } from '../utils/cadastralBase.js'
+import { deriveForParcel } from '../services/cadastralBaseQueries.js'
 
 /**
  * The local cadastral base (docs/ABUTTING_BASE_LAYER_DESIGN.md §3-§4): parcels
@@ -48,6 +49,20 @@ export default async function cadastralBaseRoutes(app) {
       `SELECT ${COLUMNS} FROM cadastral_base_parcels ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY township NULLS LAST, kind, stand NULLS LAST, id`,
       params)
     return { ok: true, data: r.rows.map(present) }
+  })
+
+  // What the base says abuts each side and corner of one of a project's parcels
+  // (§5). A proposal only: nothing is saved here; the Boundaries screen shows it
+  // beside the current tags and the surveyor accepts or changes each side (§6).
+  app.get('/cadastral-base/derive', guard, async (request, reply) => {
+    const { project_id: projectId, parcel_id: parcelId } = request.query || {}
+    if (!isRowId(projectId) || !isRowId(parcelId)) {
+      return reply.code(400).send({ ok: false, error: 'project_id and parcel_id are required' })
+    }
+    const result = await deriveForParcel(request.db, { projectId: Number(projectId), parcelId: Number(parcelId) })
+    if (!result) return reply.code(404).send({ ok: false, error: 'No such parcel in this project' })
+    if (result.error) return reply.code(409).send({ ok: false, error: result.error })
+    return { ok: true, ...result }
   })
 
   app.get('/cadastral-base/:id', guard, async (request, reply) => {

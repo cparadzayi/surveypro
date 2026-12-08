@@ -1,4 +1,5 @@
 import api from '@/services/api'
+import type { Derivation } from '@/views/modules/cadastral-standard/baseAbutterReview'
 
 /** The surveyor's local cadastral base (docs/ABUTTING_BASE_LAYER_DESIGN.md §3-§4). */
 export type BaseKind = 'stand' | 'remainder' | 'road' | 'state_land' | 'servitude' | 'other'
@@ -66,4 +67,19 @@ export async function deleteBaseParcel(id: number): Promise<void> {
 /** The server's own words for a refused request, else a plain fallback. */
 export function baseError(e: any, fallback: string): string {
   return e?.response?.data?.error || fallback
+}
+
+/**
+ * The base's proposal for one stand's sides (GET /cadastral-base/derive): the
+ * project's other stands and the cadastral base, read against the stand's outline.
+ * Null when the server cannot place the stand (not found, or no usable polygon).
+ */
+export async function deriveAbutters(projectId: number | string, parcelId: number | string): Promise<Derivation | null> {
+  try {
+    const { data } = await api.get('/cadastral-base/derive', { params: { project_id: projectId, parcel_id: parcelId } })
+    return data as Derivation
+  } catch (e: any) {
+    if (e?.response?.status === 404 || e?.response?.status === 409) return null
+    throw e
+  }
 }

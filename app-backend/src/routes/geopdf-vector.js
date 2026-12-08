@@ -15,6 +15,23 @@ import { chooseSheeting } from '../services/chooseSheeting.js'
 import { zipSync } from 'fflate'
 import { warningHints, encodeWarningsHeader } from '../utils/planWarnings.js'
 import { abortOnClientGone, cancelledError, isCancelled, yieldOrCancel } from '../utils/cancellation.js'
+import { baseNeighbourFeatures } from '../services/cadastralBaseQueries.js'
+
+/**
+ * The surveyor's cadastral base outlines for a diagram, less the parcels the request already
+ * carries. The base is context only, so a failure to read it never stops the diagram: it is
+ * drawn as before, without those outlines, and the failure is logged.
+ */
+export async function diagramBaseParcels(db, parcels, log) {
+  if (!db) return []
+  try {
+    const ids = (parcels?.features ?? []).map((f) => f?.properties?.id).filter((id) => id != null)
+    return await baseNeighbourFeatures(db, ids)
+  } catch (e) {
+    log?.warn?.(`[Diagram] cadastral base not read: ${e?.message}`)
+    return []
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -211,8 +228,9 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
       if (planType === 'diagram') {
         fastify.log.info('[DXF] 📐 Diagram plan type → single-stand Diagram DXF renderer')
         const { generateDiagramDXF } = await import('../services/diagramDxf.js')
+        const baseParcels = await diagramBaseParcels(request.db, parcels, fastify.log)
         const diagram = await generateDiagramDXF(
-          { parcels, beacons, metadata, projection, scale, sheetSize: (sheetSize === 'A3' ? 'A3' : 'A4'), orientation: 'portrait' },
+          { parcels, beacons, metadata, projection, scale, sheetSize: (sheetSize === 'A3' ? 'A3' : 'A4'), orientation: 'portrait', baseParcels },
           fastify.log
         )
         const ts = Date.now()
@@ -666,9 +684,10 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
           // The office numbers the diagram prints; logged so a blank cell can be told apart from a number that never arrived.
           fastify.log.info({ fileNo: metadata?.fileNo, srNo: metadata?.srNo, gpNo: metadata?.gpNo, compilation: metadata?.compilation, diagramSgNo: metadata?.diagramSgNo }, '[GeoPDF] Diagram office numbers received')
           const { generateDiagramPDF } = await import('../services/diagramPdf.js')
+          const baseParcels = await diagramBaseParcels(request.db, parcelsWithComputedData, fastify.log)
           const diagram = await generateDiagramPDF(
             { parcels: parcelsWithComputedData, beacons, metadata, projection,
-              scale, sheetSize: (sheetSize === 'A3' ? 'A3' : 'A4'), orientation: 'portrait' },
+              scale, sheetSize: (sheetSize === 'A3' ? 'A3' : 'A4'), orientation: 'portrait', baseParcels },
             fastify.log
           )
           const ts = Date.now()

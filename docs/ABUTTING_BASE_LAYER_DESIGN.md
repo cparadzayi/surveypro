@@ -1,6 +1,6 @@
 # Abutting properties from a cadastral base layer
 
-Status: design, not built. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
+Status: steps 1-3 of the SurveyPro track built (8 Dec 2026); the rest is design. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
 
 ## 1. The problem
 
@@ -376,6 +376,27 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    from the platform.
 3. **Survey Plan step: derived beside current, accept / change.** Diagram unchanged except that the neighbour loop
    uses the module's outlines.
+   **Done 8 Dec 2026.** The proposal is read on the Boundaries & Abutters screen (`ServitudesView.vue`, the one
+   place sides are tagged), not the Survey Plan step, which only reads the tags.
+   - `GET /cadastral-base/derive?project_id=&parcel_id=` (`services/cadastralBaseQueries.js` `deriveForParcel`):
+     the project's other parcels, read live (an outside figure skipped), plus the base rows not taken from this
+     project (a base snapshot of the project's own parcel is never used twice; the live parcel wins), lodged
+     included. Each proposed side carries `source: { baseId, derivedAt }` (`parcel:<id>` or `base:<id>`). Nothing
+     is saved by the route.
+   - Panel "From the cadastral base" under the side buttons (`baseAbutterReview.ts`, pure, 8 tests): one row per
+     side the base names or that was accepted from it. `agrees`; `new` (untagged: Accept, or Accept all new);
+     `differs` (typed by hand: kept unless the surveyor presses Use base); `stale` (accepted earlier, the base now
+     says something else: flagged, never rewritten); `gone`; `several` (more than one base parcel along it: tag
+     by hand); `servitude` (a servitude record holds the side; Use base is not offered). Overlap findings are
+     listed under it. An accepted side is written through the same path as a hand tag (a servitude it replaces
+     is confirmed first); editing it by hand drops `source`, so it becomes typed.
+   - Diagrams (PDF and, through `recordOps`, DXF): `/geopdf/vector` passes `baseParcels`
+     (`baseNeighbourFeatures`: base rows not taken from a parcel in the request) and `generateDiagramPDF` adds
+     them to its neighbour loop. Who abuts is still decided by touching the figure; the base supplies outlines.
+     On 973 (SR 237) the outlines of 1344, 1345 and 1694 are now drawn as dashed boundaries; where one is drawn
+     the offshoot stub it replaces is left off and the road band stops at it, as for a project neighbour.
+   Tests: `cadastralBaseQueries` (5, Scenic fixture), `cadastralBase.routes` (+2), the 116 diagram and
+   `geopdf-vector` route tests unchanged.
 4. **Working plan corners from the base** (replaces most typed `beaconAbutters`).
 5. **Data-search import** (CSV by beacon name, Cape to Lo), roads and State Land by hand.
 6. **Findings report** (§7) in the step and in `verify:print`.

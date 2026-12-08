@@ -21,6 +21,10 @@ export interface SideAnnotation {
   /** road only: the road's boundary carried on past the figure as a dashed offshoot along the side's own line,
    *  at the 'from' terminal, the 'to' terminal or 'both'. Absent = none. */
   offshoots?: 'from' | 'to' | 'both'
+  /** Where this tag came from when the surveyor accepted it from the cadastral base
+   *  (docs/ABUTTING_BASE_LAYER_DESIGN.md §6): the parcel ('base:<id>' or 'parcel:<id>') and when it
+   *  was derived, so a later change to that parcel can flag the side out of date. Absent = typed by hand. */
+  source?: { baseId: string; derivedAt: string }
 }
 
 export interface SubjectSide {

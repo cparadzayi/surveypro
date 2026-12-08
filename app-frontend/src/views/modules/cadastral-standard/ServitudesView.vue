@@ -100,6 +100,54 @@
       </button>
     </div>
 
+    <!-- The cadastral base's proposal for the sides (docs/ABUTTING_BASE_LAYER_DESIGN.md §6).
+         Nothing is written until the surveyor accepts it; a tag typed by hand stays. -->
+    <div v-if="!selectedParcel.isSheetFigure && sides.length" class="border-t border-gray-200 pt-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <h4 class="text-sm font-semibold text-gray-900">From the cadastral base</h4>
+        <button v-if="baseRows.some(r => r.state === 'new')" type="button" @click="acceptAllNew"
+          class="px-2 py-1 text-xs rounded-md border border-blue-300 text-blue-800 hover:bg-blue-50">
+          Accept all new
+        </button>
+      </div>
+      <p v-if="baseLoading" class="bnd-hint">Reading the base…</p>
+      <p v-else-if="baseError" class="text-xs text-red-700">{{ baseError }}</p>
+      <template v-else-if="baseDerivation">
+        <p v-if="!baseRows.length" class="bnd-hint">
+          The base names no neighbour along these sides ({{ baseDerivation.base.length ? baseDerivation.base.length + ' parcel(s) read' : 'nothing near this stand' }}).
+        </p>
+        <ul v-else class="space-y-1.5">
+          <li v-for="r in baseRows" :key="r.side" class="text-xs rounded-md border px-2 py-1.5"
+            :class="r.state === 'agrees' ? 'border-gray-200 text-gray-600'
+              : r.state === 'new' ? 'border-blue-200 bg-blue-50/40'
+              : r.state === 'servitude' || r.state === 'several' ? 'border-gray-200 bg-gray-50'
+              : 'border-amber-300 bg-amber-50'">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <span class="font-medium text-gray-900">{{ baseSideName(r.side) }}</span>
+                <span class="ml-1 text-gray-500">{{ BASE_STATE_TEXT[r.state] }}</span>
+                <div v-if="r.state !== 'new' && r.state !== 'several'" class="text-gray-700">Now: {{ describeTag(r.current) }}</div>
+                <div v-if="r.derived && r.state !== 'agrees'" class="text-gray-700">Base says: {{ describeTag(r.derived) }}</div>
+                <div v-if="r.state === 'agrees'" class="text-gray-700">{{ describeTag(r.current) }}</div>
+                <div v-if="r.several" class="text-gray-700">
+                  Base says: {{ r.several.map(p => p.label).join(', ') }} along this side. Tag it by hand.
+                </div>
+              </div>
+              <div class="flex gap-1 shrink-0">
+                <button v-if="r.state === 'new'" type="button" @click="acceptBaseRow(r)"
+                  class="px-2 py-0.5 rounded border border-blue-400 text-blue-800 hover:bg-blue-100">Accept</button>
+                <button v-else-if="r.state === 'differs' || r.state === 'stale'" type="button" @click="acceptBaseRow(r)"
+                  class="px-2 py-0.5 rounded border border-amber-400 text-amber-900 hover:bg-amber-100">Use base</button>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <ul v-if="baseFindingTexts.length" class="text-xs text-amber-800 list-disc pl-4">
+          <li v-for="(t, i) in baseFindingTexts" :key="i">{{ t }}</li>
+        </ul>
+      </template>
+    </div>
+
     <!-- What is this side? One role per side. -->
     <div v-if="selectedSide" class="border-t border-gray-200 pt-4 space-y-2">
       <h4 class="text-sm font-semibold text-gray-900">Side {{ selectedSideBeaconLabel || selectedSide }} is a…</h4>
@@ -354,6 +402,8 @@ import {
 import { buildSheetSubjects, type SheetSubject } from './sheetSubjects'
 import { openSideEditor, sideEditorToAnnotation, type SideEditorState } from './sideEditor'
 import { applyRoadOrNeighbourTag, clearRoadOrNeighbourTag, roadOrNeighbourTag } from './boundaryTagging'
+import { reviewSides, acceptedAnnotation, describeTag, findingTexts, BASE_STATE_TEXT, type Derivation, type SideReview } from './baseAbutterReview'
+import { deriveAbutters } from '@/services/cadastralBase'
 import { confirmDialog } from '@/composables/useNotifications'
 import { deriveStoredSheets, findOutsideFigureParcel, outsideFigureCapeLoRing } from './storedSheets'
 import {
@@ -1107,6 +1157,70 @@ async function saveRoleEditor() {
   await persistMirror()
   if (replacing) cancelEdit()
 }
+
+// ── The cadastral base's proposal (design §6): shown beside the tags, written only on accept.
+const baseDerivation = ref<Derivation | null>(null)
+const baseLoading = ref(false)
+const baseError = ref('')
+let baseRequest = 0
+
+async function loadBaseDerivation() {
+  const subject = selectedParcel.value
+  const ticket = ++baseRequest
+  baseDerivation.value = null
+  baseError.value = ''
+  if (!subject || subject.isSheetFigure || !projectId.value || selectedParcelId.value == null) return
+  baseLoading.value = true
+  try {
+    const d = await deriveAbutters(projectId.value, selectedParcelId.value)
+    if (ticket !== baseRequest) return
+    baseDerivation.value = d
+    if (!d) baseError.value = 'The base could not be read against this stand.'
+  } catch (e: any) {
+    if (ticket === baseRequest) baseError.value = e?.response?.data?.error || 'Could not read the cadastral base.'
+  } finally {
+    if (ticket === baseRequest) baseLoading.value = false
+  }
+}
+watch(() => [selectedParcelId.value, projectId.value, !!selectedParcel.value], loadBaseDerivation, { immediate: true })
+
+const baseRows = computed<SideReview[]>(() => baseDerivation.value
+  ? reviewSides(sides.value.map((s) => s.side), annotationsForSubject(annotations.value, selectedParcelId.value), baseDerivation.value)
+  : [])
+const baseFindingTexts = computed(() => baseDerivation.value ? findingTexts(baseDerivation.value.findings) : [])
+
+function baseSideName(side: string): string {
+  const s = sides.value.find((x) => x.side === side)
+  return s ? sideLabel(s) : side
+}
+
+/** Write accepted proposals through the same path as a hand tag, one confirm per servitude it replaces. */
+async function applyBaseRows(rows: SideReview[]) {
+  if (selectedParcelId.value == null) return
+  let changedServitudes = false
+  let wrote = false
+  for (const row of rows) {
+    const ann = acceptedAnnotation(row)
+    if (!ann) continue
+    const replacing = existingServitudeForSide(subjectServitudes.value, ann.side)
+    if (replacing && !(await confirmDialog({
+      title: 'Replace the servitude?',
+      message: `Side ${baseSideName(ann.side)} carries a servitude record. Taking the base's ${ann.role === 'road' ? 'road' : 'neighbour'} deletes that record.`,
+      confirmLabel: 'Replace',
+    }))) continue
+    const res = applyRoadOrNeighbourTag(annotations.value, servitudes.value, selectedParcelId.value, ann, replacing, adjoiningSideForPartyWall)
+    servitudes.value = res.servitudes
+    annotations.value = res.annotations
+    changedServitudes ||= res.servitudesChanged
+    wrote = true
+  }
+  if (!wrote) return
+  if (selectedSide.value) selectSide(selectedSide.value)
+  if (changedServitudes) await persistServitudes()
+  await persistMirror()
+}
+const acceptBaseRow = (row: SideReview) => applyBaseRows([row])
+const acceptAllNew = () => applyBaseRows(baseRows.value.filter((r) => r.state === 'new'))
 
 async function clearRoleTag() {
   const side = roleEditor.value?.side ?? selectedSide.value

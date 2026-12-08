@@ -60,7 +60,7 @@ describe('wiring and isolation', () => {
     await app.ready()
     const mine = routes.filter((r) => r.url.startsWith('/cadastral-base') && r.method !== 'HEAD')
     expect(mine.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
-      'DELETE /cadastral-base/:id', 'GET /cadastral-base', 'GET /cadastral-base/:id', 'PATCH /cadastral-base/:id',
+      'DELETE /cadastral-base/:id', 'GET /cadastral-base', 'GET /cadastral-base/:id', 'GET /cadastral-base/derive', 'PATCH /cadastral-base/:id',
       'POST /cadastral-base/:id/refresh', 'POST /cadastral-base/from-project',
     ])
     for (const r of mine) {
@@ -203,5 +203,23 @@ describe('lifecycle', () => {
       if (s.startsWith('UPDATE')) return { rows: [baseRow()] }
     })
     expect((await call('POST', '/cadastral-base/7/refresh')).statusCode).toBe(200)
+  })
+})
+
+describe('derive', () => {
+  test('refuses a request without valid ids before any query', async () => {
+    answer(() => null)
+    for (const url of ['/cadastral-base/derive', '/cadastral-base/derive?project_id=3', '/cadastral-base/derive?project_id=x&parcel_id=1']) {
+      const res = await call('GET', url)
+      expect(res.statusCode).toBe(400)
+    }
+    expect(fakeDb.query).not.toHaveBeenCalled()
+  })
+
+  test('a parcel not in the caller\'s project is 404, read on the caller\'s schema', async () => {
+    answer(() => ({ rows: [] }))
+    const res = await call('GET', '/cadastral-base/derive?project_id=3&parcel_id=1078')
+    expect(res.statusCode).toBe(404)
+    expect(sql[0].s).toMatch(/FROM survey_projects/)
   })
 })

@@ -1044,7 +1044,11 @@ export async function generateDiagramPDF(options, logger) {
   if (!subject) {
     throw new Error(`Diagram: subject parcel not found (subjectParcelId=${subjectId})`)
   }
-  const neighbours = features.filter((f) => f !== subject)
+  // The surveyor's cadastral base adds the outlines of parcels the project does not hold (another
+  // survey's stands: SR 236's 1345, 1344 and 1694 beside SR 237's 973). Who abuts is still decided by
+  // touching the figure, below; the base only supplies outlines (docs/ABUTTING_BASE_LAYER_DESIGN.md §9 step 3).
+  const baseNeighbours = (options.baseParcels ?? []).filter((f) => String(f?.properties?.id) !== subjectId)
+  const neighbours = features.filter((f) => f !== subject).concat(baseNeighbours)
 
   const dims = pageDimsPt(sheetSize)
   const margins = marginsPt()

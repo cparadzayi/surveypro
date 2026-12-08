@@ -8,7 +8,7 @@ import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import {
-  deriveAbutters, toSideAnnotations, abutterLabel, groundBearing, normaliseRing,
+  deriveAbutters, toSideAnnotations, abutterLabel, groundBearing, normaliseRing, abuttersAtBeacons,
 } from '../../../../app-shared/abutters.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -206,5 +206,51 @@ describe('labels and helpers', () => {
   test('a closing duplicate is dropped; {name,y,x} and [y,x] read alike', () => {
     expect(normaliseRing([[0, 0], [1, 0], [1, 1], [0, 0]])).toHaveLength(3)
     expect(normaliseRing([{ name: 'A', y: 1, x: 2 }])[0]).toEqual({ name: 'A', y: 1, x: 2 })
+  })
+})
+
+// The working plan's corners (design §9 step 4): what each beacon of a sheet stands on, leaving out what the
+// sheet draws.
+describe('abuttersAtBeacons', () => {
+  const beaconsOf = (ring, prefix) => normaliseRing(ring).map((p, i) => ({ name: `${prefix}${i}`, y: p.y, x: p.x }))
+  const sr236 = SCENIC.filter((p) => p.project === 3)
+  const s973 = stand('973')
+
+  test('973\'s sheet: its corners shared with SR 236 name those stands, toward them', () => {
+    const at = abuttersAtBeacons({ beacons: beaconsOf(s973.ring, 'T'), drawn: [s973.ring], base: sr236, options: { townshipOfSubject: 'Scenic' } })
+    const named = new Set(Object.values(at).flat().map((a) => a.label))
+    expect(named).toEqual(new Set(['1344', '1345', '1694']))
+    for (const [name, list] of Object.entries(at)) {
+      const b = beaconsOf(s973.ring, 'T').find((x) => x.name === name)
+      for (const a of list) expect(a.bearing).toBeCloseTo(groundBearing(b, (() => {
+        const r = normaliseRing(stand(a.label).ring); let A = 0, cy = 0, cx = 0
+        for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length], c = p.y * q.x - q.y * p.x; A += c; cy += (p.y + q.y) * c; cx += (p.x + q.x) * c }
+        return { y: cy / (3 * A), x: cx / (3 * A) }
+      })()), 6)
+    }
+  })
+
+  test('a stand the sheet draws is not named at its own corners, from the base or anywhere', () => {
+    const s1345 = stand('1345')
+    const at = abuttersAtBeacons({ beacons: beaconsOf(s1345.ring, 'B'), drawn: [s1345.ring], base: SCENIC, options: { townshipOfSubject: 'Scenic' } })
+    expect(Object.values(at).flat().some((a) => a.label === '1345')).toBe(false)
+  })
+
+  test('a General Plan\'s sheet (the outside figure drawn) names none of the stands inside it', () => {
+    const pts = sr236.flatMap((p) => normaliseRing(p.ring))
+    const ys = pts.map((p) => p.y), xs = pts.map((p) => p.x)
+    const [y0, y1, x0, x1] = [Math.min(...ys) - 1, Math.max(...ys) + 1, Math.min(...xs) - 1, Math.max(...xs) + 1]
+    const figure = [[y0, x0], [y1, x0], [y1, x1], [y0, x1]]
+    const beacons = sr236.flatMap((p, k) => beaconsOf(p.ring, `S${k}_`))
+    expect(abuttersAtBeacons({ beacons, drawn: [figure], base: sr236, options: { townshipOfSubject: 'Scenic' } })).toEqual({})
+  })
+
+  test('a lodged parcel is offered only when asked; a beacon off every parcel is left out', () => {
+    const lodged = sr236.map((p) => ({ ...p, status: 'lodged' }))
+    const beacons = [...beaconsOf(s973.ring, 'T'), { name: 'FAR', y: s973.ring[0][0] + 500, x: s973.ring[0][1] }]
+    expect(abuttersAtBeacons({ beacons, drawn: [s973.ring], base: lodged })).toEqual({})
+    const at = abuttersAtBeacons({ beacons, drawn: [s973.ring], base: lodged, options: { includeLodged: true } })
+    expect(Object.keys(at).length).toBeGreaterThan(0)
+    expect(at.FAR).toBeUndefined()
   })
 })

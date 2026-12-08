@@ -484,7 +484,8 @@ import { listAdoptedBeacons } from '@/services/adoptedBeacons'
 import { saveDocument, getOutputManifest, supersedeDocument } from '@/services/documentStorage'
 import { coordinatesChangedAt, outdatedDiagrams, DIAGRAM_DIR, type DiagramFormat } from './diagramFreshness'
 import { generateWorkingPlanDXF, generateWorkingPlanPDF } from '@/services/workingPlan'
-import { buildWorkingPlanSpec, parseBeaconAbutters, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames } from './workingPlanSpec'
+import { buildWorkingPlanSpec, parseBeaconAbutters, workingPlanEmptyReason, controlPointsForInset, selectedControlPointIds, ringNames, baseAbutterRequest } from './workingPlanSpec'
+import { beaconAbuttersFromBase } from '@/services/cadastralBase'
 import { useComprehensivePDF } from '@/composables/useComprehensivePDF'
 import { dispensationFromWorkflow } from '@/composables/useDispensationCertificate'
 import { dsgCertificateFromWorkflow } from '@/composables/useDSGCertificate'
@@ -5086,7 +5087,7 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
     const generalWorkingPlan = recordComposition.value?.includesGeneralPlans === true
     // The party-wall rows come from the Servitudes step, so fetch them before the spec is built.
     if (generalWorkingPlan) await loadServitudeStatementData()
-    return buildWorkingPlanSpec({
+    const built = buildWorkingPlanSpec({
       kind: generalWorkingPlan ? 'general' : 'diagrams',
       partyWalls: generalWorkingPlan ? servitudeStatementRows.value : undefined,
       // A General Plan of several sheets: each sheet's stands and number, and the cut that divides them.
@@ -5120,6 +5121,21 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
       // south of beacon DB on the WP inset").
       beaconAbutters: parseBeaconAbutters(beaconAbuttersText.value),
     })
+    // What the cadastral base says the sheet's beacons stand on, for land the sheet does not draw (another
+    // survey's stands at a shared beacon). A beacon the surveyor typed names at keeps the typed names.
+    // Without a base (or if it cannot be read) the sheet is drawn as before.
+    if (built.spec.beacons.length && built.spec.parcels.length) {
+      try {
+        const found = await beaconAbuttersFromBase(baseAbutterRequest(built.spec, props.projectInfo?.township))
+        if (Object.keys(found).length) {
+          built.spec.baseAbutters = Object.fromEntries(Object.entries(found)
+            .map(([name, list]) => [name, list.map(a => ({ label: a.label, bearing: a.bearing }))]))
+        }
+      } catch (e: any) {
+        console.warn('[SurveyPlanMap] cadastral base not read for the working plan:', e?.message)
+      }
+    }
+    return built
   }
 }
 

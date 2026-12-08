@@ -207,3 +207,45 @@ describe('properties the surveyor names at a beacon', () => {
     expect(b).toBe(a)
   })
 })
+
+// The cadastral base names the land at a beacon the sheet does not draw (docs/ABUTTING_BASE_LAYER_DESIGN.md
+// §9 step 4), lettered as the surveyor's own names are; a beacon the surveyor named anything at keeps those.
+describe('properties the cadastral base names at a beacon', () => {
+  const found88X2 = withSymbols({ '88X2': 'found' })
+
+  test('a found beacon off every ring letters what the base says it stands on', () => {
+    const spec = { ...found88X2, baseAbutters: { '88X2': [{ label: 'Stand 88A Brackenhurst Township', bearing: 200 }] } }
+    const t = textsOn(generateWorkingPlan(spec).dxf, 'PARCEL-TEXT')
+    expect(t.some((x) => x.includes('Stand 88A Brackenhurst Township'))).toBe(true)
+  })
+
+  test('the surveyor\'s names at a beacon override the base\'s', () => {
+    const spec = { ...found88X2,
+      baseAbutters: { '88X2': [{ label: 'Stand 88A Brackenhurst Township', bearing: 200 }] },
+      beaconAbutters: { '88X2': [{ label: 'Gardens Drive', toward: 'S' }] } }
+    const t = textsOn(generateWorkingPlan(spec).dxf, 'PARCEL-TEXT')
+    expect(t.some((x) => x.includes('Gardens Drive'))).toBe(true)
+    expect(t.some((x) => x.includes('Stand 88A Brackenhurst Township'))).toBe(false)
+  })
+
+  test('the trig map letters a base name outside a station\'s wedges once', () => {
+    const sd5 = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
+    const spec = { ...brackenhurstSpec,
+      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'SD5', X: sd5.X, Y: sd5.Y, symbol: 'peg' }] },
+      baseAbutters: { SD5: [{ label: 'Brackenhurst Township', bearing: 180 }, { label: 'Brackenhurst Township', bearing: 190 }] } }
+    const inset = textsOn(generateWorkingPlan(spec).dxf, 'INSET')
+    expect(inset.filter((x) => x === 'Brackenhurst Township')).toHaveLength(1)
+  })
+
+  test('without baseAbutters the sheet is unchanged', () => {
+    expect(generateWorkingPlan({ ...brackenhurstSpec, baseAbutters: {} }).dxf).toBe(generateWorkingPlan(brackenhurstSpec).dxf)
+  })
+})
+
+test('the base replaces the stand number guessed from a beacon\'s name (88X2 -> 88)', () => {
+  const spec = { ...withSymbols({ '88X2': 'found' }), baseAbutters: { '88X2': [{ label: 'Stand 88 Brackenhurst Township', bearing: 200 }] } }
+  const t = textsOn(generateWorkingPlan(spec).dxf, 'PARCEL-TEXT')
+  const plain = textsOn(generateWorkingPlan(withSymbols({ '88X2': 'found' })).dxf, 'PARCEL-TEXT')
+  expect(t.filter((x) => x === '88').length).toBe(plain.filter((x) => x === '88').length - 1)
+  expect(t).toContain('Stand 88 Brackenhurst Township')
+})

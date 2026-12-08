@@ -1994,3 +1994,19 @@ describe('buildWorkingPlanSpec — a General Plan working plan shows the beacons
     expect(out.sort()).toEqual(['F1', 'F2', 'F3', 'F4'])
   })
 })
+
+describe('baseAbutterRequest', () => {
+  it('sends every beacon as y/x and the rings the sheet draws, the remainder included', async () => {
+    const { baseAbutterRequest } = await import('../workingPlanSpec')
+    const beacons = [
+      { name: 'A', Y: -1, X: 2000001 }, { name: 'B', Y: -2, X: 2000002 }, { name: 'C', Y: -3, X: 2000003 },
+      { name: 'D', Y: -4, X: 2000004 }, { name: 'FAR', Y: -9, X: 2000009 },
+    ].map(b => ({ ...b, symbol: 'peg' as const, label: 'auto' as const }))
+    const req = baseAbutterRequest({ beacons, parcels: [{ label: '973', ring: ['A', 'B', 'C'] }, { label: 'x', ring: ['A', 'NOPE'] }], remainderRing: ['B', 'C', 'D'] }, 'Shurugwi Township')
+    expect(req.beacons).toHaveLength(5)
+    expect(req.beacons[0]).toEqual({ name: 'A', y: -1, x: 2000001 })
+    expect(req.drawn).toEqual([[[-1, 2000001], [-2, 2000002], [-3, 2000003]], [[-2, 2000002], [-3, 2000003], [-4, 2000004]]])
+    expect(req.township).toBe('Shurugwi Township')
+    expect('township' in baseAbutterRequest({ beacons, parcels: [] })).toBe(false)
+  })
+})

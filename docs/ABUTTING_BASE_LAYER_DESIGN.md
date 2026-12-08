@@ -1,6 +1,6 @@
 # Abutting properties from a cadastral base layer
 
-Status: steps 1-3 of the SurveyPro track built (8 Dec 2026); the rest is design. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
+Status: steps 1-4 of the SurveyPro track built (8 Dec 2026); the rest is design. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
 
 ## 1. The problem
 
@@ -398,6 +398,21 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    Tests: `cadastralBaseQueries` (5, Scenic fixture), `cadastralBase.routes` (+2), the 116 diagram and
    `geopdf-vector` route tests unchanged.
 4. **Working plan corners from the base** (replaces most typed `beaconAbutters`).
+   **Done 8 Dec 2026.** `abuttersAtBeacons` (`app-shared/abutters.js`): for each beacon of a sheet, the base
+   parcels whose boundary passes within the matching tolerance of it, with the bearing toward each. What the
+   sheet draws is set aside: the same parcel from another source, a parcel whose middle is inside a drawn ring
+   (a General Plan's stands under its outside figure) and one that holds a drawn ring's middle (its parent).
+   The working-plan routes stay stateless: before generating, `SurveyPlanMapView` posts the spec's beacons and
+   drawn rings to `POST /cadastral-base/beacon-abutters` (all three guards; `baseAbutterRequest` in
+   `workingPlanSpec.ts`) and puts the answer in `spec.baseAbutters`; a base that cannot be read leaves the sheet
+   as before. The renderer (`baseAbuttersOf` in `working-plan.js`) uses it only at a beacon with no typed
+   `beaconAbutters` entry (the typed names are the override), lettered where typed names are: beside a beacon
+   off every drawn ring, and outside a station's wedges in an inset, each toward its parcel. Where it names a
+   beacon, the stand number guessed from the beacon's name (1343C -> 1343) is not added. On the real data:
+   SR 237's sheet names SR 236's stands at SLE, 1345A, REMA, 97Z, 96C and the 1343-1345 corners; SR 236's
+   names 973 at SLE, 1345A, REMA and 97Z. Across the township line the names are full designations
+   ("Stand 1345 Sebanga Park Township"), which is question 5. Tests: `abuttersAtBeacons` (4),
+   `workingPlan.abutting` (+5), `cadastralBase.routes` (+2), `baseAbutterRequest` (1).
 5. **Data-search import** (CSV by beacon name, Cape to Lo), roads and State Land by hand.
 6. **Findings report** (§7) in the step and in `verify:print`.
 7. **Retire the duplicated renderer logic** (§8).

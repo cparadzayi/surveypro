@@ -70,3 +70,9 @@ export function toSideAnnotations(derived: DerivedAbutters): {
   annotations: { side: string; role: 'contiguous' | 'road' | 'servitude'; label: string; widthM?: number; end?: AbutEnd }[]
   several: { side: string; pieces: AbutPiece[] }[]
 }
+export function abuttersAtBeacons(args: {
+  beacons: { name: string; y: number; x: number }[]
+  drawn?: Array<Array<[number, number] | { y: number; x: number }>>
+  base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
+  options?: { includeLodged?: boolean; townshipOfSubject?: string; precisionM?: number }
+}): Record<string, { baseId: any; label: string; kind: string; bearing: number }[]>

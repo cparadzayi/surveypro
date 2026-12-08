@@ -61,7 +61,7 @@ describe('wiring and isolation', () => {
     const mine = routes.filter((r) => r.url.startsWith('/cadastral-base') && r.method !== 'HEAD')
     expect(mine.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
       'DELETE /cadastral-base/:id', 'GET /cadastral-base', 'GET /cadastral-base/:id', 'GET /cadastral-base/derive', 'PATCH /cadastral-base/:id',
-      'POST /cadastral-base/:id/refresh', 'POST /cadastral-base/from-project',
+      'POST /cadastral-base/:id/refresh', 'POST /cadastral-base/beacon-abutters', 'POST /cadastral-base/from-project',
     ])
     for (const r of mine) {
       expect(r.preHandler).toHaveLength(3)
@@ -221,5 +221,32 @@ describe('derive', () => {
     const res = await call('GET', '/cadastral-base/derive?project_id=3&parcel_id=1078')
     expect(res.statusCode).toBe(404)
     expect(sql[0].s).toMatch(/FROM survey_projects/)
+  })
+})
+
+describe('beacon-abutters', () => {
+  const sq = [[-100, 2000000], [-90, 2000000], [-90, 2000010], [-100, 2000010]]
+  const row = (over) => baseRow({ geojson: JSON.stringify({ type: 'Polygon', coordinates: [[...sq, sq[0]]] }), ...over })
+
+  test('refuses beacons that are not { name, y, x }, before any query', async () => {
+    answer(() => null)
+    for (const payload of [{}, { beacons: [{ name: 'A', y: 'x', x: 1 }] }, { beacons: [{ y: 1, x: 1 }] }, { beacons: [], drawn: [[['a', 1]]] }]) {
+      expect((await call('POST', '/cadastral-base/beacon-abutters', payload)).statusCode).toBe(400)
+    }
+    expect(fakeDb.query).not.toHaveBeenCalled()
+  })
+
+  test('names the base parcel a beacon stands on, in the caller\'s township by its number', async () => {
+    answer((s) => (/FROM cadastral_base_parcels/.test(s) ? { rows: [row()] } : null))
+    const res = await call('POST', '/cadastral-base/beacon-abutters', {
+      beacons: [{ name: 'P', y: -95, x: 2000000 }, { name: 'Q', y: -50, x: 2000000 }],
+      drawn: [[[-110, 1999990], [-100, 1999990], [-100, 2000000], [-110, 2000000]]],
+      township: 'Sebanga Park Township',
+    })
+    expect(res.statusCode).toBe(200)
+    const data = res.json().data
+    expect(Object.keys(data)).toEqual(['P'])
+    expect(data.P[0]).toMatchObject({ baseId: 'base:7', label: '1345', kind: 'stand' })
+    expect(sql.every((q) => !/survey_projects|land_parcels/.test(q.s))).toBe(true)
   })
 })

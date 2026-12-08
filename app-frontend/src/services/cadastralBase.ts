@@ -83,3 +83,16 @@ export async function deriveAbutters(projectId: number | string, parcelId: numbe
     throw e
   }
 }
+
+/**
+ * What the cadastral base says each beacon of a working plan stands on (POST /cadastral-base/beacon-abutters),
+ * by beacon name. Empty when the base has nothing there. A failure is the caller's to treat as "no names".
+ */
+export async function beaconAbuttersFromBase(request: {
+  beacons: { name: string; y: number; x: number }[]
+  drawn: [number, number][][]
+  township?: string
+}): Promise<Record<string, { label: string; bearing: number; kind: string; baseId: string }[]>> {
+  const { data } = await api.post('/cadastral-base/beacon-abutters', request)
+  return data.data ?? {}
+}

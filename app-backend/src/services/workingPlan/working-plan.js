@@ -2135,9 +2135,27 @@ const crowded = crowdedClusters(
    * of the sign it is lettered on.
    */
   const ABUT_COMPASS = { E: 0, NE: 1, N: 2, NW: 3, W: 4, SW: 5, S: 6, SE: 7 };
+  /**
+   * The properties the cadastral base says a beacon stands on (spec.baseAbutters, by beacon name, from
+   * POST /cadastral-base/beacon-abutters): land the sheet does not draw, each with its bearing in degrees from
+   * true north toward the parcel's middle. Used only at a beacon the surveyor has named nothing at: a typed
+   * entry is the override, as a typed side label is (docs/ABUTTING_BASE_LAYER_DESIGN.md §9 step 4).
+   */
+  const baseAbuttersOf = (b) => {
+    const list = spec.baseAbutters?.[b.name];
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    for (const e of list) {
+      const label = String(e?.label ?? '').trim();
+      const deg = Number(e?.bearing);
+      if (!label || out.some((o) => o.label === label)) continue;
+      out.push({ label, ...(Number.isFinite(deg) ? { bearing: ((90 - deg) * Math.PI) / 180 } : {}) });
+    }
+    return out;
+  };
   const manualAbuttersOf = (b) => {
     const list = spec.beaconAbutters?.[b.name];
-    if (!Array.isArray(list)) return [];
+    if (!Array.isArray(list)) return baseAbuttersOf(b);
     return list.map((e) => {
       const label = String(typeof e === 'string' ? e : e?.label ?? '').trim();
       const k = ABUT_COMPASS[String(typeof e === 'string' ? '' : e?.toward ?? '').trim().toUpperCase()];
@@ -2164,8 +2182,11 @@ const crowded = crowdedClusters(
     }
     // Off every ring: a splay point such as 88X2 abuts its stand (the digits of its name) and the
     // roads whose line it stands on.
+    // Where the cadastral base names what the beacon stands on, that is the record and the guess from its name
+    // is not made (it would name 1343 twice: "1343" and "Stand 1343 Sebanga Park Township").
     const out = [];
-    const stand = /^(\d+)[A-Za-z]/.exec(b.name);
+    const fromBase = !Array.isArray(spec.beaconAbutters?.[b.name]) && baseAbuttersOf(b).length > 0;
+    const stand = fromBase ? null : /^(\d+)[A-Za-z]/.exec(b.name);
     if (stand) out.push({ label: stand[1] });
     for (const rd of spec.roads ?? []) {
       if ((rd.part ?? 'name') !== 'name' || !byName.has(rd.from) || !byName.has(rd.to)) continue;

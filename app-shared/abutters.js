@@ -301,3 +301,46 @@ export function toSideAnnotations(derived) {
   });
   return { annotations, several };
 }
+
+/**
+ * The base parcels each beacon of a sheet stands on (§8 step 4: the working plan's corners). A beacon is on a
+ * parcel when the parcel's boundary passes within the matching tolerance of it (a corner, or a point along a
+ * side). What the sheet itself draws is not an abutter and is set aside: a base parcel that is one of the
+ * drawn rings (the same stand from another source), one whose middle lies inside a drawn ring (a part of it,
+ * such as a General Plan's stands under its outside figure), and one that holds a drawn ring's middle (its
+ * parent).
+ *
+ * @param {object} args
+ * @param {Array<{ name: string, y: number, x: number }>} args.beacons
+ * @param {Array<Array>} [args.drawn]   rings the sheet draws, as points
+ * @param {Array} args.base             as for deriveAbutters
+ * @param {{ includeLodged?: boolean, townshipOfSubject?: string, precisionM?: number }} [args.options]
+ * @returns {Record<string, Array<{ baseId, label: string, kind: string, bearing: number }>>} by beacon name,
+ *   only beacons that stand on something; bearing in degrees from true north toward the parcel's middle.
+ */
+export function abuttersAtBeacons({ beacons = [], drawn = [], base = [], options = {} }) {
+  const prec = Math.max(Number(options.precisionM) || 0, DEFAULT_PRECISION_M);
+  const rings = drawn.map(normaliseRing).filter((r) => r.length >= 3).map((r) => ({ r, mid: centroid(r) }));
+  const parcels = [];
+  for (const raw of base) {
+    const status = raw.status || 'approved';
+    if (!(status === 'approved' || (status === 'lodged' && options.includeLodged))) continue;
+    const ring = normaliseRing(raw.ring);
+    if (ring.length < 3) continue;
+    const tol = Math.max(prec, Number(raw.precisionM) || 0) + ROUNDING_SLOP_M;
+    const mid = centroid(ring);
+    if (rings.some(({ r, mid: dm }) => sameVertexSet(ring, r, tol) || pointInRing(mid, r) || pointInRing(dm, ring))) continue;
+    parcels.push({ raw, ring, tol, mid, label: abutterLabel(raw, options.townshipOfSubject), kind: raw.kind || 'stand' });
+  }
+  const out = {};
+  for (const b of beacons) {
+    const V = toPoint(b);
+    if (!b?.name || !Number.isFinite(V.y) || !Number.isFinite(V.x)) continue;
+    const touching = parcels
+      .filter((p) => distToRing(V, p.ring) <= p.tol)
+      .map((p) => ({ baseId: p.raw.id, label: p.label, kind: p.kind, bearing: groundBearing(V, p.mid) }))
+      .sort((a, c) => a.bearing - c.bearing);
+    if (touching.length) out[b.name] = touching;
+  }
+  return out;
+}

@@ -4,7 +4,7 @@ import {
   PROJECT_PRECISION_M, transitionError, editableFields, cleanField,
   ringFromGeoJSON, ringToWkt, ringNamesFromEdges, describeProjectParcel,
 } from '../utils/cadastralBase.js'
-import { deriveForParcel } from '../services/cadastralBaseQueries.js'
+import { deriveForParcel, beaconAbuttersFromBase } from '../services/cadastralBaseQueries.js'
 
 /**
  * The local cadastral base (docs/ABUTTING_BASE_LAYER_DESIGN.md §3-§4): parcels
@@ -63,6 +63,29 @@ export default async function cadastralBaseRoutes(app) {
     if (!result) return reply.code(404).send({ ok: false, error: 'No such parcel in this project' })
     if (result.error) return reply.code(409).send({ ok: false, error: result.error })
     return { ok: true, ...result }
+  })
+
+  // The base parcels each beacon of a working plan stands on, for land the sheet does not draw (§9 step 4).
+  // The caller sends the sheet's beacons and the rings it draws; nothing is saved.
+  app.post('/cadastral-base/beacon-abutters', guard, async (request, reply) => {
+    const body = request.body || {}
+    const pt = (p) => Array.isArray(p) && p.length >= 2 && Number.isFinite(Number(p[0])) && Number.isFinite(Number(p[1]))
+    const beacons = Array.isArray(body.beacons) ? body.beacons : null
+    const drawn = body.drawn == null ? [] : body.drawn
+    if (!beacons || beacons.length > 20000
+        || !beacons.every((b) => b && typeof b.name === 'string' && b.name.trim() && Number.isFinite(Number(b.y)) && Number.isFinite(Number(b.x)))) {
+      return reply.code(400).send({ ok: false, error: 'beacons must be a list of { name, y, x }' })
+    }
+    if (!Array.isArray(drawn) || drawn.length > 5000 || !drawn.every((r) => Array.isArray(r) && r.every(pt))) {
+      return reply.code(400).send({ ok: false, error: 'drawn must be a list of rings of [y, x]' })
+    }
+    const township = typeof body.township === 'string' ? body.township : undefined
+    const data = await beaconAbuttersFromBase(request.db, {
+      beacons: beacons.map((b) => ({ name: b.name, y: Number(b.y), x: Number(b.x) })),
+      drawn: drawn.map((r) => r.map(([y, x]) => [Number(y), Number(x)])),
+      township,
+    })
+    return { ok: true, data }
   })
 
   app.get('/cadastral-base/:id', guard, async (request, reply) => {

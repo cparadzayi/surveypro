@@ -187,6 +187,30 @@ export interface WorkingPlanSpec {
    * insets; toward is a compass point (N ... NW) giving the side. Absent when none were entered.
    */
   beaconAbutters?: BeaconAbutters
+  /**
+   * What the cadastral base says each beacon stands on, for land the sheet does not draw (POST
+   * /cadastral-base/beacon-abutters): bearing in degrees from true north toward the parcel. Lettered only at a
+   * beacon with no beaconAbutters entry: the typed names are the override.
+   */
+  baseAbutters?: BaseAbutters
+}
+
+export type BaseAbutters = Record<string, Array<{ label: string; bearing?: number }>>
+
+/**
+ * The request for the base's beacon abutters: every beacon of the sheet as { name, y, x } (y westing, x
+ * southing), and the rings the sheet draws (its parcels and the remainder), so the base leaves those out.
+ */
+export function baseAbutterRequest(spec: Pick<WorkingPlanSpec, 'beacons' | 'parcels' | 'remainderRing'>, township?: string) {
+  const at = new Map(spec.beacons.map(b => [b.name, [b.Y, b.X] as [number, number]]))
+  const ringOf = (names: string[]) => names.map(n => at.get(n)).filter((p): p is [number, number] => !!p)
+  const drawn = [...spec.parcels.map(p => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
+    .map(ringOf).filter(r => r.length >= 3)
+  return {
+    beacons: spec.beacons.map(b => ({ name: b.name, y: b.Y, x: b.X })),
+    drawn,
+    ...(township ? { township } : {}),
+  }
 }
 
 export type BeaconAbutters = Record<string, Array<{ label: string; toward?: string }>>

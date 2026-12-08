@@ -468,6 +468,29 @@ const MIN_GRID_TICKS = 4;
 /** The most crosses the outside-the-figure pass draws: a framework, not a mesh over the whole sheet. */
 const MAX_OUTSIDE_TICKS = 8;
 
+// The fewest crosses of `ticks` that meet the surround requirement (see findTicks), chosen greedily: each next
+// cross is the one that meets most of what is still missing (quadrants covered, then crosses in the top and
+// bottom thirds), ties going to the cross farthest from those already kept. Exported for testing.
+export function thinTicks(ticks, covers, band, satisfies) {
+  if (ticks.length <= MIN_GRID_TICKS) return ticks;
+  const score = (t) => covers(t) * 4 + Math.min(band(t, true), 2) + Math.min(band(t, false), 2);
+  const kept = [];
+  const rest = [...ticks];
+  const spread = (t) => (kept.length === 0 ? 0 : Math.min(...kept.map((k) => Math.hypot(k.e - t.e, k.n - t.n))));
+  while (rest.length > 0 && (kept.length < MIN_GRID_TICKS || !satisfies(kept))) {
+    const base = score(kept);
+    let bi = 0, bg = -1, bs = -1;
+    rest.forEach((t, i) => {
+      const g = score([...kept, t]) - base;
+      const sp = spread(t);
+      if (g > bg || (g === bg && sp > bs)) { bi = i; bg = g; bs = sp; }
+    });
+    if (bg <= 0 && kept.length >= MIN_GRID_TICKS) break;
+    kept.push(rest.splice(bi, 1)[0]);
+  }
+  return kept;
+}
+
 /**
  * Where those ticks have to be: one in each corner region of the FIGURE -- top
  * left and right, bottom left and right.
@@ -1821,6 +1844,11 @@ const crowded = crowdedClusters(
       if (satisfies(t) && t.length >= MIN_GRID_TICKS) break;
     }
     ({ gi, ticks } = best ?? { gi: pick(), ticks: [] });
+    // A finer lattice is taken to FIND crosses round the figure, not to draw them all: once the
+    // requirement is met the rest are clutter (SR 237 at 25 m drew eight, two of them stacked with the
+    // same Y figure). Keep the fewest that meet it, each next one the one that meets most of what is
+    // still missing, ties to the one farthest from those kept; never fewer than MIN_GRID_TICKS.
+    ticks = thinTicks(ticks, covers, band, satisfies);
   }
   return { gi, ticks };
   };
@@ -2089,7 +2117,8 @@ const crowded = crowdedClusters(
   /** Axis-aligned box of a rotated label, so it can join the shared obstacle set. */
   const rotatedRect = (text, x, y, hgt, ang, wf) => {
     const w = hgt * wf * textWidthInHeights(text);
-    const c = [[0, 0], [w, 0], [w, hgt], [0, hgt]].map(([u, v]) => [
+    // From the descenders (0.15 of the height below the baseline) to the cap line, as the text is printed.
+    const c = [[0, -0.15 * hgt], [w, -0.15 * hgt], [w, hgt], [0, hgt]].map(([u, v]) => [
       x + u * Math.cos(ang) - v * Math.sin(ang),
       y + u * Math.sin(ang) + v * Math.cos(ang)]);
     return [Math.min(...c.map((q) => q[0])), Math.min(...c.map((q) => q[1])),
@@ -2098,13 +2127,17 @@ const crowded = crowdedClusters(
 
   /** Runs `fn` with the lines along the road's own line (the side and its offshoots) left out of the
    *  boundary check, for a road's name set along an offshoot: measured by its upright box, a slanting name
-   *  beside a short stub always cuts the line it names. */
-  const besideOwnLine = (A, B, fn) => {
+   *  beside a short stub always cuts the line it names. With `sideOnly`, only the lines lying WITHIN A-B are
+   *  left out (the road's own side, for its main name): the line carried on past A or B may be another
+   *  property's boundary, which the name must still keep off (Brackenhurst's Klein Road and stand 403). */
+  const besideOwnLine = (A, B, fn, sideOnly = false) => {
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
     const off = (p) => Math.abs((B[0] - A[0]) * (p[1] - A[1]) - (B[1] - A[1]) * (p[0] - A[0])) / len;
+    const along = (p) => ((B[0] - A[0]) * (p[0] - A[0]) + (B[1] - A[1]) * (p[1] - A[1])) / len;
     const tol = mm(0.2);
+    const within = (p) => !sideOnly || (along(p) > -tol && along(p) < len + tol);
     const kept = segments.slice();
-    const own = segments.filter((sg) => off(sg[0]) < tol && off(sg[1]) < tol);
+    const own = segments.filter((sg) => off(sg[0]) < tol && off(sg[1]) < tol && within(sg[0]) && within(sg[1]));
     segments.length = 0;
     segments.push(...kept.filter((sg) => !own.includes(sg)));
     try { return fn(); } finally { segments.length = 0; segments.push(...kept); }
@@ -2193,7 +2226,10 @@ const crowded = crowdedClusters(
       mm(SMALLER_THAN_READING_MM),
     ].filter((s) => s >= mm(SMALLER_THAN_READING_MM) - 1e-9);
     for (const hgt of sizes) {
-      const pick = bestOf(roadTries(hgt), (c) => rotatedRect(rd.name, c[0], c[1], hgt, ang, wf));
+      // Measured by its upright box, a slanting name beside its own road always cuts that road, so the road's
+      // own side is left out of the check (the name runs parallel to it, on its bank, by construction).
+      const pick = besideOwnLine([a.e, a.n], [b.e, b.n],
+        () => bestOf(roadTries(hgt), (c) => rotatedRect(rd.name, c[0], c[1], hgt, ang, wf)), true);
       chosen = pick; rhUsed = hgt;
       // The reading size is kept the moment it finds CLEAR ground -- being on
       // the panel is not enough, since the room beside a road is exactly what a
@@ -2201,6 +2237,44 @@ const crowded = crowdedClusters(
       // or the floor, so the name stays on its own side at the largest size
       // that actually fits.
       if (pick && pick.clear) break;
+    }
+    // Nowhere clear at any size: a name across a line is untidy, a name over another name is unreadable. So
+    // the largest size with a place that covers no label is taken, crossing the fewest lines there, before the
+    // least-overlap fallback (Brackenhurst's Klein Road, which has no clear room, landed on stand 403).
+    if (!chosen.clear) {
+      const own = (r) => besideOwnLine([a.e, a.n], [b.e, b.n],
+        () => segments.filter((sg) => segCrossesRect(sg[0], sg[1], r)).length, true);
+      // Judged by the slanted strip the letters occupy, not its upright box: at 45 degrees the box of a long
+      // name reaches labels the letters never touch, and there is then no place at all.
+      const quad = (x, y, hgt) => {
+        const w = hgt * wf * textWidthInHeights(rd.name);
+        return [[0, -0.15 * hgt], [w, -0.15 * hgt], [w, hgt], [0, hgt]].map(([u, v]) => [
+          x + u * Math.cos(ang) - v * Math.sin(ang), y + u * Math.sin(ang) + v * Math.cos(ang)]);
+      };
+      const meetsRect = (Q, o) => {
+        const R = [[o[0], o[1]], [o[2], o[1]], [o[2], o[3]], [o[0], o[3]]];
+        for (const P of [Q, R]) {
+          for (let k = 0; k < 4; k++) {
+            const p = P[k], q = P[(k + 1) % 4];
+            const nx = q[1] - p[1], ny = p[0] - q[0];
+            const sa = Q.map(([x, y]) => x * nx + y * ny), sb = R.map(([x, y]) => x * nx + y * ny);
+            if (Math.max(...sa) <= Math.min(...sb) || Math.max(...sb) <= Math.min(...sa)) return false;
+          }
+        }
+        return true;
+      };
+      let best = null;
+      for (const hgt of [rhUsed]) {
+        for (const c of roadTries(hgt)) {
+          const r = rotatedRect(rd.name, c[0], c[1], hgt, ang, wf);
+          const Q = quad(c[0], c[1], hgt);
+          if (!insidePanel(r) || occupied.some((o) => meetsRect(Q, o))) continue;
+          const k = own(r);
+          // Fewest lines crossed.
+          if (!best || k < best.k) best = { k, hgt, pick: { choice: c, rect: r, clear: false } };
+        }
+      }
+      if (best) { chosen = best.pick; rhUsed = best.hgt; }
     }
     // Last resort: slide it bodily onto the drawing. A name too long for the
     // room beside its road ends up a few millimetres off that road, which a

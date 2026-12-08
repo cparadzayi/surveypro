@@ -243,3 +243,11 @@ test('SR 237: every surrounding-property name is lettered alike (one face, one h
   }
   expect([...looks]).toHaveLength(1)
 })
+
+test('SR 237: the grid keeps only the crosses that surround the figure (it drew eight at 25 m)', () => {
+  const out = generateWorkingPlan(sr237Spec)
+  expect(out.gridTicks).toBe(4)
+  const ys = [...out.dxf.matchAll(/\nY = (-?\d+)\r?\n/g)].map((m) => m[1])
+  expect(ys.length).toBeGreaterThanOrEqual(4)
+  expect(new Set(ys).size).toBe(ys.length)
+})

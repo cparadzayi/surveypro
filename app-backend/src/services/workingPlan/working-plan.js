@@ -29,6 +29,7 @@ import { clipSegmentToCircle, pointInPolygon, pointSegmentDistance } from '../di
 import { MEASURED_INSET_SCALES, DETAIL_INSET_SCALES } from '../../../../app-shared/insetScales.js';
 import { isReferenceMarkName } from '../../../../app-shared/beaconName.js';
 import { textWidthInHeights } from './textWidth.js';
+import { bankersRound } from '../../utils/zim-geo.js';
 
 /* ------------------------------------------------------------------ layout */
 
@@ -552,6 +553,7 @@ function distToSegment([px, py], [x1, y1], [x2, y2]) {
  * @param {Array}  spec.parcels    [{ label, ring:[beaconName], labelAt? }]
  * @param {Array}  [spec.existing] [{ from, to, extendFrom?, extendTo? }]  dashed parent boundaries, mm extensions
  * @param {Array}  [spec.roads]    [{ name, from, to, offset }]  offset in mm, +ve left of from->to
+ * @param {Array}  [spec.roadOffshoots] [{ from, to, end }]  a road side whose boundary is carried on past its terminals
  * @param {string} [spec.srNumber]  Survey Record number, printed under the scale
  * @param {string} [spec.remainderLabel]  lettered inside the remainder
  * @param {string[]} [spec.remainderRing]  the remainder's full ring of beacon
@@ -1884,6 +1886,7 @@ const crowded = crowdedClusters(
 
   /* ---- contiguous neighbours: outward stubs at the terminals they abut,
          drawn the way the diagram draws them (same shared helpers) */
+  const stubsDrawn = [];   // [corner, unit direction] of every stub, so a road offshoot does not draw one twice
   for (const c of spec.contiguous ?? []) {
     const a = G(c.from), b = G(c.to);
     // Which ring owns this side? A drawn stand, or -- for a side only the
@@ -1915,6 +1918,7 @@ const crowded = crowdedClusters(
       d.line([at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy], { layer: 'ADJOINING' });
       // A line on the sheet like any boundary: the beacon names set later keep off it.
       segments.push([[at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy]]);
+      stubsDrawn.push([at, [ux / len, uy / len]]);
     };
     // Each stub keeps the direction of the figure's own adjacent side, not the perpendicular to the side it abuts.
     const names = host.filter((n) => byName.has(n));
@@ -1949,6 +1953,31 @@ const crowded = crowdedClusters(
     if (marks.stubTo) stub(B, alongBase(c.to, B, continuedStubTip(B, advB, st[2])), b.symbol);
   }
 
+  /* ---- road offshoots: the road's boundary carried on along the side's own line past each terminal the
+         side's setting names, a contiguous stub's length, as the diagram draws it (roadOffshootSegments). SR 237:
+         the road past SLE is stand 1345's boundary, which nothing else on the sheet drew. Not where a stub
+         already leaves that beacon the same way. */
+  for (const r of spec.roadOffshoots ?? []) {
+    if (!byName.has(r.from) || !byName.has(r.to)) continue;
+    const a = G(r.from), b = G(r.to);
+    const A = [a.e, a.n], B = [b.e, b.n];
+    const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
+    if (!(len > 0)) continue;
+    const ux = (B[0] - A[0]) / len, uy = (B[1] - A[1]) / len;
+    const ends = [];
+    if (r.end === 'from' || r.end === 'both') ends.push([A, [-ux, -uy], a.symbol]);
+    if (r.end === 'to' || r.end === 'both') ends.push([B, [ux, uy], b.symbol]);
+    for (const [at, [vx, vy], symbol] of ends) {
+      if (stubsDrawn.some(([p, [wx, wy]]) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 1e-6
+        && vx * wx + vy * wy > Math.cos((10 * Math.PI) / 180))) continue;
+      const rr = mm(symbolClearance(symbol)), sl = mm(L.contiguousStub);
+      const p0 = [at[0] + vx * rr, at[1] + vy * rr], p1 = [at[0] + vx * (rr + sl), at[1] + vy * (rr + sl)];
+      d.line(p0, p1, { layer: 'ADJOINING' });
+      segments.push([p0, p1]);
+      stubsDrawn.push([at, [vx, vy]]);
+    }
+  }
+
   /* ---- connections: the survey's ties to beacons off its boundary (SR 237: SLE -> DB), a dashed line from
          sign rim to sign rim. On the figure only when both ends are drawn there; a tie to a mark the sheet sets
          aside is drawn in the inset that holds the mark (connectionLine, below). A connection along a drawn
@@ -1977,6 +2006,62 @@ const crowded = crowdedClusters(
     d.line(seg[0], seg[1], { layer: 'CONNECTION' });
     // A line on the sheet like any boundary: the beacon names set later keep off it.
     segments.push(seg);
+  }
+  // A tie whose far end is not on the figure (set aside to an inset, or beyond the sheet) is still connecting
+  // data of the figure's beacon: a dashed ray leaves that beacon toward the far mark, its distance lettered along
+  // it (banker's to 2 dp, as the record letters it) and the far mark's name at its tip, the way the diagram draws
+  // a connection. SR 237: SLE -> DB, 455,67 m, DB in the trig map at 1:125000 where the tie is shorter than its signs.
+  for (const c of connections) {
+    const fromOn = onFigure.has(c.from), toOn = onFigure.has(c.to);
+    if (fromOn === toOn) continue;
+    const near = G(fromOn ? c.from : c.to), far = G(fromOn ? c.to : c.from);
+    const farName = fromOn ? c.to : c.from;
+    const dist = Math.hypot(far.e - near.e, far.n - near.n);
+    if (!(dist > 0)) continue;
+    const ux = (far.e - near.e) / dist, uy = (far.n - near.n) / dist;
+    const th = mm(L.text.adjoining);
+    const text = `${fmtArea(bankersRound(dist, 2))}m`;
+    const tw = th * textWidthInHeights(text);
+    const r0 = mm(symbolClearance(near.symbol));
+    // Readable: text runs left to right, or bottom to top on a near-vertical ray.
+    let ang = Math.atan2(uy, ux);
+    const flip = ang > Math.PI / 2 + 1e-9 || ang <= -Math.PI / 2 + 1e-9;
+    if (flip) ang += ang > 0 ? -Math.PI : Math.PI;
+    const tx = Math.cos(ang), ty = Math.sin(ang);
+    const nx = -ty, ny = tx;   // the text's "up"
+    const rect = (pts) => [Math.min(...pts.map((q) => q[0])), Math.min(...pts.map((q) => q[1])),
+      Math.max(...pts.map((q) => q[0])), Math.max(...pts.map((q) => q[1]))];
+    let best = null;
+    for (const extra of [mm(4), mm(2), 0]) {
+      const len = r0 + mm(2) + tw + extra;   // clear of the sign, the whole figure, then a little line
+      const tip = [near.e + ux * len, near.n + uy * len];
+      if (len >= dist) break;
+      for (const side of [1, -1]) {
+        // Centre of the text along the ray, set a gap off the line on one side.
+        const along = r0 + mm(1) + tw / 2;
+        const mcx = near.e + ux * along, mcy = near.n + uy * along;
+        const off = side > 0 ? mm(1.2) : -(mm(1.2) + th);
+        const p = [mcx - tx * tw / 2 + nx * off, mcy - ty * tw / 2 + ny * off];
+        const box = rect([p, [p[0] + tx * tw, p[1] + ty * tw], [p[0] + nx * th, p[1] + ny * th],
+          [p[0] + tx * tw + nx * th, p[1] + ty * tw + ny * th]]);
+        const nameRect = textRect(farName, tip[0] + ux * mm(1.5), tip[1] + uy * mm(1.5) - th / 2, th, 'center');
+        const ok = insidePanel(box) && !hits(box) && insidePanel(nameRect) && !hits(nameRect)
+          && !segments.some((s) => segCrossesRect(s[0], s[1], box));
+        const cand = { tip, p, box, nameRect, ok };
+        if (ok) { best = cand; break; }
+        best ??= cand;
+      }
+      if (best?.ok) break;
+    }
+    if (!best) continue;
+    const start = [near.e + ux * r0, near.n + uy * r0];
+    d.line(start, best.tip, { layer: 'CONNECTION' });
+    segments.push([start, best.tip]);
+    d.text(text, best.p, th, { layer: 'CONNECTION', style: 'ARIAL', rotation: ang * 180 / Math.PI });
+    occupied.push(best.box);
+    d.text(farName, [best.tip[0] + ux * mm(1.5), best.tip[1] + uy * mm(1.5) - th / 2], th,
+      { layer: 'CONNECTION', style: 'ARIAL', align: 'center' });
+    occupied.push(best.nameRect);
   }
 
   /* ---- road and servitude names, set along the line they belong to */

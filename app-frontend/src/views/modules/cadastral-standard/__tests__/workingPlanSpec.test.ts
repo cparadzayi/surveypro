@@ -2086,3 +2086,27 @@ describe('buildWorkingPlanSpec connections', () => {
     expect(buildWorkingPlanSpec(ctx({ connections: [{ from: 'SD4', to: 'NOWHERE' }] })).spec).not.toHaveProperty('connections')
   })
 })
+
+// A road side whose Boundaries & Abutters setting carries the road on past its corners reaches the renderer, which
+// draws the offshoot as the diagram does. SR 237: the road past SLE is stand 1345's boundary.
+describe('buildWorkingPlanSpec road offshoots', () => {
+  const withRoads = (anns: any[]) => buildWorkingPlanSpec(squareCtx({ '404': anns })).spec
+  it('passes the road side and the terminals its setting names', () => {
+    expect(withRoads([{ side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'both' }]).roadOffshoots)
+      .toEqual([{ from: 'Q1', to: 'Q2', end: 'both' }])
+    expect(withRoads([{ side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'to' }]).roadOffshoots)
+      .toEqual([{ from: 'Q1', to: 'Q2', end: 'to' }])
+  })
+
+  it('not at a terminal where the road turns onto another road side', () => {
+    expect(withRoads([
+      { side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'both' },
+      { side: 'BC', role: 'road', label: 'Main Road' },
+    ]).roadOffshoots).toEqual([{ from: 'Q1', to: 'Q2', end: 'from' }])
+  })
+
+  it('none for a road without the setting, nor for a servitude', () => {
+    expect(withRoads([{ side: 'AB', role: 'road', label: 'Klein Road' }])).not.toHaveProperty('roadOffshoots')
+    expect(withRoads([{ side: 'AB', role: 'servitude', label: 'Pipeline', offshoots: 'both' }])).not.toHaveProperty('roadOffshoots')
+  })
+})

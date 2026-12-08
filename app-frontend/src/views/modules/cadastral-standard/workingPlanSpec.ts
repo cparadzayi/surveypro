@@ -168,6 +168,12 @@ export interface WorkingPlanSpec {
   /** Roads and servitudes, lettered along the side they abut. */
   roads?: WorkingPlanRoad[]
   /**
+   * A road's boundary carried on past the figure: the road side (from -> to, ring order) and the terminals its
+   * Boundaries & Abutters setting names, as the diagram draws them (roadOffshootSegments). None at a terminal
+   * where the road turns onto another road side. SR 237: the road past SLE is stand 1345's boundary.
+   */
+  roadOffshoots?: Array<{ from: string; to: string; end: 'from' | 'to' | 'both' }>
+  /**
    * The remaining extent's own boundary -- the sides no new subdivision shares.
    * Drawn dashed, as pre-existing parent boundary. A shared side is left out:
    * the stand that shares it already draws it solid, and a dashed line over the
@@ -955,16 +961,17 @@ function sideFeatures(
   annotations: Array<{ side?: string; role?: string; label?: string; widthM?: number }> | undefined,
   allRings: Array<Array<{ X: number; Y: number }>> = [],
   otherRings: string[][] = [],
-): { notes: NoteCandidate[]; roads: RoadCandidate[]; contiguous: WorkingPlanSpec['contiguous'] } {
+): { notes: NoteCandidate[]; roads: RoadCandidate[]; contiguous: WorkingPlanSpec['contiguous']; roadOffshoots: NonNullable<WorkingPlanSpec['roadOffshoots']> } {
   const notes: NoteCandidate[] = []
+  const roadOffshoots: NonNullable<WorkingPlanSpec['roadOffshoots']> = []
   const roads: RoadCandidate[] = []
   const contiguous: NonNullable<WorkingPlanSpec['contiguous']> = []
   const linear: Array<{ i: number; label: string; widthM: number; role: string; destFrom: string; destTo: string }> = []
   const tagged = (annotations ?? []).filter(a => String(a?.label ?? '').trim() !== '')
-  if (tagged.length === 0 || ring.length < MIN_RING) return { notes, roads, contiguous }
+  if (tagged.length === 0 || ring.length < MIN_RING) return { notes, roads, contiguous, roadOffshoots }
 
   const sides = subjectSides(ring.map(p => [p.X, p.Y] as [number, number]))
-  if (sides.length === 0) return { notes, roads, contiguous }
+  if (sides.length === 0) return { notes, roads, contiguous, roadOffshoots }
 
   const cx = ring.reduce((t, p) => t + p.X, 0) / ring.length
   const cy = ring.reduce((t, p) => t + p.Y, 0) / ring.length
@@ -1016,6 +1023,21 @@ function sideFeatures(
         contiguous.push({ from, to, end: (a as any).end ?? 'both' })
       }
     } else if (role === 'road' || role === 'servitude') {
+      const want = String((a as any).offshoots ?? '')
+      if (role === 'road' && (want === 'from' || want === 'to' || want === 'both')) {
+        // A terminal where the next side is a road too is a turn of the road, which that side carries on.
+        const n = ring.length
+        const isRoad = (k: number) => tagged.some(t => String(t.role ?? '') === 'road'
+          && String(t.side ?? '').trim().toUpperCase() === sides[((k % n) + n) % n]?.side)
+        const fromOk = want !== 'to' && !isRoad(i - 1)
+        const toOk = want !== 'from' && !isRoad(i + 1)
+        if (fromOk || toOk) {
+          roadOffshoots.push({
+            from: ring[i].name, to: ring[(i + 1) % n].name,
+            end: fromOk && toOk ? 'both' : fromOk ? 'from' : 'to',
+          })
+        }
+      }
       linear.push({
         i, label, widthM: Number(a.widthM), role,
         destFrom: String(a.destinationFrom ?? '').trim(),
@@ -1072,7 +1094,7 @@ function sideFeatures(
     k += run.length
   }
 
-  return { notes, roads, contiguous }
+  return { notes, roads, contiguous, roadOffshoots }
 }
 
 /**
@@ -1193,6 +1215,7 @@ export function buildWorkingPlanSpec(
   const notes: NoteCandidate[] = []
   const roads: RoadCandidate[] = []
   const contiguous: NonNullable<WorkingPlanSpec['contiguous']> = []
+  const roadOffshoots: NonNullable<WorkingPlanSpec['roadOffshoots']> = []
   const mutationAreas: Array<{ label: string; area: number }> = []
   let remainderArea: { label: string; area: number } | null = null
   let remainderRing: string[] | null = null
@@ -1246,6 +1269,7 @@ export function buildWorkingPlanSpec(
         notes.push(...rf.notes)
         roads.push(...rf.roads)
         contiguous.push(...(rf.contiguous ?? []))
+        roadOffshoots.push(...rf.roadOffshoots)
       }
       const ofArea = Number(p?.area_m2)
       if (Number.isFinite(ofArea) && ofArea > 0) {
@@ -1294,6 +1318,7 @@ export function buildWorkingPlanSpec(
     notes.push(...feats.notes)
     roads.push(...feats.roads)
     contiguous.push(...(feats.contiguous ?? []))
+    roadOffshoots.push(...feats.roadOffshoots)
   }
 
   // The working plan shows the WHOLE final coordinate list -- reference marks,
@@ -1427,6 +1452,7 @@ export function buildWorkingPlanSpec(
       ...(finalNotes.length > 0 ? { notes: finalNotes } : {}),
       ...(finalRoads.length > 0 ? { roads: finalRoads } : {}),
       ...(contiguous.length > 0 ? { contiguous } : {}),
+      ...(roadOffshoots.length > 0 ? { roadOffshoots } : {}),
       ...(!general && remainderBoundary.length > 0 ? { remainderBoundary } : {}),
       ...(!general && remainderLabel ? { remainderLabel } : {}),
       ...(!general && remainderRing && remainderRing.length >= 3 ? { remainderRing } : {}),

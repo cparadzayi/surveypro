@@ -52,14 +52,14 @@ describe('connections on the working plan', () => {
       .toHaveLength(0)
   })
 
-  const farTie = (spec, metres) => {
+  const farPlan = (spec, metres) => {
     const sd1 = B('SD1')
     const far = { name: 'DB', X: sd1.X + metres, Y: sd1.Y, symbol: 'found' }
-    return connectionLines(generateWorkingPlan({
-      ...spec, beacons: [...spec.beacons, far], connections: [{ from: 'SD1', to: 'DB' }],
-    }).dxf)
+    return generateWorkingPlan({ ...spec, beacons: [...spec.beacons, far], connections: [{ from: 'SD1', to: 'DB' }] })
   }
   const notFromFigure = (line) => Math.min(dist(line[0], ground(B('SD1'))), dist(line[1], ground(B('SD1'))))
+  // The inset's line, not the ray the figure draws from SD1 (the figure's ray starts at SD1's sign).
+  const farTie = (spec, metres) => connectionLines(farPlan(spec, metres).dxf).filter((l) => notFromFigure(l) > 5)
 
   test('a tie to a far mark is drawn in the outlying-marks map that holds it, not across the figure', () => {
     // 700 m from the survey, as DB is from SR 237: too far for the figure. With no control the sheet has no trig
@@ -79,5 +79,58 @@ describe('connections on the working plan', () => {
     expect(lines).toHaveLength(1)
     expect(dist(lines[0][0], lines[0][1])).toBeLessThan(3000 / 4)
     expect(notFromFigure(lines[0])).toBeGreaterThan(5)
+  })
+
+  test('the figure still carries the connecting data of a tie to a mark it sets aside: a ray, its distance, the name', () => {
+    const out = farPlan(brackenhurstSpec, 700)
+    const sd1 = ground(B('SD1'))
+    const ray = connectionLines(out.dxf).filter((l) => notFromFigure(l) <= 5)
+    expect(ray).toHaveLength(1)
+    const [a, b] = ray[0]
+    // leaves SD1's sign toward DB (due south: X grows, so the northing falls), far shorter than the tie itself
+    expect(dist(a, sd1)).toBeLessThan(2.5 * out.scale / 1000)
+    expect(b[1]).toBeLessThan(a[1])
+    expect(Math.abs(b[0] - a[0])).toBeLessThan(0.01)
+    expect(dist(a, b)).toBeLessThan(60 * out.scale / 1000)
+    const L = out.dxf.split('\n').map((l) => l.trim())
+    const texts = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'TEXT') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['8'] === 'CONNECTION') texts.push(d['1'])
+    }
+    expect(texts).toEqual(expect.arrayContaining(['700,00m', 'DB']))
+  })
+})
+
+// A road side whose Boundaries & Abutters setting carries the road on past its corners (offshoots) is drawn so on
+// the working plan as on the diagram: a dashed stub along the side's own line beyond each terminal. SR 237: the
+// road past SLE is stand 1345's boundary.
+describe('road offshoots on the working plan', () => {
+  const adjoining = (dxf) => {
+    const L = dxf.split('\n').map((l) => l.trim())
+    const out = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'LINE') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['8'] === 'ADJOINING') out.push([[+d['10'], +d['20']], [+d['11'], +d['21']]])
+    }
+    return out
+  }
+  test('a stub carries the side on past each terminal named', () => {
+    const ring = brackenhurstSpec.parcels[0].ring
+    const [from, to] = [ring[0], ring[1]]
+    const before = adjoining(generateWorkingPlan(brackenhurstSpec).dxf)
+    const out = generateWorkingPlan({ ...brackenhurstSpec, roadOffshoots: [{ from, to, end: 'to' }] })
+    const added = adjoining(out.dxf).filter((l) => !before.some((m) => dist(m[0], l[0]) < 1e-6 && dist(m[1], l[1]) < 1e-6))
+    expect(added).toHaveLength(1)
+    const A = ground(B(from)), T = ground(B(to))
+    const [s, e] = added[0]
+    // starts beyond the terminal and runs on in the side's own direction
+    expect(dist(s, T)).toBeLessThan(2.5 * out.scale / 1000)
+    const ux = (T[0] - A[0]) / dist(A, T), uy = (T[1] - A[1]) / dist(A, T)
+    expect(((e[0] - s[0]) * ux + (e[1] - s[1]) * uy) / dist(s, e)).toBeCloseTo(1, 6)
   })
 })

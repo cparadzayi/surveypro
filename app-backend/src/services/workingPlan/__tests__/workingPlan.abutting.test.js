@@ -189,16 +189,28 @@ describe('properties the surveyor names at a beacon', () => {
     expect(t.some((x) => x.includes('Stand 88A') && x.includes('Gardens Drive'))).toBe(true)
   })
 
-  test('the trig map letters the names given for a station once each (DB, SLE of Scenic 1)', () => {
+  // A far mark off every ring (DB of Scenic 1), so its own beacon name: a figure corner letters none there.
+  const farStation = (sd5) => ({ name: 'DB', X: sd5.X + 400, Y: sd5.Y, symbol: 'found' })
+  test('the trig map letters the names given for a station once each (DB of Scenic 1)', () => {
     const sd5 = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
     const spec = { ...brackenhurstSpec,
-      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'SD5', X: sd5.X, Y: sd5.Y, symbol: 'peg' }] },
-      beaconAbutters: { SD5: [{ label: 'Main Road', toward: 'SE' }, { label: 'Brackenhurst Township', toward: 'S' }] } }
+      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, farStation(sd5)] },
+      beaconAbutters: { DB: [{ label: 'Main Road', toward: 'SE' }, { label: 'Brackenhurst Township', toward: 'S' }] } }
     const inset = textsOn(generateWorkingPlan(spec).dxf, 'INSET')
     const plain = textsOn(generateWorkingPlan({ ...spec, beaconAbutters: undefined }).dxf, 'INSET')
     expect(inset.filter((x) => x === 'Main Road')).toHaveLength(1)
     expect(inset.filter((x) => x === 'Brackenhurst Township')).toHaveLength(1)
     expect(inset.length).toBe(plain.length + 2)
+  })
+
+  test('the trig map letters no names round a corner of the figure: the main figure does (SLE of SR 237)', () => {
+    const sd5 = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
+    const spec = { ...brackenhurstSpec,
+      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'SD5', X: sd5.X, Y: sd5.Y, symbol: 'peg' }] },
+      beaconAbutters: { SD5: [{ label: 'Main Road', toward: 'SE' }, { label: 'Brackenhurst Township', toward: 'S' }] } }
+    const inset = textsOn(generateWorkingPlan(spec).dxf, 'INSET')
+    expect(inset).not.toContain('Main Road')
+    expect(inset).not.toContain('Brackenhurst Township')
   })
 
   test('without beaconAbutters the sheet is unchanged', () => {
@@ -231,8 +243,8 @@ describe('properties the cadastral base names at a beacon', () => {
   test('the trig map letters a base name outside a station\'s wedges once', () => {
     const sd5 = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
     const spec = { ...brackenhurstSpec,
-      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'SD5', X: sd5.X, Y: sd5.Y, symbol: 'peg' }] },
-      baseAbutters: { SD5: [{ label: 'Brackenhurst Township', bearing: 180 }, { label: 'Brackenhurst Township', bearing: 190 }] } }
+      inset: { ...brackenhurstSpec.inset, beacons: [...brackenhurstSpec.inset.beacons, { name: 'DB', X: sd5.X + 400, Y: sd5.Y, symbol: 'found' }] },
+      baseAbutters: { DB: [{ label: 'Brackenhurst Township', bearing: 180 }, { label: 'Brackenhurst Township', bearing: 190 }] } }
     const inset = textsOn(generateWorkingPlan(spec).dxf, 'INSET')
     expect(inset.filter((x) => x === 'Brackenhurst Township')).toHaveLength(1)
   })

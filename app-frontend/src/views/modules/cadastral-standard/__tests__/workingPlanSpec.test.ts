@@ -2110,3 +2110,21 @@ describe('buildWorkingPlanSpec road offshoots', () => {
     expect(withRoads([{ side: 'AB', role: 'servitude', label: 'Pipeline', offshoots: 'both' }])).not.toHaveProperty('roadOffshoots')
   })
 })
+
+// The trig map marks the site with the corner the survey is tied from to a mark off the figure: the main figure
+// draws that tie leaving the corner (SR 237: SLE -> DB, so SLE in the trig map, not SLB).
+describe('buildWorkingPlanSpec trig inset site', () => {
+  const site = (connections?: Array<{ from: string; to: string }>) => {
+    const names = new Set(['SD4', 'SD5', 'SD6', 'SD3'])
+    return buildWorkingPlanSpec(ctx(connections ? { connections } : {})).spec.inset!.beacons.filter(b => names.has(b.name))
+  }
+  it('is the corner a connection leaves the figure from', () => {
+    for (const corner of ['SD4', 'SD5', 'SD6', 'SD3']) {
+      expect(site([{ from: corner, to: 'RM16' }]).map(b => b.name)).toEqual([corner])
+      expect(site([{ from: 'RM16', to: corner }]).map(b => b.name)).toEqual([corner])
+    }
+  })
+  it('a tie between two corners does not choose it', () => {
+    expect(site([{ from: 'SD4', to: 'SD3' }])).toEqual(site())
+  })
+})

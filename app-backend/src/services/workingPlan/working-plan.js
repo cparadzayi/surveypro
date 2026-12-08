@@ -2845,8 +2845,10 @@ const crowded = crowdedClusters(
       // With a wedge diagram, only the names the surveyor added that no wedge already shows (the road and the
       // township round SLE of Scenic 1), lettered outside the diagram's circle.
       const wedgeLabels = new Set(wedges.map((w) => w.label));
-      // A plain station (the trig map draws no wedge diagrams) letters only the names the surveyor gave it.
-      const loose = plain ? manualAbuttersOf(b) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
+      // A plain station (the trig map draws no wedge diagrams) letters only the names the surveyor gave it, and
+      // none at a corner of the figure: the main figure already letters the land round it, and at the trig map's
+      // scale those names only crowd the control's lettering (SR 237's site SLE: "1345", "973", "Road").
+      const loose = plain ? (onAnyRing(b.name) ? [] : manualAbuttersOf(b)) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
         : wedges.length ? manualAbuttersOf(b).filter((a) => !wedgeLabels.has(a.label)) : abuttersOf(b);
       if (loose.length) {
         // Measured with a wide letter more than is drawn, so two labels that measure as touching are never

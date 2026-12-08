@@ -551,6 +551,7 @@ function buildInset(
   controlPoints: WorkingPlanSpecContext['controlPoints'],
   figure: WorkingPlanBeacon[],
   outlying: WorkingPlanBeacon[] = [],
+  connections: Array<{ from: string; to: string }> = [],
 ): WorkingPlanInset | undefined {
   const control: WorkingPlanInsetBeacon[] = []
   const add = (name: string, X: number, Y: number, cpName?: string, symbol?: WorkingPlanSymbol) => {
@@ -610,7 +611,14 @@ function buildInset(
   const cx = figure.reduce((t, b) => t + b.X, 0) / figure.length
   const cy = figure.reduce((t, b) => t + b.Y, 0) / figure.length
   const preferred = ['ws', 'wsu', 'rm']
+  // First, though, a corner the survey is tied from to a mark off the figure (SR 237: SLE -> DB): the main
+  // figure draws that tie leaving the corner, so the locality map marks the site with the same beacon.
+  const onFigure = new Set(figure.map(b => b.name))
+  const tiedFrom = connections
+    .map(c => (onFigure.has(c.from) && !onFigure.has(c.to) ? c.from : onFigure.has(c.to) && !onFigure.has(c.from) ? c.to : ''))
+    .find(Boolean)
   const chosen =
+    figure.find(b => b.name === tiedFrom) ??
     preferred.map(s => figure.find(b => b.symbol === s)).find(Boolean) ??
     figure.reduce((best, b) =>
       Math.hypot(b.X - cx, b.Y - cy) < Math.hypot(best.X - cx, best.Y - cy) ? b : best)
@@ -1418,7 +1426,6 @@ export function buildWorkingPlanSpec(
   // Official control standing beyond the survey belongs in the trig inset, not on the figure's sheet.
   const outlying = outlyingControl(beacons, seen)
   const onSheet = outlying.length > 0 ? beacons.filter(b => !outlying.includes(b)) : beacons
-  const inset = buildInset(ctx.calibration, ctx.controlPoints, figureBeacons, outlying)
   const sheetNames = new Set(onSheet.map(b => b.name))
   const ties = new Map<string, { from: string; to: string }>()
   for (const c of ctx.connections ?? []) {
@@ -1426,6 +1433,7 @@ export function buildWorkingPlanSpec(
     if (from && to && from !== to && sheetNames.has(from) && sheetNames.has(to)) ties.set(`${from}>${to}`, { from, to })
   }
   const connections = [...ties.values()]
+  const inset = buildInset(ctx.calibration, ctx.controlPoints, figureBeacons, outlying, connections)
 
   return {
     spec: {

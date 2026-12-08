@@ -194,7 +194,7 @@ describe('the ADOPTED BEACON F. B citation', () => {
     sr_number: '112/2021',
   }];
 
-  /** Width of `text` in points at the small size the stacked date is set in. */
+  /** Width of `text` in points at the small size the date is set in. */
   const widthPt8 = (text: string): number => {
     const ruler = new jsPDF({ unit: 'mm', format: 'a4' });
     ruler.setFont('helvetica', 'normal');
@@ -202,43 +202,41 @@ describe('the ADOPTED BEACON F. B citation', () => {
     return ruler.getTextWidth(text) * MM;
   };
 
-  it('stacks the abbreviated month over the year instead of running them together', async () => {
+  it('sets the abbreviated month and the year on one line', async () => {
     const cells = await tableCells([coord({})], adopted);
 
-    expect(cells.some((c) => c.t === 'Feb')).toBe(true);
-    expect(cells.some((c) => c.t === '2021')).toBe(true);
-    // The full form is what crowded the F/P cell; it must no longer print.
+    expect(cells.some((c) => c.t === 'Feb 2021')).toBe(true);
+    // Neither the stacked halves nor the full form (which crowded the F/P cell) may print.
+    expect(cells.some((c) => c.t === 'Feb' || c.t === '2021')).toBe(false);
     expect(cells.some((c) => c.t.includes('February 2021'))).toBe(false);
   });
 
-  it('lands both parts in the F. B column, clear of the F/P status', async () => {
+  it('lands the date in the F. B column, clear of the F/P status', async () => {
     const cells = await tableCells([coord({})], adopted);
-    const feb = cells.find((c) => c.t === 'Feb')!;
-    const year = cells.find((c) => c.t === '2021')!;
+    const date = cells.find((c) => c.t === 'Feb 2021')!;
     const status = cells.find((c) => c.t === 'F')!;
 
     // F/P is right-justified at 166mm; the date has to start to the right of
     // that, not reach back across it (which is what "February 2021" did).
     const fpRight = 166 * MM;
-    expect(feb.x).toBeGreaterThan(fpRight);
-    expect(year.x).toBeGreaterThan(fpRight);
-    expect(status.x + widthPt('F')).toBeLessThanOrEqual(feb.x);
-
-    // And both stay inside the right margin.
+    expect(date.x).toBeGreaterThan(fpRight);
+    expect(status.x + widthPt('F')).toBeLessThanOrEqual(date.x);
     const rightMargin = (PAGE_WIDTH_MM - MARGIN_MM) * MM;
-    for (const c of [feb, year]) {
-      expect(c.x + widthPt8(c.t)).toBeLessThanOrEqual(rightMargin + 0.5);
-    }
+    // Right-justified at the F. B edge, at whatever size (6-8pt) clears F/P: its end is the margin.
+    const ends = [6, 6.5, 7, 7.5, 8].map((pt) => date.x + widthPt8(date.t) * pt / 8);
+    expect(ends.some((e) => Math.abs(e - rightMargin) < 0.5)).toBe(true);
   });
 
-  it('puts the month above the year', async () => {
-    const cells = await tableCells([coord({})], adopted);
-    const feb = cells.find((c) => c.t === 'Feb')!;
-    const year = cells.find((c) => c.t === '2021')!;
-
-    // jsPDF's stream y is measured from the bottom, so a higher date line has
-    // the larger y.
-    expect(feb.y).toBeGreaterThan(year.y);
+  it('keeps each date on its own row (the stacked year overprinted the next row)', async () => {
+    const rows = ['P2', 'P3', 'P4'].map((n, i) => ({ ...adopted[0], point_name: n, y: adopted[0].y + i }));
+    const cells = await tableCells([coord({})], rows);
+    const dates = cells.filter((c) => c.t === 'Feb 2021');
+    expect(dates).toHaveLength(3);
+    for (const d of dates) {
+      // On the same baseline as its own beacon's name.
+      const name = cells.find((c) => ['P2', 'P3', 'P4'].includes(c.t) && Math.abs(c.y - d.y) < 0.01);
+      expect(name).toBeDefined();
+    }
   });
 });
 

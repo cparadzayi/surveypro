@@ -733,26 +733,26 @@ const generatedConnections = computed<Connection[]>(() => {
 /** What the figure shows and the diagram carries: the generated connections, with the surveyor's own over them. */
 const currentConnections = computed<Connection[]>(() => mergeConnections(generatedConnections.value, storedConnections.value))
 /**
- * The connecting data of EVERY stand of the subdivision, as the rows the Calculations print: what each diagram
- * letters (generated ties, with the surveyor's own over them), computed from the coordinates. Where there is no
- * remaining extent there is nothing to generate, but a stand's stored connections are still printed (SR 237's
- * stand 973 has no remainder, and its SLE -> DB tie is stored). Only for a diagram plan, the one that carries
- * connections; empty otherwise.
+ * The connecting data of EVERY stand, as the rows the Calculations print: what each diagram letters (generated
+ * ties, with the surveyor's own over them), computed from the coordinates. Ties are generated only on a diagram
+ * plan whose subdivision has a remaining extent; a stand's STORED connections are printed whatever the plan type,
+ * and whether or not the stand is the one the screen treats as the outside figure. SR 237 has a single stand,
+ * 973, which is therefore its own "outside figure", and its stored SLE -> DB was left out of the Calculations.
  */
 function connectingDataForCalculations(): ConnectingDataRow[] {
-  if (!isDiagramMode.value) return []
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
-  const remainder = rem ? ringNames(rem) : []
+  const subjects = list.filter(p => !rem || (p !== rem && p?.id !== rem?.id))
+  const remainder = rem && subjects.length > 0 ? ringNames(rem) : []
+  const generate = isDiagramMode.value && remainder.length >= 3
   const points = loPointsByName()
   const newBeacons = new Set<string>()
-  const subjects = list.filter(p => !rem || (p !== rem && p?.id !== rem?.id))
   for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
   const rows: ConnectingDataRow[] = []
-  for (const p of subjects) {
+  for (const p of list) {
     const stored = connectionsBySubject.value[String(p.id)] ?? []
     const ring = p?.geom?.coordinates?.[0]
-    const generated = remainder.length >= 3 && Array.isArray(ring) && ring.length >= 3
+    const generated = generate && subjects.includes(p) && Array.isArray(ring) && ring.length >= 3
       ? autoConnections({ corners: vertexBeaconNames(ring as Array<[number, number]>, points), remainder, newBeacons, points })
       : []
     rows.push(...connectingDataRows(String(p.stand ?? p.designation ?? p.id), mergeConnections(generated, stored), points))

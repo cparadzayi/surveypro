@@ -994,16 +994,19 @@ export class CoordinateListGenerator {
         pdf.text(fp || '-', this.options.marginLeft + COL.fpRight, yPos, { align: 'right' });
 
         // The F. B cell is narrow and sits hard against F/P, so "February
-        // 2021" written on one line ran back into the status. The date is
-        // stacked instead -- abbreviated month over the year, at a smaller
-        // size -- which keeps the whole citation inside its own column:
-        //     Feb
-        //    2021
+        // 2021" ran back into the status. The month is abbreviated and the
+        // date set on ONE line at a smaller size ("Sep 2026"): stacked month
+        // over year, the second line reached into the next row and the dates
+        // of consecutive adopted beacons overprinted each other. The size
+        // steps down only if the line would not clear the F/P cell.
         const dateLines = formatAdoptedSurveyDateLines(point.surveyDate);
         if (dateLines.bottom) {
-          pdf.setFontSize(8);
-          pdf.text(dateLines.top, this.options.marginLeft + COL.fbRefRight, yPos - 1.1, { align: 'right' });
-          pdf.text(dateLines.bottom, this.options.marginLeft + COL.fbRefRight, yPos + 2.3, { align: 'right' });
+          const line = `${dateLines.top} ${dateLines.bottom}`;
+          const room = COL.fbRefRight - COL.fpRight - 2.5;
+          let size = 8;
+          pdf.setFontSize(size);
+          while (size > 6 && pdf.getTextWidth(line) > room) { size -= 0.5; pdf.setFontSize(size); }
+          pdf.text(line, this.options.marginLeft + COL.fbRefRight, yPos, { align: 'right' });
           pdf.setFontSize(10);
         } else {
           pdf.text(

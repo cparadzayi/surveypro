@@ -1887,6 +1887,7 @@ const crowded = crowdedClusters(
   /* ---- contiguous neighbours: outward stubs at the terminals they abut,
          drawn the way the diagram draws them (same shared helpers) */
   const stubsDrawn = [];   // [corner, unit direction] of every stub, so a road offshoot does not draw one twice
+  const stubSegs = [];     // the stubs themselves: a neighbour's name is kept on its own side of them
   for (const c of spec.contiguous ?? []) {
     const a = G(c.from), b = G(c.to);
     // Which ring owns this side? A drawn stand, or -- for a side only the
@@ -1919,6 +1920,7 @@ const crowded = crowdedClusters(
       // A line on the sheet like any boundary: the beacon names set later keep off it.
       segments.push([[at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy]]);
       stubsDrawn.push([at, [ux / len, uy / len]]);
+      stubSegs.push([[at[0] + dx, at[1] + dy], [end[0] + dx, end[1] + dy]]);
     };
     // Each stub keeps the direction of the figure's own adjacent side, not the perpendicular to the side it abuts.
     const names = host.filter((n) => byName.has(n));
@@ -1975,6 +1977,7 @@ const crowded = crowdedClusters(
       d.line(p0, p1, { layer: 'ADJOINING' });
       segments.push([p0, p1]);
       stubsDrawn.push([at, [vx, vy]]);
+      stubSegs.push([p0, p1]);
     }
   }
 
@@ -2199,7 +2202,14 @@ const crowded = crowdedClusters(
     // deliberately: the coordinate framework is the more important of the two,
     // and a neighbour's name can move. A crowded sheet still letters the
     // neighbour rather than dropping it -- at the emptiest of the steps.
-    const dx = g.e - figCx, dy = g.n - figCy;
+    // A name that knows its side steps straight out from that side's middle (the spec set it there); one that
+    // does not, out from the figure's centre. From the figure's centre, 1344 of SR 237, on a 7 m side low on the
+    // figure, was stepped down past the 1344/1345 offshoot into 1345.
+    const sa = t.side && byName.has(t.side.from) && byName.has(t.side.to) ? G(t.side.from) : null;
+    const sb = sa ? G(t.side.to) : null;
+    const mid = sa ? [(sa.e + sb.e) / 2, (sa.n + sb.n) / 2] : null;
+    let dx = g.e - figCx, dy = g.n - figCy;
+    if (mid && Math.hypot(g.e - mid[0], g.n - mid[1]) > 0) { dx = g.e - mid[0]; dy = g.n - mid[1]; }
     const len = Math.hypot(dx, dy) || 1;
     const step = mm(3);
     const steps = [];
@@ -2218,7 +2228,17 @@ const crowded = crowdedClusters(
     // Measured with a little daylight round it, so it does not touch a beacon name reserved already or set later.
     const pad = th * 0.4;
     const padded = (r) => [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad];
-    const chosen = bestOf(steps, (c) => padded(textRect(t.text, c[0], c[1], th, 'center')));
+    // On its own side of every stub: the way from the side's middle to the name crosses none (a stub from the
+    // side's corner is the boundary between this neighbour and the next). The name's middle is half a height
+    // above its insertion point.
+    const crosses = (p, q, [a, b]) => {
+      const o = (u, v, w) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]);
+      return o(p, q, a) * o(p, q, b) < 0 && o(a, b, p) * o(a, b, q) < 0;
+    };
+    const ownSide = mid
+      ? steps.filter((c) => !stubSegs.some((sg) => crosses(mid, [c[0], c[1] + th / 2], sg)))
+      : steps;
+    const chosen = bestOf(ownSide.length ? ownSide : steps, (c) => padded(textRect(t.text, c[0], c[1], th, 'center')));
     const [px, py] = chosen.choice;
     occupied.push(chosen.rect);
     d.text(t.text, [px, py], th, { layer: 'PARCEL-TEXT', style: 'ARIAL', align: 'center' });

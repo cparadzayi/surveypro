@@ -163,7 +163,7 @@ it('builds up to four heading lines', () => {
 
   it('names a township stand by its designation alone: no district line without a parent (SR 237)', () => {
     expect(workingPlanTitle({ designation: 'Shurugwi Township', district: 'SELUKWE' }, ['973']))
-      .toEqual(['WORKING PLAN OF', 'STANDS 973 SHURUGWI TOWNSHIP'])
+      .toEqual(['WORKING PLAN OF', 'STAND 973 SHURUGWI TOWNSHIP'])
   })
 
   it('keeps the district for land that is not a township stand', () => {

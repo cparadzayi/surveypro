@@ -1,6 +1,7 @@
 import { describe, test, expect } from '@jest/globals'
 import { generateWorkingPlan } from '../working-plan.js'
 import { brackenhurstSpec } from './fixtures/brackenhurstSpec.js'
+import { sr237Spec } from './fixtures/sr237Spec.js'
 
 /** LINE entities on the CONNECTION layer, as [[e, n], [e, n]] (DXF x = easting = -Y, y = northing = -X). */
 function connectionLines(dxf) {
@@ -132,5 +133,75 @@ describe('road offshoots on the working plan', () => {
     expect(dist(s, T)).toBeLessThan(2.5 * out.scale / 1000)
     const ux = (T[0] - A[0]) / dist(A, T), uy = (T[1] - A[1]) / dist(A, T)
     expect(((e[0] - s[0]) * ux + (e[1] - s[1]) * uy) / dist(s, e)).toBeCloseTo(1, 6)
+  })
+})
+
+// A neighbour's name stays on its own side of the stubs leaving its side's corners: the stub is the boundary
+// between it and the next neighbour. SR 237's 1344, on a 7 m side, was set below the 1344/1345 offshoot, in 1345.
+describe('neighbour names and the stubs beside them', () => {
+  const textsAt = (dxf, text) => {
+    const L = dxf.split('\n').map((l) => l.trim())
+    const out = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'TEXT') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['1'] === text) out.push([+(d['11'] ?? d['10']), +(d['21'] ?? d['20'])])
+    }
+    return out
+  }
+  const crosses = (p, q, a, b) => {
+    const o = (u, v, w) => (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    return o(p, q, a) * o(p, q, b) < 0 && o(a, b, p) * o(a, b, q) < 0
+  }
+  test('the way from a side\'s middle to its neighbour\'s name crosses no stub', () => {
+    const ring = brackenhurstSpec.parcels[0].ring
+    const sides = ring.map((n, i) => [n, ring[(i + 1) % ring.length]])
+    for (const [from, to] of sides) {
+      const a = ground(B(from)), b = ground(B(to))
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+      // a neighbour on this side, and stubs at both its corners and at the neighbouring sides' far corners
+      // set a little out from the side's middle, square to it, away from the stand (as the spec sets it)
+      const pts = ring.map((n) => ground(B(n)))
+      const cen = [pts.reduce((t, q) => t + q[0], 0) / pts.length, pts.reduce((t, q) => t + q[1], 0) / pts.length]
+      const sl = dist(a, b)
+      let nx = -(b[1] - a[1]) / sl, ny = (b[0] - a[0]) / sl
+      if ((mid[0] - cen[0]) * nx + (mid[1] - cen[1]) * ny < 0) { nx = -nx; ny = -ny }
+      const g = [mid[0] + nx * 5, mid[1] + ny * 5]
+      const spec = { ...brackenhurstSpec, notes: [{ text: 'NBR', X: -g[1], Y: -g[0], side: { from, to } }],
+        contiguous: sides.map(([f, t]) => ({ from: f, to: t, end: 'both' })) }
+      const out = generateWorkingPlan(spec)
+      const stubs = []
+      const L = out.dxf.split('\n').map((l) => l.trim())
+      for (let i = 0; i < L.length - 1; i++) {
+        if (L[i] !== '0' || L[i + 1] !== 'LINE') continue
+        const d = {}
+        for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+        if (d['8'] === 'ADJOINING') stubs.push([[+d['10'], +d['20']], [+d['11'], +d['21']]])
+      }
+      const at = textsAt(out.dxf, 'NBR')
+      expect(at).toHaveLength(1)
+      expect(stubs.some(([p, q]) => crosses(mid, at[0], p, q))).toBe(false)
+    }
+  })
+
+  test('SR 237: 1344, 1345 and 1694 each stand between the stubs of their own side', () => {
+    const out = generateWorkingPlan(sr237Spec)
+    const G = (n) => { const b = sr237Spec.beacons.find((x) => x.name === n); return [-b.Y, -b.X] }
+    const L = out.dxf.split('\n').map((l) => l.trim())
+    const stubs = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'LINE') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['8'] === 'ADJOINING') stubs.push([[+d['10'], +d['20']], [+d['11'], +d['21']]])
+    }
+    for (const n of sr237Spec.notes.filter((x) => /^\d+$/.test(x.text))) {
+      const a = G(n.side.from), b = G(n.side.to)
+      const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+      const at = textsAt(out.dxf, n.text)
+      expect(at).toHaveLength(1)
+      expect(stubs.some(([p, q]) => crosses(mid, at[0], p, q))).toBe(false)
+    }
   })
 })

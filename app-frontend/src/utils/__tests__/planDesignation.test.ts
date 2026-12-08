@@ -132,7 +132,7 @@ describe('surveyOfTitle', () => {
       .toBe('SURVEY OF STANDS 271 - 273 MAGLAS TOWNSHIP OF SHABANI MINE SURFACE RIGHTS A');
   });
   it('falls back to the township when there is no surveyOf', () => {
-    expect(surveyOfTitle('', ['1620'])).toBe('SURVEY OF STANDS 1620');
+    expect(surveyOfTitle('', ['1620'])).toBe('SURVEY OF STAND 1620');
   });
   it('returns empty string when there is nothing to describe', () => {
     expect(surveyOfTitle('', [])).toBe('');
@@ -219,3 +219,11 @@ describe('composeReportSurveyOf', () => {
     })).toBe('Stand 403-405 Brackenhurst Township');
   });
 });
+
+describe('standWord', () => {
+  it('is singular for one stand and plural for a range or a list (SR 237: STAND 973)', () => {
+    expect(designationPhrase('Shurugwi Township', ['973'])).toBe('STAND 973 SHURUGWI TOWNSHIP')
+    expect(designationPhrase('Shurugwi Township', ['973', '974'])).toBe('STANDS 973 - 974 SHURUGWI TOWNSHIP')
+    expect(designationPhrase('Shurugwi Township', ['973', '980'])).toBe('STANDS 973, 980 SHURUGWI TOWNSHIP')
+  })
+})

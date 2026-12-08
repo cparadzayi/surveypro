@@ -7,6 +7,12 @@ import { placeCase } from '../../../app-shared/placeCase';
  */
 
 /** Compress stand names into "a - b, c" ranges. Port of the backend formatStandRanges. */
+/** "Stand" for one stand, "Stands" for a range or a list: a single parcel is named in the singular
+ *  ("STAND 973 SHURUGWI TOWNSHIP", not "STANDS 973 ..."). Takes formatStandRanges' output. */
+export function standWord(ranges: string): 'Stand' | 'Stands' {
+  return /,| - /.test(ranges) ? 'Stands' : 'Stand';
+}
+
 export function formatStandRanges(standNames: string[]): string {
   if (!standNames || standNames.length === 0) return '';
 
@@ -58,7 +64,7 @@ export function buildPlanDesignation(standNames: string[], surveyOf: string): st
   const ranges = formatStandRanges(standNames);
   const township = townshipPhrase(surveyOf);
   let out: string;
-  if (ranges) out = township ? `Stands ${ranges} ${township}` : `Stands ${ranges}`;
+  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
   else if (township) out = township;
   else return '';
   return out.toUpperCase();
@@ -103,7 +109,7 @@ export function designationPhrase(surveyOf: string, standNames: string[] = []): 
   const ranges = formatStandRanges(standNames);
   const township = extractTownship(surveyOf);
   let out: string;
-  if (ranges) out = township ? `Stands ${ranges} ${township}` : `Stands ${ranges}`;
+  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
   else out = normalizeDesignation(surveyOf);
   return out ? out.toUpperCase() : '';
 }
@@ -121,7 +127,7 @@ export function fullDesignationPhrase(surveyOf: string, standNames: string[] = [
   const ranges = formatStandRanges(standNames);
   const township = townshipPhrase(surveyOf);
   let out: string;
-  if (ranges) out = township ? `Stands ${ranges} ${township}` : `Stands ${ranges}`;
+  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
   else out = normalizeDesignation(surveyOf);
   return out ? out.toUpperCase() : '';
 }

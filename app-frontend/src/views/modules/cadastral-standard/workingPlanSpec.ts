@@ -60,6 +60,9 @@ export interface WorkingPlanNote {
   text: string
   X: number
   Y: number
+  /** The side the name belongs to (ring order), so the renderer keeps it on that side of the stubs drawn from
+   *  the side's corners: 1344 of SR 237 was set below the 1344/1345 offshoot, in 1345. */
+  side?: { from: string; to: string }
 }
 
 /**
@@ -1020,7 +1023,8 @@ function sideFeatures(
       const at = pushClearOfFigure(
         mx + ux * offset, my + uy * offset, ux, uy, offset, allRings,
       )
-      notes.push({ text: label, X: at.X, Y: at.Y, length: sideLength(sides[i]) })
+      notes.push({ text: label, X: at.X, Y: at.Y, length: sideLength(sides[i]),
+        side: { from: ring[i].name, to: ring[(i + 1) % ring.length].name } })
       // Every abutment is marked, even where several sides share one name --
       // EXCEPT where the neighbour is another parcel on this plan. There the
       // shared boundary is already drawn, and a stub would mark a line the
@@ -1415,7 +1419,7 @@ export function buildWorkingPlanSpec(
   // De-duplicate before emitting: same name, one label, on its longest side.
   const finalNotes: WorkingPlanNote[] = longestPerName(
     notes.filter(n => !namesThisSheet(n.text)), n => n.text)
-    .map(({ text, X, Y }) => ({ text, X, Y }))
+    .map(({ text, X, Y, side }) => ({ text, X, Y, ...(side ? { side } : {}) }))
   const finalRoads: WorkingPlanRoad[] = longestPerName(roads, r => r.key)
     .map(({ name, from, to, key }) => ({
       name, from, to, part: key.split(':')[0] as 'name' | 'width' | 'dest',

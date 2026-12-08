@@ -48,8 +48,8 @@ Non-goals (for now)
 parcels, not in SurveyPro. The Surveyor-General's platform already exists (`C:\dsg\sg-platform\sg-control-api`):
 an API over the datasets the Surveyor-General keeps, with one module per dataset, read access by key per
 dataset, and every change written to `platform.audit_log`. Its first module is the national control network
-(7,451 monuments); `platform.dataset` already lists `cadastral-points` ("Beacons and other points fixed by
-cadastral surveys lodged with the Surveyor-General", schema `sg_cadastre`) as planned. Its `clients/` folder
+(7,451 monuments); `platform.dataset` lists `cadastral-points` (beacons) and `cadastral-parcels`, both in schema
+`sg_cadastre` and live since 8 Dec 2026 (SG-2; no records loaded yet). Its `clients/` folder
 carries the Fastify proxy and client SurveyPro is meant to use; SurveyPro does not call it yet.
 
 That answers the two objections to a shared layer:
@@ -75,16 +75,23 @@ told each parcel's source, so a printed abutter can always say where it came fro
 
 ### Proposed SG module: `cadastral-parcels`
 
-Built in the SG platform, in its own repository and change, not in SurveyPro. Endpoints in the platform's
-existing style:
+Built in the SG platform, in its own repository and change, not in SurveyPro
+(`github.com/cparadzayi/sg-control-api`). The platform serves each dataset under its own code, so the paths are
+`/api/v1/cadastral-parcels/...` and `/api/v1/cadastral-points/...` (not `/cadastre/...` as first proposed), and a
+key needs `cadastral-parcels:read` / `cadastral-points:read`. The read endpoints were built on 8 Dec 2026 (SG-2):
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /cadastre/parcels?near_lo&near_y&near_x&radius` or `?bbox` | Approved parcels around a job, JSON or GeoJSON, coordinates as recorded (westing, southing on the Lo belt asked for, `out_lo` as `/control` does) |
-| `GET /cadastre/parcels/{id}` | One parcel in full: designation, numbers, ring of beacon references, precision, source document |
-| `GET /cadastre/parcels/{id}/history` | Changes through the API (supersession, corrections) |
-| `GET /cadastre/parcels/lookup?diagram=552/2026` | By S.G. diagram number |
-| `POST /cadastre/submissions` (`cadastre:submit`) | A surveyor offers a digitised data-search parcel for the office to check; nothing is published by this call |
+| `GET /cadastral-parcels/parcels?near_lo&near_y&near_x&radius` or `?bbox` | Approved parcels around a job (`status=superseded` or `all` for others), JSON or GeoJSON, each with its ring of beacons, coordinates as recorded on the parcel's own belt (`out_lo` adds another belt, as `/control` does). Also `q`, `township`, `stand`, `kind`, `document` |
+| `GET /cadastral-parcels/parcels/{id}` | One parcel in full: designation, document numbers, ring of beacon references, precision, polygon |
+| `GET /cadastral-parcels/parcels/{id}/history` | Changes through the API (supersession, corrections) |
+| `GET /cadastral-parcels/parcels/lookup?diagram=552/2026` | Every parcel an S.G. diagram (or `general_plan=`) defines |
+| `GET /cadastral-parcels/summary` | Counts by kind and status, and the dataset version |
+| `GET /cadastral-points/beacons`, `/beacons/{id}`, `/beacons/{id}/history`, `/summary` | Beacons by name, document or location; a beacon with the parcels whose rings it is on |
+| `POST /cadastral-parcels/submissions` (`cadastral-parcels:submit`) | *Not built (SG-4).* A surveyor offers a digitised data-search parcel for the office to check; nothing is published by this call. `submit` is a new access level beside `read` / `write` |
+
+The client (`clients/sg-platform-client.js`) has `cadastralParcels.near / get / byDiagram / search` and
+`cadastralPoints.near / get / search`.
 
 Design points for that module:
 
@@ -173,7 +180,7 @@ Three paths, in the order they are worth building.
    a name.
 4. **From the SG cadastre** (§2a). Not copied into the local base: read live through the platform, and frozen
    per project when a plan is made. A data-search parcel the surveyor digitised locally can be offered to the
-   office (`POST /cadastre/submissions`); once the office publishes it, the SG record replaces the local row.
+   office (`POST /cadastral-parcels/submissions`); once the office publishes it, the SG record replaces the local row.
 
 Lifecycle
 
@@ -319,7 +326,7 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
 - SG-2. `cadastral-points` module (beacons), then `cadastral-parcels` (§2a), read endpoints first, with the
   platform's existing key, audit and test conventions.
 - SG-3. Load approved records for a pilot area (Shurugwi / Sebanga Park) to test against Scenic 1.
-- SG-4. Submissions (`cadastre:submit`) and the office's check-and-publish screen.
+- SG-4. Submissions (`cadastral-parcels:submit`) and the office's check-and-publish screen.
 
 **SurveyPro track**
 

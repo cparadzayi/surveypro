@@ -13,8 +13,15 @@ describe('side editor', () => {
     expect(openSideEditor('AB', { side: 'AB', role: 'road', label: 'R', widthM: 20 }, 'to')).toMatchObject({ role: 'road', end: 'to', widthM: 20 })
   })
   it('saving drops the fields that do not apply to the role', () => {
-    const ann = sideEditorToAnnotation({ side: 'AB', role: 'servitude', label: ' S ', widthM: 3, destinationFrom: 'G', destinationTo: 'H', end: 'both' })
-    expect(ann).toEqual({ side: 'AB', role: 'servitude', label: 'S', widthM: 3, destinationFrom: undefined, destinationTo: undefined, end: undefined })
+    const ann = sideEditorToAnnotation({ side: 'AB', role: 'servitude', label: ' S ', widthM: 3, destinationFrom: 'G', destinationTo: 'H', end: 'both', offshoots: 'both' })
+    expect(ann).toEqual({ side: 'AB', role: 'servitude', label: 'S', widthM: 3, destinationFrom: undefined, destinationTo: undefined, end: undefined, offshoots: undefined })
+  })
+  it('a road keeps its offshoots; none stored is none (Scenic 1, stand 973: the road followed past C and D)', () => {
+    expect(openSideEditor('CD', { side: 'CD', role: 'road', label: 'Road' }, 'to').offshoots).toBe('none')
+    expect(openSideEditor('CD', { side: 'CD', role: 'road', label: 'Road', offshoots: 'both' }, 'to').offshoots).toBe('both')
+    const base = { side: 'CD', role: 'road' as const, label: 'Road', widthM: null, destinationFrom: '', destinationTo: '', end: 'both' as const }
+    expect(sideEditorToAnnotation({ ...base, offshoots: 'both' }).offshoots).toBe('both')
+    expect(sideEditorToAnnotation({ ...base, offshoots: 'none' }).offshoots).toBeUndefined()
   })
   it('click position along a side picks the terminal (thirds)', () => {
     expect(clickedEndOnSide([0, 0], [90, 0], [10, 0])).toBe('from')

@@ -21,6 +21,14 @@
       <label v-if="editor.role === 'road'">Leads to (from {{ editor.side[1] }})
         <input v-model="editor.destinationTo" type="text" placeholder="e.g. Gweru" />
       </label>
+      <label v-if="editor.role === 'road'">Offshoots along the road
+        <select v-model="editor.offshoots">
+          <option value="none">None</option>
+          <option value="from">Past {{ editor.side[0] }}</option>
+          <option value="both">Past both ends</option>
+          <option value="to">Past {{ editor.side[1] }}</option>
+        </select>
+      </label>
       <label v-if="editor.role === 'contiguous'">Abutment
         <select v-model="editor.end">
           <option value="from">From terminal ({{ editor.side[0] }})</option>

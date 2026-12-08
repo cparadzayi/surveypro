@@ -417,6 +417,43 @@ export function stubAlongRay(corner, tip, to) {
 }
 
 /**
+ * The road's boundary carried on past the figure: a dashed offshoot along the side's own line beyond each
+ * terminal `ann.offshoots` names ('from' = the side's first letter, 'to' = its second, 'both'), as long as a
+ * contiguous stub. None at a terminal where the road turns onto another road side (the next side carries it),
+ * nor where a neighbour's boundary already draws that line. Absent = none: road sides saved before the setting
+ * existed keep their look. (Scenic 1, stand 973: the examiner asked for the road followed past C and D.)
+ */
+export function roadOffshootSegments(a, b, offshoots, { fromIsRoadTurn = false, toIsRoadTurn = false } = {}) {
+  const want = offshoots === 'both' ? ['from', 'to'] : offshoots === 'from' || offshoots === 'to' ? [offshoots] : []
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1])
+  if (!(len > 0)) return []
+  const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len
+  const out = []
+  if (want.includes('from') && !fromIsRoadTurn) out.push([a, [a[0] - ux * CONTIG_STUB_PT, a[1] - uy * CONTIG_STUB_PT]])
+  if (want.includes('to') && !toIsRoadTurn) out.push([b, [b[0] + ux * CONTIG_STUB_PT, b[1] + uy * CONTIG_STUB_PT]])
+  return out
+}
+
+function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbourSegs, labelObstacles }) {
+  if (!ann.offshoots) return
+  const n = geometry.vertices.length
+  const L = (k) => geometry.vertices[((k % n) + n) % n].letter
+  const a = [subjPt[i].px, subjPt[i].py], b = [subjPt[(i + 1) % n].px, subjPt[(i + 1) % n].py]
+  const drawn = neighbourSegs.map(([p, q]) => ({ tail: [p.px, p.py], tip: [q.px, q.py] }))
+  const segs = roadOffshootSegments(a, b, ann.offshoots, {
+    fromIsRoadTurn: roadSides.has(L(i - 1) + L(i)), toIsRoadTurn: roadSides.has(L(i + 1) + L(i + 2)),
+  }).filter(([s, t]) => !alreadyDrawnAlong(s, t, drawn, COINCIDENT_TOL_MM * PT_PER_MM))
+  if (!segs.length) return
+  const on = ADJOINING_DASH_ON_MM * PT_PER_MM, off = ADJOINING_DASH_OFF_MM * PT_PER_MM
+  doc.save().lineWidth(0.6).strokeColor('#000000')
+  for (const [s, t] of segs) {
+    for (const [q0, q1] of dashSegments(s, t, on, off)) doc.moveTo(q0[0], q0[1]).lineTo(q1[0], q1[1])
+    labelObstacles.push([{ px: s[0], py: s[1] }, { px: t[0], py: t[1] }])
+  }
+  doc.stroke().restore()
+}
+
+/**
  * Draw adjoining features from metadata.sideAnnotations: burnt-sienna road strips,
  * blue servitude strips (of a defined ground width), and dashed contiguous stubs,
  * each labelled outside the edge. Strips sit OUTSIDE the subject edge (via edgeStrip).
@@ -558,6 +595,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           labelObstacles.push([{ px: s[0], py: s[1] }, { px: t[0], py: t[1] }])
         }
       }
+      if (ann.role === 'road') drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbourSegs, labelObstacles })
     } else if (ann.role === 'contiguous') {
       // Dashed outward stub at each abutting terminal (both when the neighbour spans the
       // side; one when it abuts near a single terminal). Which ends + the label anchor

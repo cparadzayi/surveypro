@@ -12,6 +12,8 @@ export interface SideEditorState {
   destinationFrom: string
   destinationTo: string
   end: 'from' | 'to' | 'both' | 'mid'
+  /** road only: where the road's line is carried on past the figure ('none' = not at all) */
+  offshoots: 'none' | 'from' | 'to' | 'both'
 }
 
 /**
@@ -34,6 +36,7 @@ export function openSideEditor(
     destinationFrom: existing?.destinationFrom ?? '',
     destinationTo: existing?.destinationTo ?? '',
     end: existing?.role === 'contiguous' ? (existing.end ?? 'both') : clickedEnd,
+    offshoots: existing?.role === 'road' ? (existing.offshoots ?? 'none') : 'none',
   }
 }
 
@@ -55,5 +58,6 @@ export function sideEditorToAnnotation(ed: SideEditorState): SideAnnotation {
     destinationFrom: ed.role === 'road' ? (ed.destinationFrom?.trim() || undefined) : undefined,
     destinationTo: ed.role === 'road' ? (ed.destinationTo?.trim() || undefined) : undefined,
     end: ed.role === 'contiguous' ? ed.end : undefined,
+    offshoots: ed.role === 'road' && ed.offshoots && ed.offshoots !== 'none' ? ed.offshoots : undefined,
   }
 }

@@ -1,5 +1,5 @@
 import { describe, test, expect } from '@jest/globals'
-import { generateDiagramPDF, contiguousLabels, connectionReachExtent, beaconDescriptionHeight, stubAlongRay } from '../diagramPdf.js'
+import { generateDiagramPDF, contiguousLabels, connectionReachExtent, beaconDescriptionHeight, stubAlongRay, roadOffshootSegments } from '../diagramPdf.js'
 import { touchesSubject } from '../diagram/neighbourBuffer.js'
 
 // Examiners' note (Scenic 1, SR 236/2026): the stand east of 1694 was lettered on the side it shares AND named
@@ -122,5 +122,25 @@ describe('a boundary two neighbours share is drawn once', () => {
       if ((same(a, c) && same(b, d)) || (same(a, d) && same(b, c))) twice++
     }
     expect(twice).toBe(0)
+  })
+})
+
+// Scenic 1, stand 973: the examiner asked for the road followed past C and D.
+describe('road offshoots', () => {
+  const a = [0, 0], b = [100, 0]
+  test('none unless asked, so road sides saved before the setting keep their look', () => {
+    expect(roadOffshootSegments(a, b, undefined)).toEqual([])
+  })
+  test('along the side\'s own line, past the named ends', () => {
+    const both = roadOffshootSegments(a, b, 'both')
+    expect(both).toHaveLength(2)
+    const [[s0, t0], [s1, t1]] = both
+    expect(s0).toEqual(a); expect(t0[1]).toBeCloseTo(0, 9); expect(t0[0]).toBeLessThan(0)
+    expect(s1).toEqual(b); expect(t1[1]).toBeCloseTo(0, 9); expect(t1[0]).toBeGreaterThan(100)
+    expect(roadOffshootSegments(a, b, 'from')).toHaveLength(1)
+    expect(roadOffshootSegments(a, b, 'to')[0][0]).toEqual(b)
+  })
+  test('none where the road turns onto another road side', () => {
+    expect(roadOffshootSegments(a, b, 'both', { toIsRoadTurn: true })).toHaveLength(1)
   })
 })

@@ -18,6 +18,9 @@ export interface SideAnnotation {
    *  (a stub at each terminal), 'mid' = spans the middle with no terminals (label only).
    *  Absent ⇒ 'both' (back-compat with data saved before this field existed). */
   end?: 'from' | 'to' | 'both' | 'mid'
+  /** road only: the road's boundary carried on past the figure as a dashed offshoot along the side's own line,
+   *  at the 'from' terminal, the 'to' terminal or 'both'. Absent = none. */
+  offshoots?: 'from' | 'to' | 'both'
 }
 
 export interface SubjectSide {

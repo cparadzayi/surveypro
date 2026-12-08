@@ -30,6 +30,7 @@ import { MEASURED_INSET_SCALES, DETAIL_INSET_SCALES } from '../../../../app-shar
 import { isReferenceMarkName } from '../../../../app-shared/beaconName.js';
 import { textWidthInHeights } from './textWidth.js';
 import { bankersRound } from '../../utils/zim-geo.js';
+import { CONNECTION_ARROW_MM, CONNECTION_ARROW_HALF_MM } from '../diagram/connectionMark.js';
 
 /* ------------------------------------------------------------------ layout */
 
@@ -1550,6 +1551,15 @@ const crowded = crowdedClusters(
     ], { layer: 'BOUNDARY-EXIST' });
   }
 
+  // The neighbours' names are held where the spec set them while the grid is laid out, so a cross and its
+  // figures do not take the room a name needs (SR 237: the Y figure west of the figure filled the gap between the
+  // 1344 and 1345 offshoots). Released before the names are placed.
+  const noteHolds = (spec.notes ?? []).filter((t) => t.side).map((t) => {
+    const g = loToGround(t), th = mm(t.height ?? L.text.adjoining);
+    return textRect(t.text, g.e, g.n, th, 'center');
+  });
+  occupied.push(...noteHolds);
+
   /* ---- coordinate grid.
    *
    * Placed BEFORE the marks that can go elsewhere. It used to run last and
@@ -1959,6 +1969,7 @@ const crowded = crowdedClusters(
          side's setting names, a contiguous stub's length, as the diagram draws it (roadOffshootSegments). SR 237:
          the road past SLE is stand 1345's boundary, which nothing else on the sheet drew. Not where a stub
          already leaves that beacon the same way. */
+  const offshootNames = [];   // the road's name lettered along each offshoot, set after the road names
   for (const r of spec.roadOffshoots ?? []) {
     if (!byName.has(r.from) || !byName.has(r.to)) continue;
     const a = G(r.from), b = G(r.to);
@@ -1970,6 +1981,7 @@ const crowded = crowdedClusters(
     if (r.end === 'from' || r.end === 'both') ends.push([A, [-ux, -uy], a.symbol]);
     if (r.end === 'to' || r.end === 'both') ends.push([B, [ux, uy], b.symbol]);
     for (const [at, [vx, vy], symbol] of ends) {
+      if (r.name) offshootNames.push({ name: r.name, at, v: [vx, vy], rr: mm(symbolClearance(symbol)), A, B });
       if (stubsDrawn.some(([p, [wx, wy]]) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 1e-6
         && vx * wx + vy * wy > Math.cos((10 * Math.PI) / 180))) continue;
       const rr = mm(symbolClearance(symbol)), sl = mm(L.contiguousStub);
@@ -2058,7 +2070,13 @@ const crowded = crowdedClusters(
     }
     if (!best) continue;
     const start = [near.e + ux * r0, near.n + uy * r0];
-    d.line(start, best.tip, { layer: 'CONNECTION' });
+    // An arrowhead at the tip, pointing at the far mark, as the diagram draws it (connectionMark): the dashed
+    // shaft stops at the head's base so it cannot show through the fill.
+    const head = mm(CONNECTION_ARROW_MM), half = mm(CONNECTION_ARROW_HALF_MM);
+    const base = [best.tip[0] - ux * head, best.tip[1] - uy * head];
+    d.line(start, base, { layer: 'CONNECTION' });
+    d.solid([best.tip, [base[0] - uy * half, base[1] + ux * half], [base[0] + uy * half, base[1] - ux * half]],
+      { layer: 'CONNECTION' });
     segments.push([start, best.tip]);
     d.text(text, best.p, th, { layer: 'CONNECTION', style: 'ARIAL', rotation: ang * 180 / Math.PI });
     occupied.push(best.box);
@@ -2076,6 +2094,20 @@ const crowded = crowdedClusters(
       y + u * Math.sin(ang) + v * Math.cos(ang)]);
     return [Math.min(...c.map((q) => q[0])), Math.min(...c.map((q) => q[1])),
       Math.max(...c.map((q) => q[0])), Math.max(...c.map((q) => q[1]))];
+  };
+
+  /** Runs `fn` with the lines along the road's own line (the side and its offshoots) left out of the
+   *  boundary check, for a road's name set along an offshoot: measured by its upright box, a slanting name
+   *  beside a short stub always cuts the line it names. */
+  const besideOwnLine = (A, B, fn) => {
+    const len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+    const off = (p) => Math.abs((B[0] - A[0]) * (p[1] - A[1]) - (B[1] - A[1]) * (p[0] - A[0])) / len;
+    const tol = mm(0.2);
+    const kept = segments.slice();
+    const own = segments.filter((sg) => off(sg[0]) < tol && off(sg[1]) < tol);
+    segments.length = 0;
+    segments.push(...kept.filter((sg) => !own.includes(sg)));
+    try { return fn(); } finally { segments.length = 0; segments.push(...kept); }
   };
 
   for (const rd of spec.roads ?? []) {
@@ -2097,7 +2129,12 @@ const crowded = crowdedClusters(
       if (side > 0) base = -base;
     }
     const rh = mm(L.text.adjoining);
+    // The place is found for the name at its old 1.2 width, and the name is DRAWN unstretched, centred on that
+    // place, like every other surrounding-property name (1344, State Land): one lettering for the land round the
+    // figure (a 1.2-wide road name read as another font). Searching at the drawn width moved Brackenhurst's
+    // Klein Road, which has little room on its bank, across stand 403.
     const wf = rd.widthFactor ?? 1.2;
+    const wfDrawn = rd.widthFactor ?? 1;
     // Centred on the side it names, which is where a reader looks for it: the
     // name belongs to the whole road, not to the end it happens to start from.
     // The text is drawn from its left edge, so the insertion point is stepped
@@ -2123,7 +2160,9 @@ const crowded = crowdedClusters(
         // centred on a short side covers the very beacons whose numbers have
         // to sit there, and those are placed after it.
         for (const alongD of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
-          const off = base * outK;
+          // On the right-hand bank the letters rise from their baseline TOWARD the road, so the baseline is set a
+          // letter height further out: at 3 mm it put 3.5 mm letters across the line (SR 237's Road on SLE-SLC).
+          const off = base * outK - (base < 0 ? hgt : 0);
           const al = start + alongD * mm(9);
           out.push([
             sx - Math.sin(ang) * off + Math.cos(ang) * al,
@@ -2188,13 +2227,52 @@ const crowded = crowdedClusters(
       }
     }
     occupied.push(rect);
-    d.text(rd.name, [ax, ay], rhUsed,
-      { layer: 'ROAD-TEXT', style: 'ARIAL', rotation: ang * 180 / Math.PI, widthFactor: wf });
+    // Drawn unstretched, centred where the 1.2-wide name was placed.
+    const shift = (rhUsed * textWidthInHeights(rd.name) * (wf - wfDrawn)) / 2;
+    d.text(rd.name, [ax + Math.cos(ang) * shift, ay + Math.sin(ang) * shift], rhUsed,
+      { layer: 'ROAD-TEXT', style: 'ARIAL', rotation: ang * 180 / Math.PI, widthFactor: wfDrawn });
   }
 
 
+  /* ---- the road's name along each of its offshoots, on the road's own bank (away from the figure), so the
+         road reads on past the corner: SR 237's "Road" before SLE, along SLE-SLC, and after SLC. Beside the
+         stub and beyond it, at the size the road names are lettered, a step smaller where that does not fit. */
+  for (const o of offshootNames) {
+    const [vx, vy] = o.v;
+    let ang = Math.atan2(vy, vx);
+    if (ang > Math.PI / 2 || ang <= -Math.PI / 2) ang += ang > 0 ? -Math.PI : Math.PI;
+    const tx = Math.cos(ang), ty = Math.sin(ang), upx = -ty, upy = tx;
+    // The bank: the side of the road's line the figure is not on.
+    const mx = (o.A[0] + o.B[0]) / 2, my = (o.A[1] + o.B[1]) / 2;
+    let nx = -vy, ny = vx;
+    if (nx * (figCx - mx) + ny * (figCy - my) > 0) { nx = -nx; ny = -ny; }
+    const wf = 1;
+    const cands = [];
+    for (const hgt of [mm(L.text.adjoining), mm(SMALLER_THAN_READING_MM)]) {
+      const w = hgt * wf * textWidthInHeights(o.name);
+      for (const along of [o.rr + mm(L.contiguousStub) / 2, o.rr + w / 2, o.rr + mm(L.contiguousStub) + w / 2]) {
+        for (const out of [mm(1), mm(2.5), mm(4)]) {
+          const off = out + hgt / 2;
+          const cx = o.at[0] + vx * along + nx * off, cy = o.at[1] + vy * along + ny * off;
+          cands.push({ hgt, x: cx - tx * w / 2 - upx * hgt / 2, y: cy - ty * w / 2 - upy * hgt / 2 });
+        }
+      }
+    }
+    const chosen = besideOwnLine(o.A, o.B, () => bestOf(cands, (c) => rotatedRect(o.name, c.x, c.y, c.hgt, ang, wf)));
+    occupied.push(chosen.rect);
+    d.text(o.name, [chosen.choice.x, chosen.choice.y], chosen.choice.hgt,
+      { layer: 'ROAD-TEXT', style: 'ARIAL', rotation: ang * 180 / Math.PI, widthFactor: wf });
+  }
+
   /* ---- free notes (neighbouring stand numbers etc.) */
-  for (const t of spec.notes ?? []) {
+  for (const r of noteHolds) { const i = occupied.indexOf(r); if (i >= 0) occupied.splice(i, 1); }
+  // The shortest side chooses first: its name has the least room between the stubs at its corners, and a
+  // longer neighbour placed before it took that room (SR 237: 1345 moved up into the 7 m gap 1344 needed).
+  const sideLen = (t) => (t.side && byName.has(t.side.from) && byName.has(t.side.to)
+    ? Math.hypot(G(t.side.from).e - G(t.side.to).e, G(t.side.from).n - G(t.side.to).n) : Infinity);
+  const notesInOrder = (spec.notes ?? []).map((t, i) => ({ t, i, l: sideLen(t) }))
+    .sort((p, q) => p.l - q.l || p.i - q.i).map((x) => x.t);
+  for (const t of notesInOrder) {
     const g = loToGround(t);
     const th = mm(t.height ?? L.text.adjoining);
     // Step outward from the figure until the name is clear of the grid, the
@@ -2222,6 +2300,14 @@ const crowded = crowdedClusters(
     const px0 = -dy / len, py0 = dx / len;
     for (const k of [1, 2, 3]) for (const side of [1, -1]) {
       for (const out of [0, 1, 2]) {
+        steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
+      }
+    }
+    // Last, further out still: a name that finds every nearer spot taken (a road name lettered beside it, the
+    // grid's figures) is set clear a little further from its side rather than over another name.
+    for (let k = 5; k <= 8; k++) steps.push([g.e + (dx / len) * step * k, g.n + (dy / len) * step * k]);
+    for (const k of [1, 2, 3]) for (const side of [1, -1]) {
+      for (const out of [3, 4, 5]) {
         steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
       }
     }

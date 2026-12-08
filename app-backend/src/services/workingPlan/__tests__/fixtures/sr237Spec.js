@@ -102,6 +102,15 @@ export const sr237Spec = {
    }
   },
   {
+   "text": "State Land",
+   "X": 2176673.9704417107,
+   "Y": -103593.09364939266,
+   "side": {
+    "from": "SLB",
+    "to": "SLC"
+   }
+  },
+  {
    "text": "1345",
    "X": 2176735.945677755,
    "Y": -103455.24401130028,
@@ -168,7 +177,8 @@ export const sr237Spec = {
   {
    "from": "SLC",
    "to": "SLE",
-   "end": "both"
+   "end": "both",
+   "name": "Road"
   }
  ],
  "beaconAbutters": {

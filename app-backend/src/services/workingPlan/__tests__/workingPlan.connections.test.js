@@ -205,3 +205,41 @@ describe('neighbour names and the stubs beside them', () => {
     }
   })
 })
+
+describe('SR 237: the arrow and the road read on past the figure', () => {
+  const entities = (dxf, type, layer) => {
+    const L = dxf.split('\n').map((l) => l.trim())
+    const out = []
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== type) continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['8'] === layer) out.push(d)
+    }
+    return out
+  }
+  test('the connection ray to DB ends in a filled arrowhead', () => {
+    expect(entities(generateWorkingPlan(sr237Spec).dxf, 'SOLID', 'CONNECTION')).toHaveLength(1)
+  })
+  test('the road is named along SLE-SLC and on each offshoot, before SLE and after SLC', () => {
+    const roads = entities(generateWorkingPlan(sr237Spec).dxf, 'TEXT', 'ROAD-TEXT').filter((d) => d['1'] === 'Road')
+    expect(roads).toHaveLength(3)
+  })
+  test('each side of 973 is lettered: State Land on both of its sides', () => {
+    expect(entities(generateWorkingPlan(sr237Spec).dxf, 'TEXT', 'PARCEL-TEXT').filter((d) => d['1'] === 'State Land'))
+      .toHaveLength(2)
+  })
+})
+
+test('SR 237: every surrounding-property name is lettered alike (one face, one height, unstretched)', () => {
+  const L = generateWorkingPlan(sr237Spec).dxf.split('\n').map((l) => l.trim())
+  const looks = new Set()
+  for (let i = 0; i < L.length - 1; i++) {
+    if (L[i] !== '0' || L[i + 1] !== 'TEXT') continue
+    const d = {}
+    for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+    if (!['Road', 'State Land', '1344', '1345', '1694'].includes(d['1'])) continue
+    looks.add(`${d['7'] ?? 'STANDARD'} ${(+d['40']).toFixed(3)} ${(+(d['41'] ?? 1)).toFixed(2)}`)
+  }
+  expect([...looks]).toHaveLength(1)
+})

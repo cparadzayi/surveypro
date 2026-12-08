@@ -1216,7 +1216,7 @@ describe('buildWorkingPlanSpec — contiguous abutment marks', () => {
     expect(spec.contiguous![0].end).toBe('both')
   })
 
-  it('marks every abutting side even when they share one neighbour name', () => {
+  it('marks and letters every abutting side even when they share one neighbour name', () => {
     const { spec } = buildWorkingPlanSpec(oneParcel({
       '404': [
         { side: 'AB', role: 'contiguous', label: 'Rem./' },
@@ -1224,7 +1224,7 @@ describe('buildWorkingPlanSpec — contiguous abutment marks', () => {
       ],
     }))
     expect(spec.contiguous).toHaveLength(2)      // both abutments marked
-    expect(spec.notes).toHaveLength(1)           // but the name lettered once
+    expect(spec.notes).toHaveLength(2)           // and each side lettered: they are not one straight line
   })
 
   it('marks nothing for roads and servitudes', () => {
@@ -2093,16 +2093,16 @@ describe('buildWorkingPlanSpec road offshoots', () => {
   const withRoads = (anns: any[]) => buildWorkingPlanSpec(squareCtx({ '404': anns })).spec
   it('passes the road side and the terminals its setting names', () => {
     expect(withRoads([{ side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'both' }]).roadOffshoots)
-      .toEqual([{ from: 'Q1', to: 'Q2', end: 'both' }])
+      .toEqual([{ from: 'Q1', to: 'Q2', end: 'both', name: 'Klein Road' }])
     expect(withRoads([{ side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'to' }]).roadOffshoots)
-      .toEqual([{ from: 'Q1', to: 'Q2', end: 'to' }])
+      .toEqual([{ from: 'Q1', to: 'Q2', end: 'to', name: 'Klein Road' }])
   })
 
   it('not at a terminal where the road turns onto another road side', () => {
     expect(withRoads([
       { side: 'AB', role: 'road', label: 'Klein Road', offshoots: 'both' },
       { side: 'BC', role: 'road', label: 'Main Road' },
-    ]).roadOffshoots).toEqual([{ from: 'Q1', to: 'Q2', end: 'from' }])
+    ]).roadOffshoots).toEqual([{ from: 'Q1', to: 'Q2', end: 'from', name: 'Klein Road' }])
   })
 
   it('none for a road without the setting, nor for a servitude', () => {

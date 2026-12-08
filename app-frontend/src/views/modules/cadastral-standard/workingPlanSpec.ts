@@ -175,7 +175,7 @@ export interface WorkingPlanSpec {
    * Boundaries & Abutters setting names, as the diagram draws them (roadOffshootSegments). None at a terminal
    * where the road turns onto another road side. SR 237: the road past SLE is stand 1345's boundary.
    */
-  roadOffshoots?: Array<{ from: string; to: string; end: 'from' | 'to' | 'both' }>
+  roadOffshoots?: Array<{ from: string; to: string; end: 'from' | 'to' | 'both'; name?: string }>
   /**
    * The remaining extent's own boundary -- the sides no new subdivision shares.
    * Drawn dashed, as pre-existing parent boundary. A shared side is left out:
@@ -891,6 +891,42 @@ const sideLength = (sd: { a: [number, number]; b: [number, number] }) =>
  * deliberately lettered across consecutive sides -- 'MAIN' then 'ROAD' around a
  * corner -- is two different names and survives untouched.
  */
+/**
+ * One neighbour's name per straight run of sides: notes of the same name whose sides meet end to end in a
+ * straight line (within 2 degrees) are one label, on the longest side; every other side keeps its own. A note
+ * that does not know its side falls back to one per name.
+ */
+function oncePerStraightRun(
+  notes: NoteCandidate[], byName: Map<string, { X: number; Y: number }>,
+): NoteCandidate[] {
+  const key = (t: string) => t.replace(/\s+/g, ' ').trim().toUpperCase()
+  const parent = notes.map((_, i) => i)
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+  const vec = (n: NoteCandidate) => {
+    const a = n.side && byName.get(n.side.from), b = n.side && byName.get(n.side.to)
+    return a && b ? { a, b, ends: [n.side!.from, n.side!.to] } : null
+  }
+  const straight = (p: NonNullable<ReturnType<typeof vec>>, q: NonNullable<ReturnType<typeof vec>>) => {
+    if (!p.ends.some(e => q.ends.includes(e))) return false
+    const ux = p.b.X - p.a.X, uy = p.b.Y - p.a.Y, vx = q.b.X - q.a.X, vy = q.b.Y - q.a.Y
+    const l = Math.hypot(ux, uy) * Math.hypot(vx, vy)
+    return l > 0 && Math.abs(ux * vy - uy * vx) / l < Math.sin((2 * Math.PI) / 180)
+  }
+  for (let i = 0; i < notes.length; i++) {
+    for (let j = 0; j < i; j++) {
+      if (key(notes[i].text) !== key(notes[j].text)) continue
+      const p = vec(notes[i]), q = vec(notes[j])
+      if (!p || !q || straight(p, q)) parent[find(i)] = find(j)
+    }
+  }
+  const best = new Map<number, NoteCandidate>()
+  notes.forEach((n, i) => {
+    const r = find(i), held = best.get(r)
+    if (!held || n.length > held.length) best.set(r, n)
+  })
+  return [...best.values()]
+}
+
 function longestPerName<T extends { length: number }>(items: T[], nameOf: (x: T) => string): T[] {
   const best = new Map<string, T>()
   for (const it of items) {
@@ -1047,6 +1083,8 @@ function sideFeatures(
           roadOffshoots.push({
             from: ring[i].name, to: ring[(i + 1) % n].name,
             end: fromOk && toOk ? 'both' : fromOk ? 'from' : 'to',
+            // lettered along each offshoot too, so the road reads on past the corner (SR 237: Road before SLE and after SLC)
+            ...(roadNameCase(label) ? { name: roadNameCase(label) } : {}),
           })
         }
       }
@@ -1416,9 +1454,10 @@ export function buildWorkingPlanSpec(
   const namesThisSheet = (t: string) => lettersItsOwnRemainder
     && (squash(t) === squash(remainderLabel) || REMAINDER_NAME.test(squash(t)))
 
-  // De-duplicate before emitting: same name, one label, on its longest side.
-  const finalNotes: WorkingPlanNote[] = longestPerName(
-    notes.filter(n => !namesThisSheet(n.text)), n => n.text)
+  // Every side is lettered (SR 237: State Land on SLA-SLB and on SLB-SLC), except that one name along one
+  // straight line is lettered once, on its longest piece: 'Rem./' beyond two stands side by side is one line.
+  const finalNotes: WorkingPlanNote[] = oncePerStraightRun(
+    notes.filter(n => !namesThisSheet(n.text)), byName)
     .map(({ text, X, Y, side }) => ({ text, X, Y, ...(side ? { side } : {}) }))
   const finalRoads: WorkingPlanRoad[] = longestPerName(roads, r => r.key)
     .map(({ name, from, to, key }) => ({

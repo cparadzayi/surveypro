@@ -10,11 +10,16 @@
  * The base is every land_parcels row in the surveyor's schema (all projects), so
  * stands of one survey are neighbours to stands of another. With no project ids,
  * every project that has stored side annotations is compared.
+ *
+ *   --source base   read the base from cadastral_base_parcels (migration 112)
+ *                   instead of land_parcels; lodged parcels are included, as
+ *                   the surveyor's own lodged surveys are what the table holds.
  */
 import { createRequire } from 'module'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { deriveAbutters, toSideAnnotations } from '../../app-shared/abutters.js'
+import { ringFromGeoJSON, toAbuttersBase } from '../src/utils/cadastralBase.js'
 
 const require = createRequire(import.meta.url)
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -25,6 +30,8 @@ const args = process.argv.slice(2)
 const flag = (n) => { const i = args.indexOf(n); if (i < 0) return null; const v = args[i + 1]; args.splice(i, 2); return v }
 const email = flag('--email')
 let schema = flag('--schema')
+const source = flag('--source') || 'parcels'
+if (!['parcels', 'base'].includes(source)) throw new Error('--source is parcels or base')
 const projectIds = args.map(Number).filter(Number.isFinite)
 
 const c = new pg.Client({ connectionString: process.env.DATABASE_URL })
@@ -42,7 +49,7 @@ try {
 
   const projects = (await c.query('SELECT id, name, township, workflow_state FROM survey_projects ORDER BY id')).rows
   const township = new Map(projects.map((p) => [p.id, p.township]))
-  const base = (await c.query(
+  const parcels = (await c.query(
     'SELECT id, project_id, stand, designation, ST_AsGeoJSON(geom) AS g FROM land_parcels WHERE geom IS NOT NULL')).rows
     .map((r) => {
       const gj = JSON.parse(r.g)
@@ -51,16 +58,23 @@ try {
       return { id: r.id, project: r.project_id, kind: 'stand', status: 'approved', stand: r.stand,
         designation: r.designation, township: township.get(r.project_id), ring: outer.map(([X, Y]) => [Y, X]) }
     })
-  const byId = new Map(base.map((b) => [String(b.id), b]))
+  const byId = new Map(parcels.map((b) => [String(b.id), b]))
+  const base = source === 'base'
+    ? (await c.query(`SELECT id, kind, status, designation, stand, township, road_name, road_width_m,
+                coord_precision_m, ring_names, ST_AsGeoJSON(geom) AS g FROM cadastral_base_parcels`)).rows
+        .map((r) => toAbuttersBase({ ...r, ring: ringFromGeoJSON(JSON.parse(r.g)) }))
+    : parcels
+  console.log(`base: ${source === 'base' ? 'cadastral_base_parcels' : 'land_parcels'}, ${base.length} parcels`)
 
   const fmt = (a) => (a ? `${a.role}${a.label ? ` "${a.label}"` : ''}${a.role === 'contiguous' ? ` ${a.end ?? 'both'}` : ''}` : '-')
   // agree:    the same neighbour (and end), or both say nothing / a road (a gap in a stand base)
   // servitude: a servitude typed over a side the derivation shares with a stand (a party wall)
   // new:      the base finds a neighbour the surveyor did not type
   // missing:  the surveyor typed a neighbour the base does not hold (other surveys, the SG layer)
+  // name:     same neighbour, printed differently (e.g. "973" typed, "Stand 973 Shurugwi Township" derived)
   // end:      same neighbour, different end
   // conflict: different neighbours
-  const MARK = { agree: '  ', servitude: ' s', new: ' +', missing: ' ?', end: ' ~', conflict: '!!' }
+  const MARK = { agree: '  ', servitude: ' s', new: ' +', missing: ' ?', name: ' n', end: ' ~', conflict: '!!' }
   const tally = {}
   function judge(st, dv, sv) {
     if (sv) return st ? 'conflict' : 'new'
@@ -69,7 +83,11 @@ try {
     if (st.role === 'servitude') return dv ? 'servitude' : 'agree'
     if (!dv) return 'missing'
     if (!String(st.label ?? '').trim()) return 'new' // typed unnamed; the base supplies the name
-    if (String(st.label ?? '').trim() !== dv.label) return 'conflict'
+    const typed = String(st.label ?? '').trim()
+    if (typed !== dv.label) {
+      // The typed name as a whole word of the derived one ("973" in "Stand 973 Shurugwi Township").
+      return dv.label.toLowerCase().split(/\s+/).includes(typed.toLowerCase()) ? 'name' : 'conflict'
+    }
     return (st.end ?? 'both') === dv.end ? 'agree' : 'end'
   }
   for (const p of projects) {
@@ -81,7 +99,7 @@ try {
     for (const id of ids) {
       const subj = byId.get(id)
       if (!subj) { console.log(`  parcel ${id}: not in land_parcels`); continue }
-      const d = deriveAbutters({ subject: { ring: subj.ring }, base, options: { townshipOfSubject: p.township, excludeIds: [subj.id] } })
+      const d = deriveAbutters({ subject: { ring: subj.ring }, base, options: { townshipOfSubject: p.township, excludeIds: source === 'base' ? [] : [subj.id], includeLodged: source === 'base' } })
       const { annotations, several } = toSideAnnotations(d)
       console.log(`  stand ${subj.stand} (parcel ${id})`)
       for (const s of d.sides) {

@@ -137,7 +137,7 @@ CREATE TABLE cadastral_base_parcels (
   source_datum    TEXT,                 -- 'Lo29' or 'Cape' (converted on import, see §4)
   original_ring   JSONB,                -- the ring as received, before any conversion
   ring_names      TEXT[],               -- beacon names, in ring order, when known
-  geom            geometry(Polygon),    -- native Lo, [Y, X] as land_parcels
+  geom            geometry(Polygon),    -- native Lo, land_parcels axis order (southing first)
   coord_precision_m NUMERIC,            -- 0.005 for a 2 dp coordinate list; larger for a scaled record
   -- bookkeeping
   created_at      TIMESTAMP DEFAULT now(),
@@ -149,7 +149,9 @@ CREATE INDEX cadastral_base_parcels_geom ON cadastral_base_parcels USING gist (g
 
 Notes
 
-- No SRID constraint on `geom`, for the reason `land_parcels` has none (several Lo zones).
+- No SRID constraint on `geom`, for the reason `land_parcels` has none (several Lo zones). As built, `geom` keeps
+  `land_parcels`' axis order (the first ordinate is the southing, X; `coordinate_points` is the other way round),
+  and readers take the ordinate in the millions as the southing (`ringFromGeoJSON`, as `featureYX` does).
 - `designation` is stored as printed. The short form a diagram letters ("1345" beside a stand of the same
   township, the full name otherwise) is derived (§5.4), not stored.
 - `coord_precision_m` is the honest precision of the source. It drives the matching tolerance (§5.2).
@@ -343,6 +345,31 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    authenticated, `authenticateWithSchema` + `requireSchema`), a list in Settings. Scenic SR 236 and SR 237 added
    to each other's base (both are lodged, so they belong in the local layer whatever the SG platform holds).
    Tests: isolation per schema, lifecycle transitions.
+   **Done 8 Dec 2026.** Migration `112_cadastral_base.do.sql` (helper `add_cadastral_base_to_schema`, backfill of
+   the three surveyor schemas that have tables, the live `create_surveyor_schema()` patched after the
+   adopted-beacons PERFORM, as 106 does; `surveyor_finalize_test` is an empty schema and was skipped). Rules in
+   `utils/cadastralBase.js`, routes in `routes/cadastralBase.js`:
+   - `GET /cadastral-base` (`status`, `kind`, `project_id`), `GET /cadastral-base/:id`: rings as `[y, x]`.
+   - `POST /cadastral-base/from-project` `{ project_id, parcel_ids? }` ("Add to base"): each stand a `lodged`
+     snapshot with the project's S.R. number, its full printed designation ("Stand 1345 Sebanga Park Township",
+     `placeCase` of the township) and its beacon names (from `metadata.residuals.edges`, matched by position).
+     An outside figure is skipped (the area being subdivided, not a registered parcel); a `REM` becomes "Remainder
+     of <the parent the project designation names>"; anything else is kept as `other` and listed for review. A
+     parcel already in the base is skipped (unique on `source_parcel`), so adding twice changes nothing.
+   - `POST /cadastral-base/:id/refresh`: re-reads a lodged snapshot after a re-import moved it.
+   - `PATCH /cadastral-base/:id`: lodged -> approved needs the S.G. diagram or General Plan number; approved ->
+     superseded, with `superseded_by` naming base parcels; nothing goes backwards; a superseded row is history
+     (only `superseded_by` may change).
+   - `DELETE /cadastral-base/:id`: a lodged parcel only (added by mistake); approved and superseded are records.
+
+   Settings > Cadastral base (`CadastralBaseView.vue`, `services/cadastralBase.ts`) lists the base and adds a
+   project's parcels. 26 tests (`cadastralBase`): every route behind all three guards and on `request.db`, the
+   lifecycle, the delete rule, "Add to base". Checked on the real database through the real plugin and guards:
+   SR 236's four stands and SR 237's 973 added (geometry `ST_Equals` its `land_parcels` row, beacon names in
+   ring order), a second add skipped all four, and the demo surveyor's base stays empty.
+   `scripts/compareAbutters.mjs --source base` derives from the table: on Scenic 1 the same neighbours as from
+   `land_parcels`, no conflicts; six sides differ only in the printed name, because SR 236 and SR 237 are in
+   different townships (see question 5).
 2a. **SG client in the backend** (the platform's proxy and client, `SG_API_URL` / `SG_API_KEY`), the merged
    source with SG precedence, and the per-project snapshot. Control points (`/control`) can move to it at the
    same time; 6091/V was added to SurveyPro's local copy of the registry by hand on 8 Dec 2026 and would have come
@@ -377,3 +404,8 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    national, and would need the `supervisor_id` hierarchy that is a data gap today.
 4. For data searches on the Cape datum, is one conversion per search (its common trigs) enough, or does each
    record need its own?
+5. Scenic 1's stands are in two townships (Sebanga Park, Shurugwi), and the diagrams letter the neighbour across
+   the township line by its number alone ("973" on 1345, "1345" on 973), as the examiner accepted. §5.4 says a
+   stand of another township is lettered by its full designation ("Stand 973 Shurugwi Township"). Which is right:
+   number alone when the neighbour is in the adjoining township, or always the full designation across a township
+   line?

@@ -1,0 +1,72 @@
+export type RingPoint = { name?: string; y: number; x: number } | [number, number]
+export type BaseKind = 'stand' | 'farm' | 'remainder' | 'road' | 'servitude' | 'state_land' | string
+export type BaseStatus = 'approved' | 'lodged' | 'superseded'
+export type AbutEnd = 'from' | 'to' | 'both' | 'mid'
+
+export interface BaseParcel {
+  id: string | number
+  kind?: BaseKind
+  status?: BaseStatus
+  designation?: string
+  stand?: string | number
+  township?: string
+  roadName?: string
+  widthM?: number
+  precisionM?: number
+  ring: RingPoint[]
+}
+
+export interface AbutPiece {
+  fromM: number
+  toM: number
+  baseId: string | number
+  label: string
+  kind: BaseKind
+  status: BaseStatus
+  widthM?: number
+  end: AbutEnd
+}
+
+export interface DerivedSide {
+  side: string
+  from: string
+  to: string
+  lengthM: number
+  pieces: AbutPiece[]
+  uncovered: { fromM: number; toM: number }[]
+}
+
+export interface DerivedCorner {
+  corner: string
+  name: string
+  touching: { baseId: string | number; label: string; kind: BaseKind; bearing: number }[]
+}
+
+export interface AbutFinding {
+  code: 'subject-too-small' | 'encloses-subject' | 'within-subject' | 'base-inside-subject' | 'subject-inside-base' | 'overlapping-base'
+    | 'lodged-not-included' | 'superseded-ignored'
+  [key: string]: unknown
+}
+
+export interface DerivedAbutters {
+  sides: DerivedSide[]
+  corners: DerivedCorner[]
+  findings: AbutFinding[]
+}
+
+export const ROUNDING_SLOP_M: number
+export const DEFAULT_PRECISION_M: number
+export function letterAt(i: number): string
+export function normaliseRing(ring: RingPoint[]): { name?: string; y: number; x: number }[]
+export function groundBearing(a: { y: number; x: number }, b: { y: number; x: number }): number
+export function abutterLabel(parcel: BaseParcel, townshipOfSubject?: string): string
+export function roleOf(kind: BaseKind): 'contiguous' | 'road' | 'servitude'
+export function deriveAbutters(args: {
+  subject: { ring: RingPoint[]; precisionM?: number }
+  base: BaseParcel[]
+  options?: { includeLodged?: boolean; townshipOfSubject?: string; excludeIds?: (string | number)[] }
+}): DerivedAbutters
+export function toSideAnnotations(derived: DerivedAbutters): {
+  annotations: { side: string; role: 'contiguous' | 'road' | 'servitude'; label: string; widthM?: number; end?: AbutEnd }[]
+  several: { side: string; pieces: AbutPiece[] }[]
+}

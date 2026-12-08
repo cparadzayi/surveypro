@@ -3,7 +3,8 @@
     <div class="mb-6">
       <h1 class="text-2xl font-bold text-gray-900">Cadastral base</h1>
       <p class="mt-1 text-sm text-gray-600">
-        Parcels already on the ground: your lodged and approved stands, and later parcels from data searches.
+        Parcels already on the ground: your lodged and approved stands, parcels from data searches, and road
+        reserves and State Land entered by hand.
         The abutting properties of a new survey will be read from them instead of typed side by side.
         A parcel taken from a project is a copy: re-importing the project does not move it.
       </p>
@@ -26,6 +27,8 @@
         they are the land being subdivided, not parcels on the register.
       </p>
     </form>
+
+    <CadastralBaseEntry :projects="projects" @added="load" />
 
     <div v-if="report" class="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm" role="status">
       <p class="font-medium text-blue-900">Added {{ report.added.length }} parcel{{ report.added.length === 1 ? '' : 's' }}.</p>
@@ -55,7 +58,7 @@
 
     <div v-if="loading" class="py-8 text-center text-gray-600">Loading the base...</div>
     <p v-else-if="!parcels.length" class="rounded-lg bg-white p-6 text-center text-gray-600 shadow-md">
-      The base is empty. Add a project's parcels above.
+      The base is empty. Add a project's parcels, or enter a parcel, above.
     </p>
     <div v-else class="overflow-x-auto rounded-lg bg-white shadow-md">
       <table class="min-w-full text-sm">
@@ -88,7 +91,10 @@
                 <button v-if="p.source_kind === 'project'" class="ml-3 text-blue-700 underline" @click="refresh(p)">Refresh</button>
                 <button class="ml-3 text-red-700 underline" @click="remove(p)">Remove</button>
               </template>
-              <button v-else-if="p.status === 'approved'" class="text-gray-700 underline" @click="supersede(p)">Superseded...</button>
+              <template v-else-if="p.status === 'approved'">
+                <button class="text-gray-700 underline" @click="supersede(p)">Superseded...</button>
+                <button v-if="p.source_kind !== 'project'" class="ml-3 text-red-700 underline" @click="remove(p)">Remove</button>
+              </template>
               <span v-else-if="p.superseded_by?.length" class="text-xs text-gray-500">by {{ p.superseded_by.map(designationOf).join(', ') }}</span>
             </td>
           </tr>
@@ -101,6 +107,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import api from '@/services/api'
+import CadastralBaseEntry from './CadastralBaseEntry.vue'
 import {
   listBase, addFromProject, updateBaseParcel, refreshBaseParcel, deleteBaseParcel, baseError,
   type BaseParcel, type BaseKind, type BaseStatus, type AddFromProjectResult,
@@ -198,7 +205,7 @@ function refresh(p: BaseParcel) {
 }
 
 function remove(p: BaseParcel) {
-  if (!window.confirm(`Remove ${p.designation} from the base? Only a lodged parcel can be removed.`)) return
+  if (!window.confirm(`Remove ${p.designation} from the base?${p.source_kind === 'project' ? '' : ' It is your typed copy: the record itself is not affected.'}`)) return
   act(() => deleteBaseParcel(p.id), 'Could not remove the parcel')
 }
 

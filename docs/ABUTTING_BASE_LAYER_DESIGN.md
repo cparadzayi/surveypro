@@ -1,6 +1,6 @@
 # Abutting properties from a cadastral base layer
 
-Status: steps 1-4 of the SurveyPro track built (8 Dec 2026); the rest is design. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
+Status: steps 1-5 of the SurveyPro track built (8 Dec 2026); the rest is design. Written 8 Dec 2026 after the Scenic 1 examination (SR 236/2026 and SR 237/2026); revised the same day to take approved parcels from the Surveyor-General's platform (§2a).
 
 ## 1. The problem
 
@@ -421,6 +421,29 @@ Each step is usable on its own. Two tracks run side by side: the SG platform (it
    ("Stand 1345 Sebanga Park Township"), which is question 5. Tests: `abuttersAtBeacons` (4),
    `workingPlan.abutting` (+5), `cadastralBase.routes` (+2), `baseAbutterRequest` (1).
 5. **Data-search import** (CSV by beacon name, Cape to Lo), roads and State Land by hand.
+   **Done 8 Dec 2026.** `POST /cadastral-base` (all three guards) takes one parcel: `source_kind` `data_search` or
+   `manual`, its kind and names, numbers, reference, and its corners in order. A corner is `{ name, y, x }` in Lo, or
+   a name alone, looked up among the beacons the base already holds (`ring_names`) and, when `project_id` is
+   given, that project's coordinate list; a name found at two places more than 2 cm apart is refused, naming both,
+   never guessed. The ring is checked (three corners or more, none twice, no sides crossing, some area; stored
+   westing first, southing in the millions read as such) and refused with 409 if the base already holds the same
+   corners. The Lo zone (`lo_zone`, or the project's) sets the SRID (22260 + zone). Status: approved needs the
+   S.G. diagram or General Plan number, except a road reserve or State Land, which has no diagram; without a number
+   a data-search parcel is lodged. Rules in `utils/cadastralBase.js` (`checkRing`, `resolveRingNames`,
+   `designationFor`, `createStatusError`, `sameRing`, `sridForZone`).
+   - A Cape-datum search is converted in the browser with `lite/cape-to-lo`'s pipeline (`utils/baseParcelEntry.ts`
+     `capeEntry`: the search's points in Cape measure, two or more common points with Lo co-ordinates, the
+     corners by name). The points as received go to `original_ring`, the common points, scale and largest residual
+     to `source_ref`, `Cape (unit) -> Lo<zone>` to `source_datum`, and the precision is the largest residual to
+     the centimetre above (0,005 m for a 2 dp Lo list), so the matching tolerance follows the source (§5.2).
+   - Settings > Cadastral base has an "Enter a parcel" panel (`CadastralBaseEntry.vue`).
+   - A parcel typed in from a data search or by hand may now be removed whatever its status (it is the surveyor's
+     copy of the record, and a typing mistake must be removable), unless another base row names it in
+     `superseded_by`. A parcel taken from a project keeps the old rule (lodged only).
+   Checked on the real database through the real plugin: a 20 m road entered along 1345's side BC from SLE and
+   1345C (by name, from the base) and two typed corners; 1345's derivation then gave BC as that road; the same
+   corners again were refused as a duplicate; the row was removed. Tests: `cadastralBase` (+12: the rules, the
+   route), `baseParcelEntry` (8).
 6. **Findings report** (§7) in the step and in `verify:print`.
 7. **Retire the duplicated renderer logic** (§8).
 

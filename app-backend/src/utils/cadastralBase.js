@@ -152,3 +152,115 @@ export function toAbuttersBase(row) {
     ring: ring.map(([y, x], i) => ({ name: row.ring_names?.[i] ?? undefined, y, x })),
   }
 }
+
+// ---------------------------------------------------------------------------
+// Data-search and hand-entered parcels (design §4, paths 2 and 3)
+
+/** Zimbabwe's Lo zones and their SRIDs (EPSG 22285 Lo 25 ... 22293 Lo 33). */
+export const LO_ZONES = [25, 27, 29, 31, 33]
+export const sridForZone = (zone) => (LO_ZONES.includes(Number(zone)) ? 22260 + Number(zone) : null)
+export const zoneForSrid = (srid) => (LO_ZONES.includes(Number(srid) - 22260) ? Number(srid) - 22260 : null)
+/** Most points a ring may have; a parcel of more corners than this is not a typing job. */
+export const MAX_RING_POINTS = 500
+/** Two entries of one name are the same beacon when they agree to this (two 2 dp lists may differ by a rounding). */
+export const SAME_BEACON_M = 0.02
+
+/** The printed designation when none is typed (§5.4): "Stand 1345 Sebanga Park Township", the road's name, "State Land". */
+export function designationFor({ kind, stand, township, road_name: roadName, designation }) {
+  const typed = String(designation ?? '').trim()
+  if (typed) return typed
+  const town = String(township ?? '').trim() ? placeCase(String(township).trim()) : ''
+  if (kind === 'road') return String(roadName ?? '').trim() || null
+  if (kind === 'state_land') return 'State Land'
+  if ((kind === 'stand' || !kind) && String(stand ?? '').trim()) return `Stand ${String(stand).trim()}${town ? ` ${town}` : ''}`
+  return null
+}
+
+/**
+ * The status a new parcel may be entered with. A data search gives approved records, which carry an S.G. diagram
+ * or General Plan number; a road reserve or State Land has no diagram, so it may be entered approved without one.
+ */
+export function createStatusError({ status, kind, sg_diagram_no: sg, general_plan_no: gp }) {
+  if (status !== 'lodged' && status !== 'approved') return 'A new parcel is entered as lodged or approved'
+  if (status === 'approved' && kind !== 'road' && kind !== 'state_land' && !String(sg ?? '').trim() && !String(gp ?? '').trim()) {
+    return 'An approved parcel needs its S.G. diagram number or General Plan number'
+  }
+  return null
+}
+
+const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+function segmentsCross(p, q, r, s) {
+  const d1 = cross(r, s, p), d2 = cross(r, s, q), d3 = cross(p, q, r), d4 = cross(p, q, s)
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+}
+
+/**
+ * A typed ring checked and put the way the base stores it: [y, x] (Lo westing, southing; a pair whose first
+ * ordinate is in the millions is taken as southing first, as everywhere else in the app), without a closing
+ * point. Refuses fewer than three corners, a corner given twice, sides that cross, and no area.
+ * Returns { ring, names } or { error }.
+ */
+export function checkRing(points) {
+  if (!Array.isArray(points) || points.length < 3) return { error: 'A parcel needs at least three corners' }
+  if (points.length > MAX_RING_POINTS + 1) return { error: `A parcel may have at most ${MAX_RING_POINTS} corners` }
+  let pts = points.map((p) => {
+    const a = Number(p?.y), b = Number(p?.x)
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return null
+    return { name: p?.name != null && String(p.name).trim() ? String(p.name).trim() : null, yx: Math.abs(a) > Math.abs(b) ? [b, a] : [a, b] }
+  })
+  const bad = pts.findIndex((p) => !p)
+  if (bad >= 0) return { error: `Corner ${bad + 1} has no usable co-ordinates` }
+  const [f, l] = [pts[0], pts[pts.length - 1]]
+  if (pts.length > 3 && f.yx[0] === l.yx[0] && f.yx[1] === l.yx[1]) pts = pts.slice(0, -1)
+  if (pts.length < 3) return { error: 'A parcel needs at least three corners' }
+  for (let i = 0; i < pts.length; i++) {
+    for (let j = i + 1; j < pts.length; j++) {
+      if (Math.hypot(pts[i].yx[0] - pts[j].yx[0], pts[i].yx[1] - pts[j].yx[1]) < 0.001) {
+        return { error: `Corners ${i + 1} and ${j + 1} (${pts[i].name ?? '?'}, ${pts[j].name ?? '?'}) are the same point` }
+      }
+    }
+  }
+  const ring = pts.map((p) => p.yx)
+  const n = ring.length
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue
+      if (segmentsCross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) {
+        return { error: `Sides ${i + 1} and ${j + 1} cross: the corners are not in order round the parcel` }
+      }
+    }
+  }
+  let area = 0
+  for (let i = 0; i < n; i++) area += ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1]
+  if (Math.abs(area) / 2 < 0.01) return { error: 'The corners enclose no area' }
+  const names = pts.map((p) => p.name)
+  return { ring, names: names.some(Boolean) ? names : null }
+}
+
+/**
+ * Fill in the co-ordinates of corners given by name only ("a ring drawn from existing beacons"), from `known`:
+ * a Map of name -> [{ y, x, from }]. A name found at two places more than SAME_BEACON_M apart is refused, naming
+ * both sources, rather than guessed. Entries that carry their own co-ordinates are kept as they are.
+ * Returns { points } or { error }.
+ */
+export function resolveRingNames(entries, known) {
+  const points = []
+  for (const [i, e] of (entries ?? []).entries()) {
+    const name = e?.name != null ? String(e.name).trim() : ''
+    if (e?.y != null && e?.x != null && e.y !== '' && e.x !== '') { points.push({ name: name || null, y: e.y, x: e.x }); continue }
+    if (!name) return { error: `Corner ${i + 1} has neither a name nor co-ordinates` }
+    const hits = known.get(name.toUpperCase()) ?? []
+    if (!hits.length) return { error: `Beacon ${name} is not in the base or the chosen project: give its co-ordinates` }
+    const first = hits[0]
+    const far = hits.find((h) => Math.hypot(h.y - first.y, h.x - first.x) > SAME_BEACON_M)
+    if (far) return { error: `Beacon ${name} is at two places (${first.from}; ${far.from}): give its co-ordinates` }
+    points.push({ name, y: first.y, x: first.x })
+  }
+  return { points }
+}
+
+/** Whether two [y, x] rings have the same corners within tol (in any order or direction). */
+export function sameRing(a, b, tol = SAME_BEACON_M) {
+  if (!a || !b || a.length !== b.length) return false
+  return a.every(([y, x]) => b.some(([v, u]) => Math.hypot(y - v, x - u) <= tol))
+}

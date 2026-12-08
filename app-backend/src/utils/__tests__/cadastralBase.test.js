@@ -6,6 +6,7 @@ import { describe, test, expect } from '@jest/globals'
 import {
   transitionError, cleanField, ringFromGeoJSON, ringToWkt, ringNamesFromEdges,
   describeProjectParcel, parentOf, toAbuttersBase,
+  designationFor, createStatusError, checkRing, resolveRingNames, sameRing, sridForZone, zoneForSrid,
 } from '../cadastralBase.js'
 
 describe('transitionError', () => {
@@ -89,4 +90,67 @@ test('toAbuttersBase gives app-shared/abutters.js its parcel shape', () => {
   const row = { id: 7, kind: 'stand', status: 'lodged', designation: 'Stand 1345 X', stand: '1345', township: 'X',
     road_name: null, road_width_m: null, coord_precision_m: '0.005', ring_names: ['A', null], ring: [[-1, 2e6], [-2, 2e6], [-2, 2e6 + 1]] }
   expect(toAbuttersBase(row)).toMatchObject({ id: 7, precisionM: 0.005, ring: [{ name: 'A', y: -1, x: 2e6 }, { y: -2, x: 2e6 }, { y: -2, x: 2e6 + 1 }] })
+})
+
+// Data-search and hand-entered parcels (design §4, paths 2 and 3).
+describe('entering a parcel', () => {
+  const sq = [{ y: -100, x: 2000000 }, { y: -90, x: 2000000 }, { y: -90, x: 2000010 }, { y: -100, x: 2000010 }]
+
+  test('the printed designation is made from what is known', () => {
+    expect(designationFor({ kind: 'stand', stand: '1315', township: 'SEBANGA PARK TOWNSHIP' })).toBe('Stand 1315 Sebanga Park Township')
+    expect(designationFor({ kind: 'road', road_name: 'Hughes Road' })).toBe('Hughes Road')
+    expect(designationFor({ kind: 'state_land' })).toBe('State Land')
+    expect(designationFor({ kind: 'stand', stand: '1', designation: 'Lot 1 of Kimberley' })).toBe('Lot 1 of Kimberley')
+    expect(designationFor({ kind: 'other' })).toBeNull()
+  })
+
+  test('approved needs a diagram or General Plan number, except a road or State Land', () => {
+    expect(createStatusError({ status: 'approved', kind: 'stand' })).toMatch(/S.G. diagram number/)
+    expect(createStatusError({ status: 'approved', kind: 'stand', sg_diagram_no: '552/2026' })).toBeNull()
+    expect(createStatusError({ status: 'approved', kind: 'road' })).toBeNull()
+    expect(createStatusError({ status: 'approved', kind: 'state_land' })).toBeNull()
+    expect(createStatusError({ status: 'lodged', kind: 'stand' })).toBeNull()
+    expect(createStatusError({ status: 'superseded', kind: 'stand' })).toMatch(/lodged or approved/)
+  })
+
+  test('a ring is stored westing first, without its closing point, and its names kept', () => {
+    const named = sq.map((p, i) => ({ ...p, name: 'ABCD'[i] }))
+    expect(checkRing([...named, named[0]])).toEqual({ ring: sq.map((p) => [p.y, p.x]), names: ['A', 'B', 'C', 'D'] })
+    // Southing first is read the same way.
+    expect(checkRing(sq.map((p) => ({ y: p.x, x: p.y }))).ring).toEqual(sq.map((p) => [p.y, p.x]))
+  })
+
+  test('a ring is refused when it cannot be a parcel', () => {
+    expect(checkRing(sq.slice(0, 2)).error).toMatch(/three corners/)
+    expect(checkRing([sq[0], sq[2], sq[1], sq[3]]).error).toMatch(/cross/)
+    expect(checkRing([sq[0], sq[1], sq[1], sq[2]]).error).toMatch(/same point/)
+    expect(checkRing([sq[0], { y: -95, x: 2000000 }, sq[1]]).error).toMatch(/no area/)
+    expect(checkRing([sq[0], sq[1], { y: 'a', x: 1 }]).error).toMatch(/Corner 3/)
+  })
+
+  test('corners given by name take the co-ordinates the base or project holds, and never a guess', () => {
+    const known = new Map([
+      ['SLE', [{ y: -100, x: 2000000, from: 'Stand 1345' }, { y: -100.004, x: 2000000.003, from: 'project 15' }]],
+      ['97Z', [{ y: -90, x: 2000000, from: 'Stand 1694' }, { y: -95, x: 2000000, from: 'project 3' }]],
+    ])
+    expect(resolveRingNames([{ name: 'sle' }, { name: 'X', y: -90, x: 2000010 }], known).points)
+      .toEqual([{ name: 'sle', y: -100, x: 2000000 }, { name: 'X', y: -90, x: 2000010 }])
+    expect(resolveRingNames([{ name: '97Z' }], known).error).toMatch(/two places \(Stand 1694; project 3\)/)
+    expect(resolveRingNames([{ name: 'NOPE' }], known).error).toMatch(/NOPE is not in the base/)
+    expect(resolveRingNames([{}], known).error).toMatch(/neither a name nor co-ordinates/)
+  })
+
+  test('the same parcel is recognised whatever corner it starts at', () => {
+    const a = sq.map((p) => [p.y, p.x])
+    expect(sameRing(a, [...a.slice(2), ...a.slice(0, 2)].reverse())).toBe(true)
+    expect(sameRing(a, a.map(([y, x]) => [y + 0.5, x]))).toBe(false)
+  })
+
+  test('Lo zones and their SRIDs', () => {
+    expect(sridForZone(29)).toBe(22289)
+    expect(sridForZone(31)).toBe(22291)
+    expect(sridForZone(30)).toBeNull()
+    expect(zoneForSrid(22289)).toBe(29)
+    expect(zoneForSrid(4326)).toBeNull()
+  })
 })

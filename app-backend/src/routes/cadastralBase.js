@@ -3,7 +3,10 @@ import { isRowId } from '../utils/requestChecks.js'
 import {
   PROJECT_PRECISION_M, transitionError, editableFields, cleanField,
   ringFromGeoJSON, ringToWkt, ringNamesFromEdges, describeProjectParcel,
+  LO_ZONES, MAX_RING_POINTS, sridForZone, zoneForSrid, designationFor, createStatusError, checkRing,
+  resolveRingNames, sameRing,
 } from '../utils/cadastralBase.js'
+import { placeCase } from '../../../app-shared/placeCase.js'
 import { deriveForParcel, beaconAbuttersFromBase } from '../services/cadastralBaseQueries.js'
 
 /**
@@ -171,6 +174,92 @@ export default async function cadastralBaseRoutes(app) {
     return { ok: true, added, skipped, review }
   })
 
+  // A parcel from a data search, or a road reserve / State Land entered by hand (§4, paths 2 and 3). The
+  // corners come with co-ordinates (converted to Lo first when the search was on the Cape datum: the original
+  // is kept in original_ring), or by name only, from beacons the base already holds or the project named.
+  app.post('/cadastral-base', guard, async (request, reply) => {
+    const body = request.body || {}
+    const db = request.db
+    const bad = (error) => reply.code(400).send({ ok: false, error })
+
+    const sourceKind = body.source_kind ?? 'data_search'
+    if (sourceKind !== 'data_search' && sourceKind !== 'manual') return bad('source_kind must be data_search or manual')
+    const fields = {}
+    for (const k of ['kind', 'stand', 'township', 'road_name', 'road_width_m', 'sg_diagram_no', 'general_plan_no', 'sr_no', 'source_ref']) {
+      if (body[k] === undefined) continue
+      const [v, e] = cleanField(k, body[k])
+      if (e) return bad(e)
+      fields[k] = v
+    }
+    fields.kind ??= sourceKind === 'manual' ? 'road' : 'stand'
+    if (fields.township) fields.township = placeCase(fields.township)
+    const [precision, pe] = cleanField('coord_precision_m', body.coord_precision_m ?? PROJECT_PRECISION_M)
+    if (pe) return bad(pe)
+    const designation = designationFor({ ...fields, designation: body.designation })
+    const [desig, de] = cleanField('designation', designation)
+    if (de) return bad(fields.kind === 'road' ? 'A road needs its name' : 'designation is required (or a stand number to make it from)')
+    const status = body.status ?? (fields.sg_diagram_no || fields.general_plan_no || ['road', 'state_land'].includes(fields.kind) ? 'approved' : 'lodged')
+    const se = createStatusError({ status, ...fields })
+    if (se) return bad(se)
+    const [datum, dte] = cleanField('source_datum', body.source_datum)
+    if (dte) return bad(dte)
+    if (body.original_ring != null && (!Array.isArray(body.original_ring) || body.original_ring.length > MAX_RING_POINTS + 1)) {
+      return bad('original_ring must be the list of corners as received')
+    }
+    if (body.project_id != null && !isRowId(body.project_id)) return bad('project_id must be a row id')
+    if (!Array.isArray(body.ring)) return bad('ring must be the list of corners, in order round the parcel')
+    if (body.ring.length > MAX_RING_POINTS + 1) return bad(`A parcel may have at most ${MAX_RING_POINTS} corners`)
+
+    // Beacons the base already holds (by ring_names), and the project's coordinate list when one is named.
+    const known = new Map()
+    const remember = (name, y, x, from) => {
+      if (!name) return
+      const key = String(name).trim().toUpperCase()
+      known.set(key, [...(known.get(key) ?? []), { y, x, from }])
+    }
+    const byName = body.ring.some((e) => e && (e.y == null || e.x == null || e.y === '' || e.x === ''))
+    let zone = body.lo_zone != null ? Number(body.lo_zone) : null
+    if (body.project_id != null) {
+      const cp = await db.query(
+        'SELECT name, ST_AsGeoJSON(geom) AS geojson, ST_SRID(geom) AS srid FROM coordinate_points WHERE project_id = $1',
+        [Number(body.project_id)])
+      for (const r of cp.rows) {
+        const [a, b] = JSON.parse(r.geojson).coordinates
+        const [y, x] = Math.abs(a) > Math.abs(b) ? [b, a] : [a, b]
+        remember(r.name, y, x, `project ${body.project_id}`)
+      }
+      zone ??= cp.rows.map((r) => zoneForSrid(r.srid)).find((z) => z != null) ?? null
+    }
+    const live = await db.query(
+      `SELECT id, designation, ring_names, ST_AsGeoJSON(geom) AS geojson FROM cadastral_base_parcels WHERE status <> 'superseded'`)
+    const liveRings = live.rows.map((r) => ({ ...r, ring: ringFromGeoJSON(JSON.parse(r.geojson)) })).filter((r) => r.ring)
+    if (byName) {
+      for (const r of liveRings) (r.ring_names ?? []).forEach((n, i) => r.ring[i] && remember(n, r.ring[i][0], r.ring[i][1], r.designation))
+    }
+    if (!sridForZone(zone)) return bad(`lo_zone must be one of ${LO_ZONES.join(', ')} (the Lo system of the co-ordinates)`)
+
+    const resolved = resolveRingNames(body.ring, known)
+    if (resolved.error) return bad(resolved.error)
+    const checked = checkRing(resolved.points)
+    if (checked.error) return bad(checked.error)
+    const dup = liveRings.find((r) => sameRing(r.ring, checked.ring))
+    if (dup) return reply.code(409).send({ ok: false, error: `Already in the base as ${dup.designation} (#${dup.id})`, base_id: dup.id })
+
+    const r = await db.query(
+      `INSERT INTO cadastral_base_parcels
+         (kind, stand, township, designation, road_name, road_width_m, status, sg_diagram_no, general_plan_no, sr_no,
+          source_kind, source_ref, source_datum, original_ring, ring_names, geom, coord_precision_m, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14::jsonb, $15::text[],
+               ST_SetSRID(ST_GeomFromText($16), $17::int), $18, $19)
+       RETURNING ${COLUMNS}`,
+      [fields.kind, fields.stand ?? null, fields.township ?? null, desig, fields.road_name ?? null, fields.road_width_m ?? null,
+        status, fields.sg_diagram_no ?? null, fields.general_plan_no ?? null, fields.sr_no ?? null,
+        sourceKind, fields.source_ref ?? null, datum ?? `Lo${zone}`,
+        body.original_ring != null ? JSON.stringify(body.original_ring) : null, checked.names,
+        ringToWkt(checked.ring), sridForZone(zone), precision, request.user?.sub ?? request.user?.id ?? null])
+    return reply.code(201).send({ ok: true, data: present(r.rows[0]) })
+  })
+
   // Re-read a lodged snapshot from its project parcel (after a re-import moved it).
   app.post('/cadastral-base/:id/refresh', guard, async (request, reply) => {
     if (!isRowId(request.params.id)) return reply.code(400).send({ ok: false, error: 'id must be a row id' })
@@ -241,11 +330,20 @@ export default async function cadastralBaseRoutes(app) {
   app.delete('/cadastral-base/:id', guard, async (request, reply) => {
     if (!isRowId(request.params.id)) return reply.code(400).send({ ok: false, error: 'id must be a row id' })
     const id = Number(request.params.id)
+    // A lodged parcel (added by mistake) may go. So may one the surveyor typed in from a data search or by hand,
+    // whatever its status: the row is their copy, not the record, and a typing mistake must be removable. A row
+    // another names as its child (superseded_by) stays, or that history would point at nothing.
     const r = await request.db.query(
-      `DELETE FROM cadastral_base_parcels WHERE id = $1 AND status = 'lodged' RETURNING id`, [id])
+      `DELETE FROM cadastral_base_parcels
+        WHERE id = $1 AND (status = 'lodged' OR (source_kind IN ('data_search', 'manual')
+          AND NOT EXISTS (SELECT 1 FROM cadastral_base_parcels c WHERE $1 = ANY(c.superseded_by))))
+        RETURNING id`, [id])
     if (r.rows.length) return { ok: true, deleted: id }
-    const cur = await request.db.query('SELECT status FROM cadastral_base_parcels WHERE id = $1', [id])
+    const cur = await request.db.query('SELECT status, source_kind FROM cadastral_base_parcels WHERE id = $1', [id])
     if (!cur.rows.length) return reply.code(404).send({ ok: false, error: 'Not in the base' })
+    if (cur.rows[0].source_kind && cur.rows[0].source_kind !== 'project') {
+      return reply.code(409).send({ ok: false, error: 'Another parcel in the base names it as the parcel it came from, so it stays as history' })
+    }
     return reply.code(409).send({ ok: false, error: `A ${cur.rows[0].status} parcel is a record and is never deleted` })
   })
 }

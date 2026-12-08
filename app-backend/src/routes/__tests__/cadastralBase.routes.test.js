@@ -61,7 +61,7 @@ describe('wiring and isolation', () => {
     const mine = routes.filter((r) => r.url.startsWith('/cadastral-base') && r.method !== 'HEAD')
     expect(mine.map((r) => `${r.method} ${r.url}`).sort()).toEqual([
       'DELETE /cadastral-base/:id', 'GET /cadastral-base', 'GET /cadastral-base/:id', 'GET /cadastral-base/derive', 'PATCH /cadastral-base/:id',
-      'POST /cadastral-base/:id/refresh', 'POST /cadastral-base/beacon-abutters', 'POST /cadastral-base/from-project',
+      'POST /cadastral-base', 'POST /cadastral-base/:id/refresh', 'POST /cadastral-base/beacon-abutters', 'POST /cadastral-base/from-project',
     ])
     for (const r of mine) {
       expect(r.preHandler).toHaveLength(3)
@@ -187,7 +187,7 @@ describe('lifecycle', () => {
   test('only a lodged parcel may be deleted', async () => {
     answer((s) => (s.startsWith('DELETE') ? { rows: [{ id: 7 }] } : undefined))
     expect((await call('DELETE', '/cadastral-base/7')).json()).toEqual({ ok: true, deleted: 7 })
-    expect(sql[0].s).toMatch(/WHERE id = \$1 AND status = 'lodged'/)
+    expect(sql[0].s).toMatch(/WHERE id = \$1 AND \(status = 'lodged' OR \(source_kind IN \('data_search', 'manual'\)/)
     answer((s) => (s.startsWith('SELECT status') ? { rows: [{ status: 'approved' }] } : undefined))
     const refused = await call('DELETE', '/cadastral-base/7')
     expect(refused.statusCode).toBe(409)
@@ -248,5 +248,73 @@ describe('beacon-abutters', () => {
     expect(Object.keys(data)).toEqual(['P'])
     expect(data.P[0]).toMatchObject({ baseId: 'base:7', label: '1345', kind: 'stand' })
     expect(sql.every((q) => !/survey_projects|land_parcels/.test(q.s))).toBe(true)
+  })
+})
+
+describe('POST /cadastral-base (data search and by hand)', () => {
+  const sq = [[-100, 2000000], [-90, 2000000], [-90, 2000010], [-100, 2000010]]
+  const geo = (r) => JSON.stringify({ type: 'Polygon', coordinates: [[...r.map(([y, x]) => [x, y]), [r[0][1], r[0][0]]]] })
+  const inserted = (s, p) => (/^INSERT INTO cadastral_base_parcels/.test(s)
+    ? { rows: [baseRow({ id: 9, kind: p[0], stand: p[1], designation: p[3], status: p[6], source_kind: p[10], source_project: null, source_parcel: null })] }
+    : null)
+
+  test('a data-search stand goes in approved with its diagram number, in its Lo zone, with the original kept', async () => {
+    answer((s, p) => inserted(s, p) ?? (/status <> 'superseded'/.test(s) ? { rows: [] } : null))
+    const res = await call('POST', '/cadastral-base', {
+      kind: 'stand', stand: '1315', township: 'Sebanga Park Township', sg_diagram_no: '112/2021', lo_zone: 29,
+      source_ref: 'Data search 44/2026', source_datum: 'Cape -> Lo29', original_ring: [{ name: 'A', a: 1, b: 2 }],
+      ring: sq.map(([y, x], i) => ({ name: 'ABCD'[i], y, x })),
+    })
+    expect(res.statusCode).toBe(201)
+    const ins = sql.find((q) => q.s.startsWith('INSERT'))
+    expect(ins.params.slice(0, 7)).toEqual(['stand', '1315', 'Sebanga Park Township', 'Stand 1315 Sebanga Park Township', null, null, 'approved'])
+    expect(ins.params[10]).toBe('data_search')
+    expect(ins.params[12]).toBe('Cape -> Lo29')
+    expect(JSON.parse(ins.params[13])).toEqual([{ name: 'A', a: 1, b: 2 }])
+    expect(ins.params[14]).toEqual(['A', 'B', 'C', 'D'])
+    expect(ins.params[16]).toBe(22289)
+  })
+
+  test('a road by hand, drawn from beacons the base already holds', async () => {
+    answer((s, p) => inserted(s, p)
+      ?? (/status <> 'superseded'/.test(s) ? { rows: [{ id: 1, designation: 'Stand 1345', ring_names: ['A', 'B', 'C', 'D'], geojson: geo(sq) }] } : null))
+    const res = await call('POST', '/cadastral-base', {
+      source_kind: 'manual', kind: 'road', road_name: 'Hughes Road', road_width_m: 20, lo_zone: 29,
+      ring: [{ name: 'A' }, { name: 'B' }, { name: 'R1', y: -90, x: 1999980 }, { name: 'R2', y: -100, x: 1999980 }],
+    })
+    expect(res.statusCode).toBe(201)
+    const ins = sql.find((q) => q.s.startsWith('INSERT'))
+    expect(ins.params[3]).toBe('Hughes Road')
+    expect(ins.params[6]).toBe('approved')
+    expect(ins.params[15]).toBe('POLYGON((2000000 -100, 2000000 -90, 1999980 -90, 1999980 -100, 2000000 -100))')
+  })
+
+  test('the zone comes from the project the beacons are taken from', async () => {
+    answer((s, p) => inserted(s, p)
+      ?? (/FROM coordinate_points/.test(s) ? { rows: sq.map(([y, x], i) => ({ name: 'PQRS'[i], geojson: JSON.stringify({ type: 'Point', coordinates: [y, x] }), srid: 22291 })) } : null)
+      ?? (/status <> 'superseded'/.test(s) ? { rows: [] } : null))
+    const res = await call('POST', '/cadastral-base', { source_kind: 'manual', kind: 'state_land', project_id: 3, ring: [{ name: 'P' }, { name: 'Q' }, { name: 'R' }] })
+    expect(res.statusCode).toBe(201)
+    expect(sql.find((q) => q.s.startsWith('INSERT')).params[16]).toBe(22291)
+  })
+
+  test('refused: no zone, approved without a number, crossing sides, and a parcel already in the base', async () => {
+    answer((s) => (/status <> 'superseded'/.test(s) ? { rows: [{ id: 4, designation: 'Stand 1694', ring_names: null, geojson: geo(sq) }] } : null))
+    const ring = sq.map(([y, x]) => ({ y, x }))
+    expect((await call('POST', '/cadastral-base', { stand: '1', ring })).json().error).toMatch(/lo_zone/)
+    expect((await call('POST', '/cadastral-base', { stand: '1', status: 'approved', lo_zone: 29, ring })).json().error).toMatch(/S.G. diagram number/)
+    expect((await call('POST', '/cadastral-base', { stand: '1', lo_zone: 29, ring: [ring[0], ring[2], ring[1], ring[3]] })).json().error).toMatch(/cross/)
+    const dup = await call('POST', '/cadastral-base', { stand: '1', lo_zone: 29, ring: [...ring].reverse() })
+    expect(dup.statusCode).toBe(409)
+    expect(dup.json()).toMatchObject({ base_id: 4 })
+    expect(sql.some((q) => q.s.startsWith('INSERT'))).toBe(false)
+  })
+
+  test('a typed-in parcel may be deleted whatever its status, unless another names it as its parent', async () => {
+    answer((s) => (s.startsWith('SELECT status') ? { rows: [{ status: 'approved', source_kind: 'data_search' }] } : undefined))
+    const refused = await call('DELETE', '/cadastral-base/9')
+    expect(refused.statusCode).toBe(409)
+    expect(refused.json().error).toMatch(/stays as history/)
+    expect(sql[0].s).toMatch(/NOT EXISTS \(SELECT 1 FROM cadastral_base_parcels c WHERE \$1 = ANY\(c.superseded_by\)\)/)
   })
 })

@@ -96,3 +96,33 @@ export async function beaconAbuttersFromBase(request: {
   const { data } = await api.post('/cadastral-base/beacon-abutters', request)
   return data.data ?? {}
 }
+
+/** A parcel from a data search, or a road / State Land by hand, as POST /cadastral-base takes it. */
+export interface NewBaseParcel {
+  source_kind: 'data_search' | 'manual'
+  kind: BaseKind
+  stand?: string
+  township?: string
+  designation?: string
+  road_name?: string
+  road_width_m?: number
+  status?: 'lodged' | 'approved'
+  sg_diagram_no?: string
+  general_plan_no?: string
+  sr_no?: string
+  source_ref?: string
+  source_datum?: string
+  original_ring?: unknown[]
+  coord_precision_m?: number
+  /** Lo zone of the co-ordinates (25 ... 33); may be left out when project_id names the beacons' project. */
+  lo_zone?: number
+  /** A project whose coordinate list holds corners given by name. */
+  project_id?: number
+  /** Corners in order: { name, y, x } (Lo), or { name } for a beacon the base or the project holds. */
+  ring: { name: string | null; y?: number; x?: number }[]
+}
+
+export async function createBaseParcel(parcel: NewBaseParcel): Promise<BaseParcel> {
+  const { data } = await api.post('/cadastral-base', parcel)
+  return data.data
+}

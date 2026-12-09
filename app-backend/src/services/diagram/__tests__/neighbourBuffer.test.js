@@ -2,6 +2,7 @@ import { describe, test, expect } from '@jest/globals'
 import {
   bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, polygonArea,
   neighbourBoundaryEdges,
+  sharesSide, sharedStretch,
 } from '../neighbourBuffer.js'
 
 // 100 m subject square, stored [Southing, Westing] (the DB order); normalized to
@@ -100,5 +101,20 @@ describe('isOutsideFigureFeature', () => {
   })
   test('a normal stand is not the outside figure', () => {
     expect(isOutsideFigureFeature({ properties: { stand: '404', designation: 'Stand 404' } })).toBe(false)
+  })
+})
+
+describe('sharesSide / sharedStretch: only a parcel sharing a side is a neighbour of the figure', () => {
+  // A triangle in [y, x]: 97Z (0,0), REMA (0,200), 96C (-70,0) -- Scenic 1 stand 1694, simplified.
+  const subj = [[0, 0], [0, 200], [-70, 0]]
+  test('a parcel along a side shares it, and the stretch is the overlap', () => {
+    const along = [[0, 200], [0, 120], [30, 120], [30, 200], [0, 200]]
+    const s = sharedStretch(along, subj)
+    expect(s.length).toBeCloseTo(80, 6)
+    expect(sharesSide(along, subj)).toBe(true)
+  })
+  test('a parcel meeting the figure at a corner only, or standing off it, does not', () => {
+    expect(sharesSide([[0, 200], [10, 210], [0, 220], [0, 200]], subj)).toBe(false)
+    expect(sharesSide([[7.41, 200], [20, 200], [20, 220], [7.41, 200]], subj)).toBe(false)
   })
 })

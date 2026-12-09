@@ -242,6 +242,22 @@ describe('the headings the sections actually print', () => {
     ]);
   });
 
+  it('heads the section ADOPTED BEACONS/STATIONS when a working station is adopted too (SR 237: SCENIC)', () => {
+    const adopted = (name: string, status: string, desc: string) => ({ ...point(name, status, desc), srNumber: '236/2026' });
+    expect(headingsFor([
+      adopted('97Z', 'F', '12mm iron peg in concrete'),
+      adopted('SCENIC', 'P/WS', '12mm iron peg'),
+      point('SLA', 'P', '12mm iron peg in concrete'),
+    ])).toEqual(['ADOPTED BEACONS/STATIONS', 'PLACED BEACONS']);
+    // a station named so in its description only
+    expect(headingsFor([adopted('ST9', 'P', 'Working station, iron peg')])).toEqual(['ADOPTED BEACONS/STATIONS']);
+    // the survey's OWN working station does not change the adopted heading
+    expect(headingsFor([
+      adopted('97Z', 'F', '12mm iron peg in concrete'),
+      point('WS1', 'P/WS', '12mm iron peg'),
+    ])).toEqual(['ADOPTED BEACONS', 'WORKING STATIONS']);
+  });
+
   it('prints FOUND BEACONS before FOUND, NOT ADOPTED', () => {
     // Both are found; the order has to be the heading order, not the order the
     // rules happen to be tested in.

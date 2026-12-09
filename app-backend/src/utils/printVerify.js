@@ -72,24 +72,24 @@ export function letteredDistances(text) {
 }
 
 /**
- * What a connection's distance and direction may legitimately be: computed from the stored 3 dp coordinates or
- * from the Co-ordinate List's banker's 2 dp ones (the diagram is drawn from either), the distance rounded to
- * 2 dp by banker's rounding. Direction in seconds, south-oriented as the sides table prints it. The record prints
- * the direction as the Calculations do: the direction of the straight line of beacons the connection lies on, if
- * any (app-shared/straightLine.js), rounded half-to-even to 10" under 6000 m; that figure is allowed too.
+ * What a connection's distance and direction must be: computed from the final co-ordinates rounded to 2 dp by
+ * banker's rounding (the Co-ordinate List's figures, which an examiner works from), the distance rounded to 2 dp
+ * the same way. Direction in seconds, south-oriented as the sides table prints it. The record prints the
+ * direction as the Calculations do: the direction of the straight line of beacons the connection lies on, if any
+ * (app-shared/straightLine.js, its ends at 2 dp), rounded half-to-even to 10" under 6000 m; that figure is
+ * allowed too. A figure worked out from the stored 3 dp co-ordinates is no longer accepted.
  */
 function connectionFigures(a, b, points = []) {
-  const r2 = (v) => Math.sign(v) * bankersRound(Math.abs(v), 2)
+  const r2 = (v) => bankersRound(v, 2)
   const out = []
-  for (const [ay, ax, by, bx] of [[a.y, a.x, b.y, b.x], [r2(a.y), r2(a.x), r2(b.y), r2(b.x)]]) {
-    const dy = by - ay, dx = bx - ax
-    let deg = Math.atan2(dy, dx) * 180 / Math.PI
-    if (deg < 0) deg += 360
-    out.push({ distance: bankersRound(Math.hypot(dy, dx), 2), directionSec: deg * 3600 })
-  }
-  const own = out[0].directionSec / 3600
-  const res = Math.hypot(b.y - a.y, b.x - a.x) < 6000 ? 10 : 1
-  for (const deg of [own, sideBearing(a, b, points, own)]) {
+  const ay = r2(a.y), ax = r2(a.x), by = r2(b.y), bx = r2(b.x)
+  const dy = by - ay, dx = bx - ax
+  let own = Math.atan2(dy, dx) * 180 / Math.PI
+  if (own < 0) own += 360
+  const distance = bankersRound(Math.hypot(dy, dx), 2)
+  out.push({ distance, directionSec: own * 3600 })
+  const res = Math.hypot(dy, dx) < 6000 ? 10 : 1
+  for (const deg of [own, sideBearing({ y: ay, x: ax }, { y: by, x: bx }, points, own, undefined, r2)]) {
     out.push({ distance: out[0].distance, directionSec: (bankersRound((deg * 3600) / res, 0) * res) % 1296000 })
   }
   return out

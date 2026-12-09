@@ -115,6 +115,9 @@ const SECTION_HEADINGS: Record<keyof GroupedPoints, string> = {
   placed: 'PLACED BEACONS',
 };
 
+/** The adopted section's heading when it also carries a working station adopted from the earlier survey. */
+export const ADOPTED_WITH_STATIONS_HEADING = 'ADOPTED BEACONS/STATIONS';
+
 /**
  * Break `text` at spaces into lines that each fit `maxWidthMm` in the document's current font, so a long description
  * ("12mm iron peg in concrete (Ref F E1)", the Ref telling a reference mark) is shown whole instead of cut off. A
@@ -629,8 +632,16 @@ export class CoordinateListGenerator {
   private sectionsFor(
     grouped: GroupedPoints
   ): Array<{ name: string; points: AdjustedCoordinate[] }> {
+    // Points adopted from another survey are not all beacons: SR 237 adopts SR 236's working station SCENIC (P/WS)
+    // with its beacons. Then the heading names both, by the same test that files a survey's own working stations.
+    const adoptsStation = grouped.adopted.some((p) => {
+      const { kind } = parseBeaconStatus(p.status);
+      return kind === 'WS' || kind === 'WSU' || this.isWorkingStation(p);
+    });
+    const heading = (key: keyof GroupedPoints) =>
+      key === 'adopted' && adoptsStation ? ADOPTED_WITH_STATIONS_HEADING : SECTION_HEADINGS[key];
     return (Object.keys(SECTION_HEADINGS) as Array<keyof GroupedPoints>)
-      .map(key => ({ name: SECTION_HEADINGS[key], points: grouped[key] }))
+      .map(key => ({ name: heading(key), points: grouped[key] }))
       .filter(section => section.points.length > 0);
   }
 

@@ -305,6 +305,26 @@ describe('the base on the working plan: offshoots along its lines and no repeate
     expect(generateWorkingPlan({ ...tagged, baseOffshoots: {} }).dxf).toBe(plain)
   })
 
+  test('a beacon part-way along a side (not a corner) gets the base’s outward line as its stub', () => {
+    // SR 237: REMA and 1345A stand on stand 973's straight side SLE-97Z, where 1694, 1344 and 1345 divide.
+    const b87B = brackenhurstSpec.beacons.find((b) => b.name === '87B')
+    const mid = { ...b87B, name: 'MID', symbol: 'found', X: (b86B.X + b87B.X) / 2, Y: (b86B.Y + b87B.Y) / 2 }
+    const ring = ['SD4', '86B', '87B', 'SD1', 'SD5'].map((n) => brackenhurstSpec.beacons.find((b) => b.name === n))
+    const cX = ring.reduce((t, b) => t + b.X, 0) / ring.length, cY = ring.reduce((t, b) => t + b.Y, 0) / ring.length
+    const sY = b87B.Y - b86B.Y, sX = b87B.X - b86B.X, l = Math.hypot(sY, sX)
+    let nY = -sX / l, nX = sY / l
+    if (nY * (mid.Y - cY) + nX * (mid.X - cX) < 0) { nY = -nY; nX = -nX }
+    const spec = { ...brackenhurstSpec, beacons: [...brackenhurstSpec.beacons, mid] }
+    const out = { X: mid.X + nX * 5, Y: mid.Y + nY * 5 }
+    const into = { X: mid.X - nX * 5, Y: mid.Y - nY * 5 }
+    expect(stubsAt(generateWorkingPlan(spec).dxf, mid)).toHaveLength(0)
+    const [u, ...rest] = stubsAt(generateWorkingPlan({ ...spec, baseOffshoots: { MID: [out, into] } }).dxf, mid)
+    expect(rest).toHaveLength(0)
+    // ground easting is -Y, northing -X
+    expect(u[0]).toBeCloseTo(-nY, 6)
+    expect(u[1]).toBeCloseTo(-nX, 6)
+  })
+
   test('a name the sheet already letters (86, from the notes) is not repeated from the base', () => {
     const t = names(textsOn(generateWorkingPlan({ ...twoFound, baseAbutters: { RM15: [{ label: '86', bearing: 200, distanceM: 10 }] } }).dxf, 'PARCEL-TEXT'))
     const plain = names(textsOn(generateWorkingPlan(twoFound).dxf, 'PARCEL-TEXT'))

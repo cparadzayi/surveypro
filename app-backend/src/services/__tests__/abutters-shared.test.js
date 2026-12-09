@@ -296,6 +296,17 @@ describe('identifier labels and the base\'s sides on a sheet', () => {
     expect(both['973'].map((a) => a.label)).not.toContain('1345')
   })
 
+  test('with REMA and 1345A taken off 973 (they stand on its straight side SLE-97Z), their offshoots stay', () => {
+    const off = [{ y: -103493.38, x: 2176701.33 }, { y: -103493.47, x: 2176708.74 }]   // REMA, 1345A
+    const straight = normaliseRing(s973.ring).filter((p) => !off.some((o) => Math.hypot(o.y - p.y, o.x - p.x) < 0.01))
+    expect(normaliseRing(straight)).toHaveLength(5)
+    const at = baseOffshootsAtBeacons({ beacons, drawn: [straight], base: sr236 })
+    for (const o of off) {
+      const b = beacons.find((v) => Math.hypot(v.y - o.y, v.x - o.x) < 0.01)
+      expect(at[b.name]?.length).toBeGreaterThan(0)
+    }
+  })
+
   test('the offshoots leave 973\'s corners along SR 236\'s boundaries, never along 973', () => {
     const at = baseOffshootsAtBeacons({ beacons, drawn: [s973.ring], base: sr236 })
     const corners = new Set(ring973.map((b) => b.name))

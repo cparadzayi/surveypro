@@ -150,7 +150,12 @@ export function planDetailInset({ ring, i, nbs, denom, insetDenom, bounds, obsta
   const p = ring[i]
   // The neighbours with a corner inside the area to be magnified: those are the ones whose names crowd
   // this beacon (a neighbour that only runs along a side keeps its label there).
-  const near = nbs.filter((x) => x.ring.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= ringR))
+  //
+  // A neighbour whose contact with the figure (`contact`, when given) reaches beyond that area runs along a side
+  // and is named there; it does not crowd the beacon (Scenic 1 stand 1694 at REMA: 973 along AB and 1344 along 33 m
+  // of BC are each named on their side, and the corner needs no inset).
+  const reachesOut = (x) => Array.isArray(x.contact) && x.contact.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) > ringR)
+  const near = nbs.filter((x) => !reachesOut(x) && x.ring.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= ringR))
   if (near.length < 2) return null
   const cluster = [p, ...near.flatMap((x) => x.ring.filter((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= ringR))]
   const f = [cluster.reduce((s, q) => s + q[0], 0) / cluster.length, cluster.reduce((s, q) => s + q[1], 0) / cluster.length]

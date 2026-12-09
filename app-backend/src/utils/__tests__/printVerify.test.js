@@ -92,13 +92,13 @@ describe('verifyPrinted', () => {
     ]
     const calcs = [
       'Connecting data', 'Stand 403: SD2 to 87C',
-      'SD2  Y -85774.379  X +2144120.221', '87C  Y -85816.243  X +2144078.189',
-      'dY -41.864  dX -42.032', 'Direction 224 53 07  Distance 59.32 m',
+      'SD2  Y -85774.38  X +2144120.22', '87C  Y -85816.24  X +2144078.19',
+      'dY -41.86  dX -42.03', 'Direction 224 53 00  Distance 59.32 m',
     ].join('\n')
     const diagram = (d) => `DEDUCTIONS FROM THIS DIAGRAM ARE MADE ON THE BACK HEREOF\nE\n${d}\nKlein Road 25,19m`
 
     test('reads the Connecting data and the lettered distances', () => {
-      expect(printedConnections(calcs)).toEqual([{ stand: '403', from: 'SD2', to: '87C', directionSec: 224 * 3600 + 53 * 60 + 7, distance: 59.32 }])
+      expect(printedConnections(calcs)).toEqual([{ stand: '403', from: 'SD2', to: '87C', directionSec: 224 * 3600 + 53 * 60, distance: 59.32 }])
       expect(letteredDistances(diagram('59,32m'))).toEqual([59.32, 25.19])
     })
 
@@ -114,9 +114,15 @@ describe('verifyPrinted', () => {
     })
 
     test('Connecting data with a stale distance or direction is an error', () => {
-      const stale = calcs.replace('Distance 59.32', 'Distance 59.37').replace('224 53 07', '224 40 00')
+      const stale = calcs.replace('Distance 59.32', 'Distance 59.37').replace('224 53 00', '224 40 00')
       const f = verifyPrinted({ text: `${clean}\n${stale}`, points: conPoints })
       expect(codes(f, 'error')).toEqual(expect.arrayContaining(['CONNECTION_DISTANCE_MISMATCH', 'CONNECTION_DIRECTION_MISMATCH']))
+    })
+
+    test('a direction worked out from the stored 3 dp co-ordinates (224 53 07) is an error: the record works from the 2 dp list', () => {
+      const f = verifyPrinted({ text: `${clean}
+${calcs.replace('224 53 00', '224 53 07')}`, points: conPoints })
+      expect(codes(f, 'error')).toContain('CONNECTION_DIRECTION_MISMATCH')
     })
 
     test("a diagram saved on its own is held to the record's connections, and need not list every point", () => {

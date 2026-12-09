@@ -42,7 +42,7 @@ const withConn = (extra = {}) => ({
   ...base,
   metadata: {
     ...base.metadata,
-    connections: [{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 88.76 }],
+    connections: [{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 466.48 }],
     ...extra,
   },
 })
@@ -73,8 +73,8 @@ describe('connecting data — DXF', () => {
   test('letters the distance in SI form, with the comma decimal', async () => {
     const dxf = (await generateDiagramDXF(withConn(), logger)).dxfBuffer.toString('utf8')
     const texts = entities(dxf, 'TEXT', 'ADJOINING').map((d) => (d['1'] || [''])[0])
-    expect(texts).toContain('88,76m')
-    expect(texts).not.toContain('88.76m')
+    expect(texts).toContain('466,48m')
+    expect(texts).not.toContain('466.48m')
   })
 
   test('letters the far end after the figure, not over it', async () => {
@@ -168,9 +168,10 @@ describe('a connecting ray and the boundary it runs along', () => {
     type: 'Feature',
     properties: { id: 'N', stand: '88', area_m2: 4000 },
     // a parcel whose boundary leaves 1B (0,60) heading for PARENT (400,300),
-    // exactly where the connection goes
+    // exactly where the connection goes; it shares 30 m of side AB-ward with the
+    // figure (only a parcel sharing a side is drawn as a neighbour)
     geometry: { type: 'Polygon', coordinates: [[
-      [0, 60], [400, 300], [420, 280], [20, 40], [0, 60],
+      [0, 60], [400, 300], [460, 200], [30, 60], [0, 60],
     ]] },
   }
   const withNeighbour = (connections) => ({
@@ -186,7 +187,7 @@ describe('a connecting ray and the boundary it runs along', () => {
     const without = outline((await generateDiagramDXF(withNeighbour([]), logger))
       .dxfBuffer.toString('utf8'))
     const withConn = outline((await generateDiagramDXF(
-      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 88.76 }]), logger,
+      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 466.48 }]), logger,
     )).dxfBuffer.toString('utf8'))
     expect(without.length).toBeGreaterThan(0)
     expect(withConn.length).toBeLessThan(without.length)
@@ -196,14 +197,14 @@ describe('a connecting ray and the boundary it runs along', () => {
     // Only the covered edge goes. An edge that merely starts at the same beacon
     // and strikes off elsewhere is still that neighbour's boundary.
     const withConn = outline((await generateDiagramDXF(
-      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 88.76 }]), logger,
+      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 466.48 }]), logger,
     )).dxfBuffer.toString('utf8'))
     expect(withConn.length).toBeGreaterThan(0)
   })
 
   test('no dash of the ray is left lying on a neighbour line', async () => {
     const dxf = (await generateDiagramDXF(
-      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 88.76 }]), logger,
+      withNeighbour([{ fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 466.48 }]), logger,
     )).dxfBuffer.toString('utf8')
     const nb = outline(dxf)
     const adj = entities(dxf, 'LINE', 'ADJOINING')
@@ -214,12 +215,11 @@ describe('a connecting ray and the boundary it runs along', () => {
       const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / l2))
       return Math.hypot(p[0] - (a[0] + t * vx), p[1] - (a[1] + t * vy))
     }
-    // measured at the MIDPOINT: a mark that merely touches a boundary at a
-    // beacon is not lying along it
+    // a dash lies along a line when BOTH its ends are on it: a mark that merely
+    // touches a boundary at a beacon, leaving it at an angle, is not lying along it
     for (const a of adj) {
-      const mid = [(a[0][0] + a[1][0]) / 2, (a[0][1] + a[1][1]) / 2]
-      const gap = Math.min(...nb.map((b) => dist(mid, b[0], b[1])), Infinity)
-      expect(gap).toBeGreaterThan(0.5)
+      const along = nb.some((b) => dist(a[0], b[0], b[1]) <= 0.5 && dist(a[1], b[0], b[1]) <= 0.5)
+      expect(along).toBe(false)
     }
   })
 })
@@ -234,7 +234,7 @@ describe('connecting data — which side the distance sits on', () => {
       geometry: { type: 'Polygon', coordinates: [ring] },
     }] },
     metadata: { ...base.metadata, connections: [
-      { fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 88.76 }] },
+      { fromBeacon: '1B', toBeacon: 'PARENT', distanceM: 466.48 }] },
   })
   // The subject is [0,0]-[0,60]-[80,60]-[80,0]; the connection leaves 1B at
   // [0,60] toward [400,300]. These two remainders lie on opposite flanks of it.
@@ -302,7 +302,7 @@ describe('connecting data — which side the distance sits on', () => {
   test('still letters the distance when the sheet has no remainder', async () => {
     const dxf = (await generateDiagramDXF(withConn(), logger)).dxfBuffer.toString('utf8')
     expect(entities(dxf, 'TEXT', 'ADJOINING').map((d) => (d['1'] || [''])[0]))
-      .toContain('88,76m')
+      .toContain('466,48m')
   })
 })
 
@@ -436,6 +436,38 @@ describe('an abutment stub and the boundary it runs along', () => {
     const r = await generateDiagramPDF(sheet(true), logger)
     expect(Buffer.isBuffer(r.pdfBuffer)).toBe(true)
     expect(r.pdfBuffer.length).toBeGreaterThan(0)
+  })
+})
+
+describe('an offshoot part-way along a side', () => {
+  // SR 237 stand 973: REMA and 1345A stand on the straight side SLE-97Z and are not corners of 973; 1694, 1344 and
+  // 1345 divide there. The boundary leaving such a point is that point's offshoot, drawn at least a stub long (the
+  // 10 m strip alone left 1345A a 2,5 mm sliver at 1:4000), and the neighbours are named outside the figure.
+  const subj = { type: 'Feature', properties: { id: 'S', stand: '973', area_m2: 120000 },
+    geometry: { type: 'Polygon', coordinates: [[[0, 0], [0, 400], [300, 400], [300, 0], [0, 0]]] } }
+  const n1 = { type: 'Feature', properties: { id: 'N1', stand: '1694' },
+    geometry: { type: 'Polygon', coordinates: [[[0, 0], [0, 200], [-100, 260], [-100, 0], [0, 0]]] } }
+  const n2 = { type: 'Feature', properties: { id: 'N2', stand: '1344' },
+    geometry: { type: 'Polygon', coordinates: [[[0, 200], [0, 400], [-100, 400], [-100, 260], [0, 200]]] } }
+  const sheet = {
+    ...base,
+    parcels: { type: 'FeatureCollection', features: [subj, n1, n2] },
+    beacons: { type: 'FeatureCollection', features: [
+      bcn('A', 0, 0), bcn('B', 0, 400), bcn('C', 300, 400), bcn('D', 300, 0), bcn('REMA', 0, 200)] },
+    metadata: { ...base.metadata, subjectParcelId: 'S', designation: 'STAND 973 SHURUGWI TOWNSHIP' },
+    scale: '1:5000',
+  }
+  test('the dividing boundary leaves the side as a full stub', async () => {
+    const dxf = (await generateDiagramDXF(sheet, logger)).dxfBuffer.toString('utf8')
+    const nb = entities(dxf, 'LINE', 'NEIGHBOURS').map((d) => [[+d['10'][0], +d['20'][0]], [+d['11'][0], +d['21'][0]]])
+    // DXF ground is [-y, -x]: REMA (0, 200) is [0, -200], the boundary heads for [100, -260].
+    const P = [0, -200], u = [100 / Math.hypot(100, 60), -60 / Math.hypot(100, 60)]
+    const reach = Math.max(0, ...nb.flatMap((sg) => sg.map((e) => {
+      const dx = e[0] - P[0], dy = e[1] - P[1]
+      return Math.abs(dx * u[1] - dy * u[0]) < 0.1 ? dx * u[0] + dy * u[1] : 0
+    })))
+    // a stub is 8,4 mm: 42 m at 1:5000, beyond the 10 m strip
+    expect(reach).toBeGreaterThan(30)
   })
 })
 

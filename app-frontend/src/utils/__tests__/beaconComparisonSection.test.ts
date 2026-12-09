@@ -194,8 +194,10 @@ describe('renderBeaconComparison', () => {
     expect(written).toContain('dY (m)');
     expect(written).toContain('dX (m)');
     expect(written).toContain('85c');
-    expect(written).toContain('0.023');
-    expect(written).toContain('0.056');
+    // Both surveys at the Co-ordinate List's 2 dp (banker's), the differences from those printed figures:
+    // 50000.12 - 50000.10 and 2200000.46 - 2200000.40.
+    expect(written).toContain('0.02');
+    expect(written).toContain('0.06');
     expect(written).toContain('Conclusion:');
 
     // Headers renamed per user request: Previous Y/X (historical) + Survey Y/X (current).
@@ -208,13 +210,13 @@ describe('renderBeaconComparison', () => {
     const atColor = (s: string) => texts.find((t) => t.text === s)?.color;
     expect(atColor('Survey Y')).toEqual([220, 0, 0]);
     expect(atColor('Survey X')).toEqual([220, 0, 0]);
-    expect(atColor('50000.123')).toEqual([220, 0, 0]); // survey Y value
-    expect(atColor('2200000.456')).toEqual([220, 0, 0]); // survey X value
+    expect(atColor('50000.12')).toEqual([220, 0, 0]); // survey Y value
+    expect(atColor('2200000.46')).toEqual([220, 0, 0]); // survey X value
     expect(atColor('Previous Y')).toEqual([0, 0, 0]);
     expect(atColor('Previous X')).toEqual([0, 0, 0]);
-    expect(atColor('50000.100')).toEqual([0, 0, 0]); // previous Y value
-    expect(atColor('2200000.400')).toEqual([0, 0, 0]); // previous X value
-    expect(atColor('0.023')).toEqual([0, 0, 0]); // dY stays black
+    expect(atColor('50000.10')).toEqual([0, 0, 0]); // previous Y value
+    expect(atColor('2200000.40')).toEqual([0, 0, 0]); // previous X value
+    expect(atColor('0.02')).toEqual([0, 0, 0]); // dY stays black
   });
 
   it('prints the tolerance line when no adjustment summary is present', () => {

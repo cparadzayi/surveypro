@@ -1011,7 +1011,8 @@ export class CalculationsPart1Generator {
    * beacon tied to a parent beacon of the survey), both beacons with their
    * co-ordinates, the differences, and the direction and distance computed from
    * them. Directions are south-oriented, as in the sides tables; the distance is
-   * the figure on the diagram.
+   * the figure on the diagram. Everything is from the final co-ordinates rounded to
+   * 2 dp (banker's), so the co-ordinates and differences are printed to 2 dp.
    */
   private generateConnectingDataPages(pdf: jsPDF, rows: ConnectingDataRow[]): void {
     if (!rows || rows.length === 0) return;
@@ -1041,13 +1042,13 @@ export class CalculationsPart1Generator {
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(9);
         pdf.text(`${r.fromBeacon}`, left + 4, y + 6);
-        pdf.text(`Y ${signedCoordinate(r.fromY)}`, left + 30, y + 6);
-        pdf.text(`X ${signedCoordinate(r.fromX)}`, left + 80, y + 6);
+        pdf.text(`Y ${signedCoordinate(r.fromY, 2)}`, left + 30, y + 6);
+        pdf.text(`X ${signedCoordinate(r.fromX, 2)}`, left + 80, y + 6);
         pdf.text(`${r.toBeacon}`, left + 4, y + 11);
-        pdf.text(`Y ${signedCoordinate(r.toY)}`, left + 30, y + 11);
-        pdf.text(`X ${signedCoordinate(r.toX)}`, left + 80, y + 11);
-        pdf.text(`dY ${signedCoordinate(r.dY)}`, left + 30, y + 16);
-        pdf.text(`dX ${signedCoordinate(r.dX)}`, left + 80, y + 16);
+        pdf.text(`Y ${signedCoordinate(r.toY, 2)}`, left + 30, y + 11);
+        pdf.text(`X ${signedCoordinate(r.toX, 2)}`, left + 80, y + 11);
+        pdf.text(`dY ${signedCoordinate(r.dY, 2)}`, left + 30, y + 16);
+        pdf.text(`dX ${signedCoordinate(r.dX, 2)}`, left + 80, y + 16);
         pdf.text(`Direction ${r.direction}`, left + 30, y + 21);
         pdf.text(`Distance ${r.distance.toFixed(2)} m`, left + 80, y + 21);
 

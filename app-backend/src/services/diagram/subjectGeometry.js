@@ -70,7 +70,8 @@ export function deriveSubjectGeometry(subjectFeature, { linePoints = null } = {}
       distance: Math.hypot(dy, dx),
       // South-oriented bearing (0=South, clockwise) — matches zim-geo/General Plan.
       bearingDeg: linePoints
-        ? sideBearing(a, b, linePoints, bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }))
+        ? sideBearing(a, b, linePoints, bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }),
+          undefined, (v) => bankersRound(v, LODGED_COORDINATE_DECIMALS))
         : bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x }),
     })
   }

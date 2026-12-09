@@ -12,7 +12,7 @@ import {
 } from './diagram/diagramLayout.js'
 import { offsetPolygonPt } from './diagram/offsetPolygon.js'
 import { recordPdfOps } from './diagram/pdfOps.js'
-import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges, touchesSubject } from './diagram/neighbourBuffer.js'
+import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges, sharesSide, sharedStretch, contactPoints } from './diagram/neighbourBuffer.js'
 import { sharpVertices, insetDenominator, planDetailInset } from './diagram/detailInset.js'
 import { placeVertexLabel } from './diagram/vertexLabel.js'
 import { edgeStrip } from './diagram/edgeStrip.js'
@@ -824,12 +824,16 @@ function planDetailInsets(doc, ctx) {
 
   const fs = DIAGRAM_FONTS.label
   doc.font('Helvetica').fontSize(fs)
+  const subjYX = geometry.vertices.map((v) => [v.y, v.x])
+  // Only the parcels sharing a side with the figure: a parcel that meets it at a corner, or stands off it near
+  // the corner (Scenic 1 stand 1694: 1344 at REMA, 1345 7,41 m off), is not magnified or named.
   const nbs = (neighbours ?? [])
-    .filter((nb) => !isOutsideFigureFeature(nb))
+    .filter((nb) => !isOutsideFigureFeature(nb) && sharesSide(nb?.geometry?.coordinates?.[0] ?? [], subjYX))
     .map((nb) => ({
       key: nb,
       stand: isRemainderFeature(nb) ? '' : String(nb?.properties?.stand ?? nb?.properties?.designation ?? ''),
       ring: (nb?.geometry?.coordinates?.[0] ?? []).map((q) => { const t = tf(q); return [t.px, t.py] }),
+      contact: contactPoints(nb?.geometry?.coordinates?.[0] ?? [], subjYX).map((q) => { const t = tf(q); return [t.px, t.py] }),
     }))
     .filter((x) => x.ring.length >= 3)
   const asSeg = ([a, b]) => [[a.px, a.py], [b.px, b.py]]
@@ -1276,17 +1280,41 @@ export async function generateDiagramPDF(options, logger) {
   const cornerStubs = []
   const cornerTol = COINCIDENT_TOL_MM * PT_PER_MM
   const cornerAt = (p) => cornerPts.findIndex((c) => Math.hypot(c.px - p.px, c.py - p.py) <= cornerTol)
-  /** The stub a neighbour's edge piece [p, q] makes at a figure corner, or null when it starts at none. */
+  // A point part-way along one of the figure's sides (not a corner): the side's index, or -1. A neighbour's boundary
+  // can leave the figure there: SR 237 stand 973's side SLE-97Z runs straight through REMA and 1345A, where 1694,
+  // 1344 and 1345 divide, and those beacons are not corners of 973.
+  const sideAt = (p) => {
+    const nC = cornerPts.length
+    for (let i = 0; i < nC; i++) {
+      const a = cornerPts[i], b = cornerPts[(i + 1) % nC]
+      const L2 = (b.px - a.px) ** 2 + (b.py - a.py) ** 2
+      if (!(L2 > 0)) continue
+      const t = ((p.px - a.px) * (b.px - a.px) + (p.py - a.py) * (b.py - a.py)) / L2
+      if (t <= 0 || t >= 1) continue
+      if (Math.hypot(p.px - (a.px + t * (b.px - a.px)), p.py - (a.py + t * (b.py - a.py))) <= cornerTol) return i
+    }
+    return -1
+  }
+  /** The stub a neighbour's edge piece [p, q] makes where it leaves the figure (at a corner, or part-way along a
+   *  side), or null when it leaves it nowhere. `k` is the corner's index, -1 for a point on a side. */
   const cornerStubOf = (p, q, nbRingPt) => {
     let k = cornerAt(p), from = p, to = q
     if (k < 0) { k = cornerAt(q); from = q; to = p }
-    if (k < 0) return null
+    let side = -1
+    if (k < 0) {
+      from = p; to = q; side = sideAt(p)
+      if (side < 0) { from = q; to = p; side = sideAt(q) }
+      if (side < 0) return null
+    }
     const len = Math.hypot(to.px - from.px, to.py - from.py)
     if (!(len > 0)) return null
     const ux = (to.px - from.px) / len, uy = (to.py - from.py) / len
     // Along one of the figure's own sides it is that side, not a stub.
     const nC = cornerPts.length
-    for (const nb of [cornerPts[(k + 1) % nC], cornerPts[(k - 1 + nC) % nC]]) {
+    const along = k >= 0
+      ? [cornerPts[(k + 1) % nC], cornerPts[(k - 1 + nC) % nC]]
+      : [cornerPts[side], cornerPts[(side + 1) % nC]]
+    for (const nb of along) {
       const l = Math.hypot(nb.px - from.px, nb.py - from.py) || 1
       if (((nb.px - from.px) * ux + (nb.py - from.py) * uy) / l > Math.cos((2 * Math.PI) / 180)) return null
     }
@@ -1305,7 +1333,10 @@ export async function generateDiagramPDF(options, logger) {
     for (const nb of neighbours) {
       if (isOutsideFigureFeature(nb)) continue
       const nbRing = nb?.geometry?.coordinates?.[0] ?? []
-      if (!touchesSubject(nbRing, geometry.vertices.map((v) => [v.y, v.x]))) continue
+      // Only a parcel sharing a side with the figure is drawn (its offshoots) and named; one meeting it at a
+      // corner only, or standing off it, is no neighbour of the figure.
+      const stretch = sharedStretch(nbRing, geometry.vertices.map((v) => [v.y, v.x]))
+      if (!stretch) continue
       const strips = clipRingToPolygon(nbRing, buffer)
       if (!strips.length) continue
       // Draw only the real neighbour boundary edges within the buffer — not the
@@ -1327,7 +1358,7 @@ export async function generateDiagramPDF(options, logger) {
             if (alreadyDrawnAlong([cs.from.px, cs.from.py], [cs.tip.px, cs.tip.py],
               neighbourSegs.map(([p, q]) => ({ tail: [p.px, p.py], tip: [q.px, q.py] })), rayTol)) continue
             cornerStubs.push(cs)
-            cornerLeaves.set(cs.k, (cornerLeaves.get(cs.k) ?? 0) + 1)
+            if (cs.k >= 0) cornerLeaves.set(cs.k, (cornerLeaves.get(cs.k) ?? 0) + 1)
             neighbourSegs.push([cs.from, cs.tip])
             continue
           }
@@ -1343,7 +1374,11 @@ export async function generateDiagramPDF(options, logger) {
         ? '' : (nb.properties?.stand ?? nb.properties?.designation ?? '')
       if (stand) {
         // Defer drawing: placed outward, line-avoiding, once all segments are known.
-        neighbourLabels.push({ anchor: centroidPt(strips[0].map((p) => tf(p))), text: String(stand), nb })
+        // At the middle of the side it shares with the figure, set outward from there (as a contiguous side's name
+        // is): the strip's centre slid toward a corner where the strip is widest (1344 of Scenic 1, pressed
+        // against REMA on stand 1694's diagram).
+        const mid = tf([(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2])
+        neighbourLabels.push({ anchor: mid, text: String(stand), nb })
       }
     }
   }
@@ -1466,8 +1501,10 @@ export async function generateDiagramPDF(options, logger) {
     if (detailInsets.taken.has(nl.nb)) continue
     if (letteredNeighbours.has(normalisedName(nl.text))) continue
     const labelW = doc.widthOfString(nl.text)
+    // Never inside the figure (a short shared stretch, 1344's 7,41 m on stand 973, had its name set in the stand).
     const pos = placeVertexLabel(nl.anchor, subjCentroid, {
       beaconR: 0, gap: 1, labelW, labelH: DIAGRAM_FONTS.label, segments: subjSegs.concat(neighbourSegs, labelObstacles),
+      figure: subjPt,
     })
     doc.text(nl.text, pos.x, pos.y)
     labelObstacles.push(...boxToSegs({ x: pos.x, y: pos.y, w: labelW, h: DIAGRAM_FONTS.label }))

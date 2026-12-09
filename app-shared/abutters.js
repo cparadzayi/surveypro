@@ -398,7 +398,7 @@ export function baseSidesOfSheet({ subjects = [], drawn = [], base = [], options
 
 /**
  * Where the base's boundaries leave each corner of a drawn ring, for the offshoot stubs: from each sheet beacon
- * standing on a drawn ring, the directions along base parcel boundaries that do not run along a drawn ring.
+ * standing on a drawn ring (a corner, or a point on a side), the directions along base parcel boundaries that do not run along a drawn ring.
  * A beacon at a base corner gives the corner's two edges, one partway along a base side gives both ways along
  * it. Each direction is given by a point on the base line (`toward`, Lo), at most 5 m out; directions within
  * half a degree of each other are one.
@@ -412,7 +412,9 @@ export function baseOffshootsAtBeacons({ beacons = [], drawn = [], base = [], op
   for (const b of beacons) {
     const V = toPoint(b);
     if (!b?.name || !Number.isFinite(V.y) || !Number.isFinite(V.x)) continue;
-    if (!rings.some((r) => r.some((c) => Math.hypot(c.y - V.y, c.x - V.x) <= DEFAULT_PRECISION_M + ROUNDING_SLOP_M))) continue;
+    // On a drawn ring: at a corner, or part-way along a side (SR 237's REMA and 1345A stand on stand 973's straight
+    // side SLE-97Z and are not its corners, but 1694, 1344 and 1345 divide there).
+    if (!rings.some((r) => distToRing(V, r) <= DEFAULT_PRECISION_M + ROUNDING_SLOP_M)) continue;
     const dirs = [];
     const add = (to, tol) => {
       const len = Math.hypot(to.y - V.y, to.x - V.x);

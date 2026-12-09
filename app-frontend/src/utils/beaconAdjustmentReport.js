@@ -3,6 +3,7 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { f3, f4, f4s, f3s, formatDMS } from '@/utils/surveyMath'
+import { formatComparisonCoordinate } from '@/utils/comparisonPrecision'
 import { planScaleMmPerM, chooseExaggeration, scaleBarMetres, sanitizeReportFilename } from '@/utils/beaconReportGeometry'
 import { computeSketchLayout, SKETCH_LINE_GAP } from '@/utils/beaconComparisonSketchLayout'
 import { formatSignedDMS } from '@/utils/beaconComparisonSection'
@@ -335,13 +336,13 @@ class BeaconAdjustmentReport {
     const method = result.method || (result.adj ? 'wtest' : 'coords')
     const isWtest = method === 'wtest'
     const body = result.pts.map(p => isWtest ? [
-      p.name, f3(p.yH), f3(p.xH), f3(p.yS), f3(p.xS),
+      p.name, formatComparisonCoordinate(p.yH), formatComparisonCoordinate(p.xH), formatComparisonCoordinate(p.yS), formatComparisonCoordinate(p.xS),
       f4s(p.dY), f4s(p.dX), f4s(p.vY), f4s(p.vX),
       f4(p.resDist),
       (p.wMax != null ? p.wMax.toFixed(2) : '—'), p.finalStatus || '—',
       p.finalStatus === 'REJECT' ? (REJ_SOURCE_LABEL[p.rejSource] || '—') : '—',
     ] : [
-      p.name, f3(p.yH), f3(p.xH), f3(p.yS), f3(p.xS),
+      p.name, formatComparisonCoordinate(p.yH), formatComparisonCoordinate(p.xH), formatComparisonCoordinate(p.yS), formatComparisonCoordinate(p.xS),
       f4s(p.dY), f4s(p.dX), f4(p.rawDist),
       p.finalStatus || '—',
       p.finalStatus === 'REJECT' ? (REJ_SOURCE_LABEL[p.rejSource] || '—') : '—',

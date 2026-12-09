@@ -11,7 +11,8 @@
           survey's record number (e.g. 112/2021). They are never visited in the
           field, so they do not appear in the Field Book or Calculations Part 1 —
           they are added to the Co-ordinate List under
-          <strong>ADOPTED BEACONS</strong>, after the trig beacons.
+          <strong>ADOPTED BEACONS</strong> (<strong>ADOPTED BEACONS/STATIONS</strong> when a
+          working station is adopted too), after the trig beacons.
         </p>
       </div>
       <button

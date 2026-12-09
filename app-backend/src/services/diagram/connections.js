@@ -10,6 +10,19 @@
 import { normalizeCapeLoYX } from '../pdfkitGeoPDF/geometry.js'
 import { resolveVertexBeaconName } from './beaconName.js'
 import { letterAt } from './subjectGeometry.js'
+import { bankersRound } from '../../utils/zim-geo.js'
+
+/**
+ * A connection's distance as the record prints it: worked out from the two beacons' final co-ordinates rounded to
+ * 2 dp by banker's rounding (the Co-ordinate List's figures), then rounded to 2 dp the same way. Worked out here
+ * rather than taken from the stored record, so a diagram drawn after a re-import moved a beacon letters what the
+ * Calculations print (Brackenhurst 403 had lettered a stored 59,37 m against the list's 59,32 m).
+ */
+export function printedConnectionDistance(fromYX, toYX) {
+  const r = (v) => bankersRound(Number(v), 2)
+  const d = Math.hypot(r(toYX[0]) - r(fromYX[0]), r(toYX[1]) - r(fromYX[1]))
+  return Number.isFinite(d) ? bankersRound(d, 2) : NaN
+}
 
 /** Canonical [Y, X] of a named beacon in the project's coordinate list. */
 function beaconYX(name, beacons) {
@@ -63,13 +76,15 @@ export function resolveConnections({ geometry, beacons, connections }) {
     if (!vertex) continue
     const toYX = beaconYX(c?.toBeacon, beacons)
     if (!toYX) continue
+    const fromBeaconYX = beaconYX(from, beacons) ?? [vertex.y, vertex.x]
+    const printed = printedConnectionDistance(fromBeaconYX, toYX)
 
     marks.push({
       fromLetter: vertex.letter,
       fromYX: [vertex.y, vertex.x],
       toYX,
       toBeacon: String(c?.toBeacon ?? ''),
-      distanceM: Number(c?.distanceM) || 0,
+      distanceM: printed > 0 ? printed : Number(c?.distanceM) || 0,
       // Continues the figure's own sequence: A B C D, then E, F...
       letter: letterAt(next++),
     })

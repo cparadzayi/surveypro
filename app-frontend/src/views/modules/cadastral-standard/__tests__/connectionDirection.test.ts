@@ -27,3 +27,23 @@ describe('connecting data direction', () => {
     expect(Math.round(deg * 3600) % 10).toBe(0)
   })
 })
+
+describe('connecting data is worked out from the 2 dp co-ordinates (banker\'s)', () => {
+  it('SR 237 SLE -> DB: the 3 dp ends give 455,6716 m, the 2 dp ones 455,6686 m; both letter 455,67', async () => {
+    const { makeConnection, printedPoint } = await import('../connections')
+    const pts = new Map<string, LoPoint>([
+      ['SLE', { Y: -103494.17, X: 2176762.14 }],
+      ['DB', { Y: -103500.102, X: 2177217.773 }],
+    ])
+    expect(printedPoint(pts.get('DB')!)).toEqual({ Y: -103500.1, X: 2177217.77 })
+    const c = makeConnection('SLE', 'DB', pts)!
+    expect(c.distanceM).toBe(455.67)
+    const [r] = connectingDataRows('973', [c], pts)
+    expect([r.toY, r.toX, r.dY, r.dX]).toEqual([-103500.1, 2177217.77, -5.93, 455.63])
+  })
+
+  it('a half rounds to even: 97Z\'s -103490,745 prints and computes as -103490,74', async () => {
+    const { printedPoint } = await import('../connections')
+    expect(printedPoint({ Y: -103490.745, X: 2177000.735 })).toEqual({ Y: -103490.74, X: 2177000.74 })
+  })
+})

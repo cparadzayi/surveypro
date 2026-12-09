@@ -129,6 +129,57 @@ export function touchesSubject(neighbourRing, subjectYX, tol = 0.05) {
 }
 
 /**
+ * Is this neighbour directly contiguous with the subject: does it share a SIDE (a stretch of boundary longer
+ * than `minLen` metres), not merely a corner? Two sides share a stretch when both ends of one lie within `tol`
+ * of the other's line and their extents along it overlap. Only such a parcel gets offshoots and a name on the
+ * diagram: one meeting the figure at a corner, or standing off it, is not a neighbour of the figure (Scenic 1,
+ * stand 1694: 1344 meets it at REMA only and 1345 stands 7,41 m off, and a detail inset at REMA named both).
+ * `neighbourRing` is raw GeoJSON, `subjectYX` a normalized [y,x] ring.
+ */
+export function sharesSide(neighbourRing, subjectYX, tol = 0.05, minLen = 0.05) {
+  return sharedStretch(neighbourRing, subjectYX, tol, minLen) != null
+}
+
+/**
+ * The longest stretch of the subject's boundary a neighbour shares, as { from, to, length } ([y,x] points on the
+ * subject's side), or null when it shares none (see sharesSide). Its middle is where the neighbour is named.
+ */
+export function sharedStretch(neighbourRing, subjectYX, tol = 0.05, minLen = 0.05) {
+  const nb = dropClose((neighbourRing ?? []).map((p) => normalizeCapeLoYX(p[0], p[1])))
+  const subj = dropClose(subjectYX ?? [])
+  if (nb.length < 2 || subj.length < 2) return null
+  let best = null
+  for (let i = 0; i < subj.length; i++) {
+    const a = subj[i], b = subj[(i + 1) % subj.length]
+    const L = Math.hypot(b[0] - a[0], b[1] - a[1])
+    if (!(L > minLen)) continue
+    const uy = (b[0] - a[0]) / L, ux = (b[1] - a[1]) / L
+    const along = (p) => (p[0] - a[0]) * uy + (p[1] - a[1]) * ux
+    const off = (p) => Math.abs((p[0] - a[0]) * ux - (p[1] - a[1]) * uy)
+    for (let j = 0; j < nb.length; j++) {
+      const p = nb[j], q = nb[(j + 1) % nb.length]
+      if (off(p) > tol || off(q) > tol) continue
+      const t0 = Math.max(0, Math.min(along(p), along(q))), t1 = Math.min(L, Math.max(along(p), along(q)))
+      if (t1 - t0 > minLen && (!best || t1 - t0 > best.length)) {
+        best = { from: [a[0] + uy * t0, a[1] + ux * t0], to: [a[0] + uy * t1, a[1] + ux * t1], length: t1 - t0 }
+      }
+    }
+  }
+  return best
+}
+
+/**
+ * Where a neighbour touches the subject: its corners on the subject's boundary and the subject's corners on its
+ * boundary (within `tol` metres), as normalized [y,x] points.
+ */
+export function contactPoints(neighbourRing, subjectYX, tol = 0.05) {
+  const nb = dropClose((neighbourRing ?? []).map((p) => normalizeCapeLoYX(p[0], p[1])))
+  const subj = dropClose(subjectYX ?? [])
+  if (nb.length < 2 || subj.length < 2) return []
+  return [...nb.filter((p) => distPointToRing(p, subj) <= tol), ...subj.filter((p) => distPointToRing(p, nb) <= tol)]
+}
+
+/**
  * Edges of a clipped strip that lie on the ORIGINAL neighbour boundary — the real
  * cadastral edges — excluding the buffer clip line (the artificial outer edge of
  * the clip polygon). `stripRing` is a normalized [y,x] ring (clip output);

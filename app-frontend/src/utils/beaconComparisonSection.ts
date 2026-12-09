@@ -7,6 +7,7 @@
  */
 
 import type { jsPDF } from 'jspdf';
+import { roundComparisonRow, formatComparisonCoordinate, listCoordinate } from './comparisonPrecision';
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { computeExtent, pickSketchScale, makeSketchTransform, midpointOffset } from './beaconComparisonSketchLayout';
 import { formatDMS } from './surveyMath.js';
@@ -248,12 +249,16 @@ export function renderBeaconComparison(
   cursor.y += 5;
 }
 
-/** The compared beacons as original (H) and survey (S) co-ordinates, from the printed schedule's data. */
+/**
+ * The compared beacons as original (H) and survey (S) co-ordinates, as the schedule prints them: at the
+ * Co-ordinate List's 2 dp (banker's), whatever precision a comparison was saved with (an older save carries this
+ * survey's field-book 3 dp figures), so the verdict is judged from the printed figures.
+ */
 export function comparisonPoints(reportData: ReportOnSurveyData): { name: string; yH: number; xH: number; yS: number; xS: number }[] {
   return (reportData.beacons || []).flatMap((b) => {
     const o = b.originalData?.coordinates, c = b.currentCoordinates;
     if (!o || !c || ![o.y, o.x, c.y, c.x].every((v) => Number.isFinite(v))) return [];
-    return [{ name: b.beaconId, yH: o.y, xH: o.x, yS: c.y, xS: c.x }];
+    return [roundComparisonRow({ name: b.beaconId, yH: o.y, xH: o.x, yS: c.y, xS: c.x })];
   });
 }
 
@@ -395,12 +400,17 @@ function renderBeaconComparisonTable(
   beaconsWithOriginal.forEach((beacon) => {
     checkPageBreak(cursor, 15);
 
-    const prevY = beacon.originalData?.coordinates?.y?.toFixed(3) || '-';
-    const prevX = beacon.originalData?.coordinates?.x?.toFixed(3) || '-';
-    const survY = beacon.currentCoordinates?.y?.toFixed(3) || '-';
-    const survX = beacon.currentCoordinates?.x?.toFixed(3) || '-';
-    const dY = beacon.discrepancy?.dy?.toFixed(3) || '-';
-    const dX = beacon.discrepancy?.dx?.toFixed(3) || '-';
+    // Both surveys' co-ordinates at the Co-ordinate List's 2 dp (banker's), and the differences between those
+    // printed figures, so the schedule can be checked by hand from itself.
+    const o = beacon.originalData?.coordinates, c = beacon.currentCoordinates;
+    const prevY = formatComparisonCoordinate(o?.y);
+    const prevX = formatComparisonCoordinate(o?.x);
+    const survY = formatComparisonCoordinate(c?.y);
+    const survX = formatComparisonCoordinate(c?.x);
+    const diff = (a?: number, b?: number) =>
+      Number.isFinite(a) && Number.isFinite(b) ? listCoordinate(listCoordinate(a as number) - listCoordinate(b as number)).toFixed(2) : '-';
+    const dY = diff(c?.y, o?.y);
+    const dX = diff(c?.x, o?.x);
 
     cursor.doc.setTextColor(...BLACK);
     cursor.doc.text(beacon.beaconId, colX[0], cursor.y);

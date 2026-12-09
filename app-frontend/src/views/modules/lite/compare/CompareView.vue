@@ -169,8 +169,13 @@
       <div class="bg-white rounded-lg border border-gray-200">
         <div class="px-4 py-2.5 border-b border-gray-200 flex justify-between items-center">
           <span class="text-xs font-medium text-[#1a3a5c]">Input data</span>
-          <span class="text-xs text-gray-500">Minimum 3 beacons required</span>
+          <span class="text-xs text-gray-500">Co-ordinates to 2 dp (banker's rounding) · Minimum 3 beacons required</span>
         </div>
+        <!-- This survey's co-ordinates are the project's Co-ordinate List's (see alignToCoordinateList). -->
+        <p v-if="listMsg" class="px-4 py-2 text-xs border-b border-gray-100"
+           :class="listMsg.changed ? 'text-amber-700 bg-amber-50' : 'text-gray-600'">
+          {{ listMsg.text }}
+        </p>
         <div class="overflow-x-auto">
           <table class="min-w-full text-xs">
             <thead>
@@ -211,36 +216,36 @@
                 </td>
                 <td class="px-3 py-1.5 bg-gray-50/40">
                   <input
-                    type="number" step="0.001"
+                    type="number" step="0.01"
                     :value="p.yH"
-                    @input="store.updatePoint(p.id, 'yH', parseFloat($event.target.value))"
+                    @change="store.updatePoint(p.id, 'yH', parseFloat($event.target.value))"
                     class="w-full bg-transparent text-right text-xs text-gray-900
                            font-medium focus:outline-none"
                   />
                 </td>
                 <td class="px-3 py-1.5 bg-gray-50/40">
                   <input
-                    type="number" step="0.001"
+                    type="number" step="0.01"
                     :value="p.xH"
-                    @input="store.updatePoint(p.id, 'xH', parseFloat($event.target.value))"
+                    @change="store.updatePoint(p.id, 'xH', parseFloat($event.target.value))"
                     class="w-full bg-transparent text-right text-xs text-gray-900
                            font-medium focus:outline-none"
                   />
                 </td>
                 <td class="px-3 py-1.5 bg-red-50/20">
                   <input
-                    type="number" step="0.001"
+                    type="number" step="0.01"
                     :value="p.yS"
-                    @input="store.updatePoint(p.id, 'yS', parseFloat($event.target.value))"
+                    @change="store.updatePoint(p.id, 'yS', parseFloat($event.target.value))"
                     class="w-full bg-transparent text-right text-xs text-red-600
                            font-medium focus:outline-none"
                   />
                 </td>
                 <td class="px-3 py-1.5 bg-red-50/20">
                   <input
-                    type="number" step="0.001"
+                    type="number" step="0.01"
                     :value="p.xS"
-                    @input="store.updatePoint(p.id, 'xS', parseFloat($event.target.value))"
+                    @change="store.updatePoint(p.id, 'xS', parseFloat($event.target.value))"
                     class="w-full bg-transparent text-right text-xs text-red-600
                            font-medium focus:outline-none"
                   />
@@ -362,10 +367,10 @@
                     {{ p.name }}
                     <span v-if="p.finalStatus === 'REJECT'" class="text-red-500 ml-1">⊗</span>
                   </td>
-                  <td class="px-2 py-1.5 text-right text-gray-900 font-medium whitespace-nowrap">{{ f3(p.yH) }}</td>
-                  <td class="px-2 py-1.5 text-right text-gray-900 font-medium whitespace-nowrap">{{ f3(p.xH) }}</td>
-                  <td class="px-2 py-1.5 text-right text-red-600 font-medium whitespace-nowrap">{{ f3(p.yS) }}</td>
-                  <td class="px-2 py-1.5 text-right text-red-600 font-medium whitespace-nowrap">{{ f3(p.xS) }}</td>
+                  <td class="px-2 py-1.5 text-right text-gray-900 font-medium whitespace-nowrap">{{ formatComparisonCoordinate(p.yH) }}</td>
+                  <td class="px-2 py-1.5 text-right text-gray-900 font-medium whitespace-nowrap">{{ formatComparisonCoordinate(p.xH) }}</td>
+                  <td class="px-2 py-1.5 text-right text-red-600 font-medium whitespace-nowrap">{{ formatComparisonCoordinate(p.yS) }}</td>
+                  <td class="px-2 py-1.5 text-right text-red-600 font-medium whitespace-nowrap">{{ formatComparisonCoordinate(p.xS) }}</td>
                   <td class="px-2 py-1.5 text-right text-blue-700 whitespace-nowrap">{{ f4s(p.dY) }}</td>
                   <td class="px-2 py-1.5 text-right text-blue-700 whitespace-nowrap">{{ f4s(p.dX) }}</td>
                   <template v-if="checkMethod === 'coords'">
@@ -745,6 +750,10 @@ import { useSurveyAdjustmentStore } from '@/stores/surveyAdjustmentStore'
 import { useProjectSelectionStore } from '@/stores/projectSelection'
 import { useLiteWorkingPointsStore } from '@/stores/liteWorkingPoints'
 import { f3, f4, f4s, formatDMS, SAMPLE_DATA } from '@/utils/surveyMath'
+import { roundComparisonRow, alignSurveyToCoordinateList, formatComparisonCoordinate } from '@/utils/comparisonPrecision'
+import { listCoordinatePoints } from '@/services/spatial'
+import { listAdoptedBeacons } from '@/services/adoptedBeacons'
+import { withAdoptedPoints } from '@/utils/adoptedPoints'
 import { generateBeaconAdjustmentReport } from '@/utils/beaconAdjustmentReport'
 import { medianPairwiseDistance } from '@/utils/si727'
 import { parseBeaconCsv, CSV_HEADER } from '@/utils/beaconComparisonCsv'
@@ -880,7 +889,7 @@ function normalizeRows(list) {
 }
 
 function isSampleNetwork(rows) {
-  return JSON.stringify(rows) === JSON.stringify(normalizeRows(SAMPLE_DATA))
+  return JSON.stringify(rows) === JSON.stringify(normalizeRows(SAMPLE_DATA.map((p) => roundComparisonRow({ ...p }))))
 }
 
 async function persistNetwork() {
@@ -948,6 +957,60 @@ onMounted(async () => {
   }
 })
 
+// ── THIS SURVEY'S CO-ORDINATES ARE THE CO-ORDINATE LIST'S ──────────────────────
+// With a project open, each compared beacon on the project's Co-ordinate List takes the list's co-ordinates (2 dp,
+// banker's), so the comparison's survey figures are the ones the record's Co-ordinate List prints. A beacon not on
+// the list keeps the figures it was given, rounded to 2 dp. Re-applied whenever the network changes, so a figure
+// typed over a listed beacon's survey co-ordinate goes back to the list's.
+const listMsg = ref(null)   // { text, changed } | null
+let listCache = { pid: null, points: null }
+async function projectCoordinateList(pid) {
+  if (listCache.pid !== pid) {
+    // The Co-ordinate List prints the survey's points and, after them, the beacons adopted from an earlier survey
+    // (SR 237's 97Z and DB, adopted from SR 236); a survey point of the same name wins, as everywhere else.
+    const [own, adopted] = await Promise.all([
+      listCoordinatePoints(pid),
+      listAdoptedBeacons(pid).catch(() => []),
+    ])
+    listCache = { pid, points: withAdoptedPoints(own, adopted) }
+  }
+  return listCache.points
+}
+async function alignToCoordinateList() {
+  const pid = activeProjectId.value
+  const rows = points.value
+  if (!pid || !rows.length || isSampleNetwork(normalizeRows(rows))) { listMsg.value = null; return }
+  let list
+  try { list = await projectCoordinateList(pid) } catch (err) {
+    console.warn('[BeaconComparison] Co-ordinate List load failed:', err?.message ?? err)
+    return
+  }
+  const { changed, notListed } = alignSurveyToCoordinateList(rows, list)
+  for (const c of changed) {
+    const p = points.value.find((q) => q.name === c.name)
+    if (!p) continue
+    store.updatePoint(p.id, 'yS', c.to.y)
+    store.updatePoint(p.id, 'xS', c.to.x)
+  }
+  const listed = rows.length - notListed.length
+  const parts = []
+  if (listed) parts.push(`Survey co-ordinates of ${listed} beacon${listed === 1 ? '' : 's'} are the project's Co-ordinate List's (2 dp).`)
+  if (changed.length) {
+    parts.push(`Replaced: ${changed.map((c) => `${c.name} (${c.from.y.toFixed(2)}, ${c.from.x.toFixed(2)} -> ${c.to.y.toFixed(2)}, ${c.to.x.toFixed(2)})`).join('; ')}.`)
+  }
+  if (notListed.length) parts.push(`Not on the Co-ordinate List, kept as given: ${notListed.join(', ')}.`)
+  listMsg.value = parts.length ? { text: parts.join(' '), changed: changed.length > 0 } : null
+}
+let alignTimer = null
+watch(
+  () => [activeProjectId.value, points.value.map((p) => `${p.name}|${p.yS}|${p.xS}`).join(';')],
+  () => {
+    if (alignTimer) clearTimeout(alignTimer)
+    alignTimer = setTimeout(alignToCoordinateList, 250)
+  },
+  { immediate: true },
+)
+
 // ── EXAMINATION REPORT METADATA ───────────────────────────────────────────────
 const surveyorName = ref('')
 const plsNumber    = ref('')
@@ -973,7 +1036,7 @@ function downloadReport() {
  *  Y = Westing, X = Southing (Cape Lo). */
 function downloadTemplate() {
   const rows = SAMPLE_DATA.map(p =>
-    [p.name, p.yH.toFixed(3), p.xH.toFixed(3), p.yS.toFixed(3), p.xS.toFixed(3)].join(','),
+    [p.name, ...[p.yH, p.xH, p.yS, p.xS].map(formatComparisonCoordinate)].join(','),
   )
   const csv = [CSV_HEADER, ...rows].join('\r\n') + '\r\n'
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })

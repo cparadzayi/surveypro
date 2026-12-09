@@ -6,12 +6,19 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { iterativeAdjust, SAMPLE_DATA } from '@/utils/surveyMath'
 import { suggestedSigma0, edgeCompliance, coordinateComparison } from '@/utils/si727'
+import { roundComparisonRow, listCoordinate } from '@/utils/comparisonPrecision'
+
+// Every co-ordinate of a compared beacon is held at the Co-ordinate List's precision, 2 dp by banker's rounding,
+// whatever it arrived as (a CSV's 3 dp field-book figure, a saved network, a typed value): the comparison, its
+// schedule and the record's Co-ordinate List then agree to the figure.
+const COORD_FIELDS = new Set(['yH', 'xH', 'yS', 'xS'])
+const sampleRows = () => SAMPLE_DATA.map(p => roundComparisonRow({ ...p }))
 
 let nextId = SAMPLE_DATA.length + 1
 
 export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
   // ── STATE ──────────────────────────────────────────────────────────────────
-  const points = ref(SAMPLE_DATA.map(p => ({ ...p })))
+  const points = ref(sampleRows())
   const sigma0 = ref(suggestedSigma0(SAMPLE_DATA, 'B'))   // a priori σ₀ (m), class-derived; editable
   const critW  = ref(2.576)   // W-test critical value (99 % confidence)
   const surveyClass = ref('B')   // SI 727 survey class (B or C)
@@ -46,11 +53,11 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
 
   function updatePoint(id, field, val) {
     const p = points.value.find(p => p.id === id)
-    if (p) { p[field] = val; result.value = null }   // any edit invalidates the prior adjustment
+    if (p) { p[field] = COORD_FIELDS.has(field) ? listCoordinate(val) : val; result.value = null }   // any edit invalidates the prior adjustment
   }
 
   function loadSample() {
-    points.value = SAMPLE_DATA.map(p => ({ ...p }))
+    points.value = sampleRows()
     nextId = SAMPLE_DATA.length + 1
     result.value = null
     error.value  = null
@@ -62,7 +69,7 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
    *   (Y = Westing, X = Southing — Cape Lo).
    */
   function setPoints(rows, from = null) {
-    points.value = rows.map((r, i) => ({
+    points.value = rows.map((r, i) => roundComparisonRow({
       id: i + 1,
       name: r.name,
       yH: r.yH, xH: r.xH,

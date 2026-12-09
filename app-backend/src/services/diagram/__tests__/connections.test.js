@@ -1,5 +1,5 @@
 import { describe, test, expect } from '@jest/globals'
-import { resolveConnections } from '../connections.js'
+import { resolveConnections, printedConnectionDistance } from '../connections.js'
 import { contiguousMarks } from '../contiguousMarks.js'
 
 /** The figure from the sample diagram: A-B-C-D, B and C newly pegged. */
@@ -33,7 +33,20 @@ describe('resolveConnections', () => {
     })
     expect(marks.map(m => m.letter)).toEqual(['E', 'F'])
     expect(marks.map(m => m.fromLetter)).toEqual(['B', 'C'])
-    expect(marks[0].distanceM).toBeCloseTo(88.76, 6)
+    // Lettered from the co-ordinates (2 dp, banker's), not the figure stored with the connection.
+    expect(marks[0].distanceM).toBeCloseTo(176.72, 6)
+  })
+
+  test('letters the distance from the printed (2 dp) co-ordinates, whatever was stored', () => {
+    // SLE -> DB of SR 237: 455,6716 m from the stored 3 dp co-ordinates, 455,6686 m from the Co-ordinate List's
+    // 2 dp ones (DB -103500,102 / 2177217,773 prints as -103500,10 / 2177217,77). A stored 455,70 is stale.
+    const g = { vertices: [{ letter: 'A', y: -103494.17, x: 2176762.14 }, { letter: 'B', y: -103400, x: 2176762.14 }, { letter: 'C', y: -103400, x: 2176700 }] }
+    const b = { features: [bcn('SLE', -103494.17, 2176762.14), bcn('DB', -103500.102, 2177217.773)] }
+    const { marks } = resolveConnections({ geometry: g, beacons: b, connections: [{ fromBeacon: 'SLE', toBeacon: 'DB', distanceM: 455.70 }] })
+    expect(marks[0].distanceM).toBe(455.67)
+    // A tie at the half: 0,005 above 100,00 rounds to the even 100,00, not 100,01.
+    expect(printedConnectionDistance([0, 0], [0, 100.005])).toBe(100)
+    expect(printedConnectionDistance([0, 0], [0, 100.015])).toBe(100.02)
   })
 
   test('finds the beacon by name, not by the letter it happens to hold', () => {

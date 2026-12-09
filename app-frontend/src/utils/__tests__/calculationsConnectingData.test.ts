@@ -15,12 +15,14 @@ const pts = new Map<string, LoPoint>([
 const conn = (fromBeacon: string, toBeacon: string) => ({ fromBeacon, toBeacon, distanceM: 0, bearingDeg: 0 })
 
 describe('connectingDataRows', () => {
-  it('computes differences, a south-oriented direction and a 2 dp distance from the coordinates', () => {
+  it('computes differences, a south-oriented direction and a 2 dp distance from the 2 dp coordinates', () => {
     const [r] = connectingDataRows('403', [conn('SD2', '87D')], pts)
     expect(r.stand).toBe('403')
-    expect(r.dY).toBeCloseTo(44.386, 6)
-    expect(r.dX).toBeCloseTo(44.576, 6)
-    expect(r.distance).toBe(62.91)         // hypot(44.386, 44.576) = 62.9056...
+    // The Co-ordinate List's figures (banker's to 2 dp), never the stored 3 dp ones.
+    expect([r.fromY, r.fromX, r.toY, r.toX]).toEqual([-85774.38, 2144120.22, -85729.99, 2144164.8])
+    expect(r.dY).toBe(44.39)
+    expect(r.dX).toBe(44.58)
+    expect(r.distance).toBe(62.91)         // hypot(44.39, 44.58) = 62.9108...
     expect(r.direction).toMatch(/^\d{1,3} \d{2} \d{2}$/)
   })
 

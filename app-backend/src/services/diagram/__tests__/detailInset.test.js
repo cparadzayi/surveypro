@@ -166,6 +166,14 @@ describe('planDetailInset', () => {
     expect(planDetailInset({ ...base, nbs: [nbs[0]] })).toBeNull()
   })
 
+  test('is not planned for neighbours that run along a side beyond the corner: each is named on its side', () => {
+    // Scenic 1 stand 1694 at REMA: 973 touches the figure along AB, 1344 along 33 m of BC; neither crowds the beacon.
+    const along = nbs.map((x, j) => ({ ...x, contact: [[0, 0], j ? [200, 10] : [200, 30]] }))
+    expect(planDetailInset({ ...base, nbs: along })).toBeNull()
+    // Touching only within the magnified area, they still crowd it.
+    expect(planDetailInset({ ...base, nbs: nbs.map((x) => ({ ...x, contact: [[0, 0]] })) })).not.toBeNull()
+  })
+
   test('is not planned when the sheet has no room for the circle', () => {
     expect(planDetailInset({ ...base, bounds: { x: 0, y: 0, width: 60, height: 60 } })).toBeNull()
   })

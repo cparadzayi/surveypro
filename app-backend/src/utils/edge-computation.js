@@ -39,7 +39,8 @@ export function computeEdgesWithResiduals(points, options = {}) {
     const dx = b.x - a.x
     const distance = Math.hypot(dy, dx)
     const own = bearingSouthBetween({ y1: a.y, x1: a.x }, { y2: b.y, x2: b.x })
-    const brg = linePoints ? sideBearing(a, b, linePoints, own) : own
+    // A side on a straight line of beacons takes the line's direction, from its ends' 2 dp (banker's) co-ordinates.
+    const brg = linePoints ? sideBearing(a, b, linePoints, own, undefined, (v) => bankersRound(v, 2)) : own
     const distRounded = bankersRound(distance, 2)
     const secRes = distance < 6000 ? 10 : 1
     const bearingRoundedDeg = roundBearingSouth(brg, secRes)

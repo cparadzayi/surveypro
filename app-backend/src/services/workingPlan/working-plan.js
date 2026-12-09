@@ -1993,6 +1993,49 @@ const crowded = crowdedClusters(
     if (marks.stubTo) stub(B, alongBase(c.to, B, continuedStubTip(B, advB, st[2])), b.symbol);
   }
 
+  /* ---- offshoots part-way along a side: a beacon standing on a drawn side without being one of its corners,
+         where the cadastral base's boundaries leave (spec.baseOffshoots). SR 237: REMA and 1345A stand on stand
+         973's straight side SLE-97Z and are not its corners, but 1694, 1344 and 1345 divide there. Each base line
+         leaving the beacon outward (not into the stand, not along the side) is a stub of the contiguous length. */
+  {
+    const drawnRings = [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
+      .map((r) => r.filter((n) => byName.has(n)).map((n) => { const g = G(n); return [g.e, g.n]; }))
+      .filter((r) => r.length >= 3);
+    const corners = new Set([...spec.parcels.flatMap((p) => p.ring), ...(spec.remainderRing ?? [])]);
+    const ON_SIDE_M = 0.02;
+    for (const [name, dirs] of Object.entries(spec.baseOffshoots ?? {})) {
+      if (corners.has(name) || !byName.has(name)) continue;
+      const b = G(name), P = [b.e, b.n];
+      for (const ring of drawnRings) {
+        let side = null;
+        for (let i = 0; i < ring.length && !side; i++) {
+          const A = ring[i], B = ring[(i + 1) % ring.length];
+          if (pointSegmentDistance(P, A, B) <= ON_SIDE_M
+            && Math.hypot(P[0] - A[0], P[1] - A[1]) > ON_SIDE_M && Math.hypot(P[0] - B[0], P[1] - B[1]) > ON_SIDE_M) side = [A, B];
+        }
+        if (!side) continue;
+        const sl = Math.hypot(side[1][0] - side[0][0], side[1][1] - side[0][1]) || 1;
+        const sx = (side[1][0] - side[0][0]) / sl, sy = (side[1][1] - side[0][1]) / sl;
+        const len = mm(L.contiguousStub), r = mm(symbolClearance(b.symbol));
+        for (const t of dirs) {
+          const g = loToGround(t);
+          const dl = Math.hypot(g.e - P[0], g.n - P[1]);
+          if (!(dl > 0)) continue;
+          const ux = (g.e - P[0]) / dl, uy = (g.n - P[1]) / dl;
+          if (Math.abs(ux * sx + uy * sy) > Math.cos((2 * Math.PI) / 180)) continue;   // along the side itself
+          if (pointInPolygon([P[0] + ux * len * 0.5, P[1] + uy * len * 0.5], ring)) continue;   // into the stand
+          if (stubsDrawn.some(([at, u]) => at[0] === P[0] && at[1] === P[1] && u[0] * ux + u[1] * uy > 0.999)) continue;
+          const s0 = [P[0] + ux * r, P[1] + uy * r], s1 = [P[0] + ux * (len + r), P[1] + uy * (len + r)];
+          d.line(s0, s1, { layer: 'ADJOINING' });
+          segments.push([s0, s1]);
+          stubsDrawn.push([P, [ux, uy]]);
+          stubSegs.push([s0, s1]);
+        }
+        break;
+      }
+    }
+  }
+
   /* ---- road offshoots: the road's boundary carried on along the side's own line past each terminal the
          side's setting names, a contiguous stub's length, as the diagram draws it (roadOffshootSegments). SR 237:
          the road past SLE is stand 1345's boundary, which nothing else on the sheet drew. Not where a stub
@@ -2063,7 +2106,10 @@ const crowded = crowdedClusters(
     if (!(dist > 0)) continue;
     const ux = (far.e - near.e) / dist, uy = (far.n - near.n) / dist;
     const th = mm(L.text.adjoining);
-    const text = `${fmtArea(bankersRound(dist, 2))}m`;
+    // Lettered as the record prints it: from the co-ordinates rounded to 2 dp (banker's), then to 2 dp.
+    const r2 = (v) => bankersRound(v, 2);
+    const printedDist = Math.hypot(r2(far.e) - r2(near.e), r2(far.n) - r2(near.n));
+    const text = `${fmtArea(bankersRound(printedDist, 2))}m`;
     const tw = th * textWidthInHeights(text);
     const r0 = mm(symbolClearance(near.symbol));
     // Readable: text runs left to right, or bottom to top on a near-vertical ray.

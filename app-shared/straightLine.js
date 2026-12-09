@@ -50,8 +50,12 @@ function offLine(m, p, q) {
  * The straight line of beacons the side a -> b lies on, or null when no other beacon carries it on.
  * Returns { bearingDeg, from, to, count }: the line's direction oriented a -> b, its outermost beacons, and how
  * many beacons it holds.
+ *
+ * `round`, when given, is applied to each co-ordinate of the line's two outermost beacons before the direction
+ * is taken: the record computes its directions from the Co-ordinate List's figures (banker's to 2 dp), so a caller
+ * printing the record passes that rounding. Which beacons are on the line is still decided at stored precision.
  */
-export function straightLineOf(a, b, points, tol = STRAIGHT_LINE_TOL_M) {
+export function straightLineOf(a, b, points, tol = STRAIGHT_LINE_TOL_M, round = null) {
   const pts = []
   for (const p of points ?? []) { const q = yx(p); if (q) pts.push(q) }
   // The side's ends are taken at the precision `points` hold. A side is usually given at the printed two
@@ -102,11 +106,12 @@ export function straightLineOf(a, b, points, tol = STRAIGHT_LINE_TOL_M) {
     }
   }
   if (!best) return null
-  return { bearingDeg: bearingSouth(best.P, best.Q), from: best.P, to: best.Q, count: best.count }
+  const R = typeof round === 'function' ? (p) => ({ y: round(p.y), x: round(p.x) }) : (p) => p
+  return { bearingDeg: bearingSouth(R(best.P), R(best.Q)), from: best.P, to: best.Q, count: best.count }
 }
 
 /** The line's direction for the side a -> b (south-oriented degrees), or `fallback` when it is on no line. */
-export function sideBearing(a, b, points, fallback, tol = STRAIGHT_LINE_TOL_M) {
-  const line = straightLineOf(a, b, points, tol)
+export function sideBearing(a, b, points, fallback, tol = STRAIGHT_LINE_TOL_M, round = null) {
+  const line = straightLineOf(a, b, points, tol, round)
   return line ? line.bearingDeg : fallback
 }

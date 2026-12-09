@@ -10,7 +10,8 @@ interface ComparisonRow { name?: string; yH?: number; xH?: number; yS?: number; 
 interface SampleRow { name: string; yH: number; xH: number; yS: number; xS: number }
 const SAMPLE: SampleRow[] = SAMPLE_DATA
 
-const same = (a: unknown, b: number) => Math.abs(Number(a) - b) < 1e-6
+// The sample's own 3 dp figures, or those figures at the comparison's 2 dp (banker's): within half a centimetre.
+const same = (a: unknown, b: number) => Math.abs(Number(a) - b) <= 0.005 + 1e-6
 
 /** Names of the rows that are the sample network's own rows (name and all four figures). */
 export function sampleRowsIn(rows: ComparisonRow[] | null | undefined): string[] {

@@ -102,6 +102,18 @@ export function bearingSouthBetween(from: LoPoint, to: LoPoint): number {
   return normalizeBearingSouth(Math.atan2(to.Y - from.Y, to.X - from.X) * RAD)
 }
 
+/**
+ * A beacon as the record prints it: the final co-ordinates rounded to 2 dp by banker's rounding (the Co-ordinate
+ * List's figures). Connecting data is computed from these, never from the stored 3 dp ones, so the distance and
+ * direction an examiner works out from the printed list are the ones the record and the diagram letter.
+ */
+export function printedPoint(p: LoPoint): LoPoint {
+  return { Y: bankersRound(p.Y, 2), X: bankersRound(p.X, 2) }
+}
+
+/** Banker's rounding to 2 dp of one co-ordinate, as the Co-ordinate List prints it. */
+const printedCoord = (v: number) => bankersRound(v, 2)
+
 /** Ground distance in metres. Lo coordinates are already metric and planar. */
 export function distanceBetween(from: LoPoint, to: LoPoint): number {
   return Math.hypot(to.Y - from.Y, to.X - from.X)
@@ -117,15 +129,17 @@ export function makeConnection(
   toBeacon: string,
   points: Map<string, LoPoint>,
 ): Connection | null {
-  const a = points.get(fromBeacon)
-  const b = points.get(toBeacon)
-  if (!a || !b) return null
-  const distanceM = distanceBetween(a, b)
-  if (!(distanceM > 0)) return null
+  const a0 = points.get(fromBeacon)
+  const b0 = points.get(toBeacon)
+  if (!a0 || !b0) return null
+  // From the printed (2 dp) co-ordinates, and the distance to 2 dp, as the record letters it.
+  const a = printedPoint(a0), b = printedPoint(b0)
+  const raw = distanceBetween(a, b)
+  if (!(raw > 0)) return null
   return {
     fromBeacon,
     toBeacon,
-    distanceM,
+    distanceM: bankersRound(raw, 2),
     bearingDeg: bearingSouthBetween(a, b),
   }
 }
@@ -236,7 +250,7 @@ export function autoConnections(input: AutoConnectionInput): Connection[] {
     }
     if (!best) continue
     const conn = makeConnection(v, best.name, points)
-    if (conn) out.push({ ...conn, distanceM: bankersRound(conn.distanceM, 2) })
+    if (conn) out.push(conn)
   }
   return out
 }
@@ -295,17 +309,20 @@ export interface ConnectingDataRow {
  * A connection's direction as the record prints it: the direction of the straight line of beacons it lies on, if
  * any (app-shared/straightLine.js: SR 237's SLE -> DB lies on DB-97Z with 1345A and REMA, so it prints that
  * line's direction, as the diagram's sides along it do), rounded half-to-even to the nearest 10" for a line under
- * 6000 m and to the nearest second beyond (SI 727, as every other direction of the record).
+ * 6000 m and to the nearest second beyond (SI 727, as every other direction of the record). Worked out from the
+ * printed co-ordinates (2 dp, banker's): the connection's own ends, or the line's outermost beacons.
  */
-export function connectionDirectionDeg(a: LoPoint, b: LoPoint, points: Map<string, LoPoint>): number {
+export function connectionDirectionDeg(a0: LoPoint, b0: LoPoint, points: Map<string, LoPoint>): number {
+  const a = printedPoint(a0), b = printedPoint(b0)
   const own = bearingSouthBetween(a, b)
-  const deg = sideBearing(a, b, [...points.values()], own)
+  const deg = sideBearing(a, b, [...points.values()], own, undefined, printedCoord)
   const res = distanceBetween(a, b) < 6000 ? 10 : 1
   const sec = bankersRound((normalizeBearingSouth(deg) * 3600) / res, 0) * res
   return normalizeBearingSouth(sec / 3600)
 }
 
-/** The rows for one stand's connections; a connection whose beacons are not both in `points` is left out. */
+/** The rows for one stand's connections; a connection whose beacons are not both in `points` is left out. Every
+ *  figure is from the printed co-ordinates (2 dp, banker's): the ends, their differences, distance and direction. */
 export function connectingDataRows(
   stand: string,
   connections: Connection[],
@@ -313,9 +330,10 @@ export function connectingDataRows(
 ): ConnectingDataRow[] {
   const rows: ConnectingDataRow[] = []
   for (const c of connections ?? []) {
-    const a = points.get(c.fromBeacon)
-    const b = points.get(c.toBeacon)
-    if (!a || !b) continue
+    const a0 = points.get(c.fromBeacon)
+    const b0 = points.get(c.toBeacon)
+    if (!a0 || !b0) continue
+    const a = printedPoint(a0), b = printedPoint(b0)
     const distance = distanceBetween(a, b)
     if (!(distance > 0)) continue
     rows.push({
@@ -323,8 +341,8 @@ export function connectingDataRows(
       fromBeacon: c.fromBeacon,
       toBeacon: c.toBeacon,
       fromY: a.Y, fromX: a.X, toY: b.Y, toX: b.X,
-      dY: b.Y - a.Y, dX: b.X - a.X,
-      direction: formatBearingDMS(connectionDirectionDeg(a, b, points)),
+      dY: bankersRound(b.Y - a.Y, 2), dX: bankersRound(b.X - a.X, 2),
+      direction: formatBearingDMS(connectionDirectionDeg(a0, b0, points)),
       distance: bankersRound(distance, 2),
     })
   }

@@ -42,10 +42,10 @@ describe('distanceBetween', () => {
 })
 
 describe('makeConnection', () => {
-  it('computes the distance rather than taking it on trust', () => {
+  it('computes the distance rather than taking it on trust, to 2 dp as the record letters it', () => {
     const c = makeConnection('1B', '62Ax', pts)!
-    const expected = Math.hypot(-5951.24 - -6084.19, 2144402.58 - 2144366.52)
-    expect(c.distanceM).toBeCloseTo(expected, 9)
+    const expected = Math.hypot(-5951.24 - -6084.19, 2144402.58 - 2144366.52)   // 137.7535...
+    expect(c.distanceM).toBe(Math.round(expected * 100) / 100)
     expect(c.fromBeacon).toBe('1B')
     expect(c.toBeacon).toBe('62Ax')
   })

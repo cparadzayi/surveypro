@@ -48,7 +48,9 @@ describe('report on survey narrative content', () => {
 
     const raw = await rawPdfText(pdf);
     expect(raw).toContain('403-405');
-    expect(raw).toContain('Brackenhurst');
+    // The template: the land in capitals after the stand numbers, the district closing the line.
+    expect(raw).toContain('BRACKENHURST');
+    expect(raw).toContain('Gwelo District');
   });
 
   it('labels the district and prints the survey date as month and year', async () => {
@@ -144,10 +146,10 @@ describe('the Survey based on line states the Lo system', () => {
     surveyorName: 'C. Paradzayi', licenseNumber: 'PLS 1', firm: 'SurveyPro', address: 'Gweru',
     surveyDate: '2026-09-30', surveyOf: 'STAND 1694', district: 'Selukwe', assistant: 'N/A',
   };
-  it('prints "Lo 29° through Trigonometrical beacons" for a Lo 29 survey', async () => {
+  it('prints "Lo 29°, through Trigonometrical beacons" for a Lo 29 survey', async () => {
     const { pdf } = await generateNarrativeReportOnSurveyPDF(reportData, { ...base, loZone: 29 });
     const raw = await rawPdfText(pdf);
-    expect(raw).toMatch(/Lo 29\xb0 through Trigonometrical beacons/);
+    expect(raw).toMatch(/Lo 29\xb0, through Trigonometrical beacons/);
   });
   it('states nothing when the zone is unknown, and never for a local-system survey', async () => {
     const none = await rawPdfText((await generateNarrativeReportOnSurveyPDF(reportData, { ...base })).pdf);

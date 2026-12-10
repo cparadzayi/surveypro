@@ -1,14 +1,35 @@
 /**
  * Narrative Report on Survey PDF Generator
- * Generates professional narrative-style Report on Survey documents
- * Based on Zimbabwe cadastral survey standards
+ *
+ * Laid out as the surveyor's Report on Survey template (Report_ReportOnSurvey.docx, Dec 2026):
+ *
+ *                              Report on Survey
+ *                                                          S.R. No: 236/2026
+ *   Survey of          : Stands 1343-1345, 1694 SEBANGA PARK TOWNSHIP OF SEBANGA PARK
+ *                        OF SEBANGA POORT: Selukwe District
+ *   Land Surveyor      : Charles Paradzayi
+ *   Date of Survey     : September 2026
+ *   Purpose            : ...
+ *   Survey based on    : Lo 29°, through Trigonometrical beacons 332/S (Aberfoyle), ... and Official
+ *                        Control Point 6091/V, using TRIMBLE GNSS RTK equipment.
+ *   Found beacons      : Beacons 102B, ..., were found in good order. After comparison of coordinates
+ *                        between S.R. 10367, 70/94 and this survey all the found beacons/stations were accepted. ...
+ *   Placed beacons     : ...
+ *   Comment            : ...
+ *
+ *   ________________________
+ *   Charles Paradzayi
+ *   Land Surveyor
+ *
+ * Labels and colons bold, values regular and justified, the district closing the "Survey of" line (there is no
+ * separate District line), the land named in capitals after the stand numbers.
  */
 
 import { jsPDF } from 'jspdf';
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { stampSequentialPageNumbers } from './pdfPageNumber';
 import { formatSurveyMonthYear } from './surveyDate';
-import { buildFoundBeaconsNarrative } from './beaconAcceptanceNarrative';
+import { buildFoundBeaconsNarrative, srReference } from './beaconAcceptanceNarrative';
 import { composeReportSurveyOf } from './planDesignation';
 import { purposeSentence } from './reportPurpose';
 import { describeAlignment, type AlignmentResult } from '../../../app-shared/beaconAlignment';
@@ -33,7 +54,7 @@ export interface ReportGenerationOptions {
   instrumentRoverSerial?: string;
   /** SI 727 para (5): new beacons on the parent boundary and their displacement from it. */
   alignment?: AlignmentResult[];
-  /** The Lo system the survey is co-ordinated on (central meridian, e.g. 29): "Survey based on Lo 29° through ...". */
+  /** The Lo system the survey is co-ordinated on (central meridian, e.g. 29): "Survey based on : Lo 29°, through ...". */
   loZone?: number | string | null;
 }
 
@@ -51,20 +72,50 @@ function naturalList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
 }
 
+/** "Stands 1343-1345, 1694 SEBANGA PARK TOWNSHIP OF SEBANGA PARK OF SEBANGA POORT: Selukwe District". */
+export function reportSurveyOfLine(options: Pick<ReportGenerationOptions,
+  'standNames' | 'township' | 'parentProperty' | 'wholePortion' | 'surveyOf' | 'district'>): string {
+  const t = String(options.township || '').trim();
+  const p = String(options.parentProperty || '').trim();
+  // The land is named in capitals, as the template and the plans name it; "Stand(s)" and the numbers are not.
+  const land = t ? (p ? `${t} of ${p}` : t).replace(/\s+/g, ' ').toUpperCase() : '';
+  let line = composeReportSurveyOf({
+    standNames: options.standNames,
+    township: land,
+    parentProperty: '',
+    wholePortion: options.wholePortion,
+    fallbackSurveyOf: options.surveyOf,
+  });
+  const district = String(options.district || '').trim();
+  if (line && district && !line.toLowerCase().includes(district.toLowerCase())) {
+    line += `: ${/district$/i.test(district) ? district : `${district} District`}`;
+  }
+  return line;
+}
+
 /**
- * How tightly the report is set, all in mm and pt. The report is drawn with the first layout; if it runs past
- * one page it is drawn again with the next, and the first that fits on a single page (signature included) is
- * kept. A report that fits as it always did is therefore unchanged; one that does not is compacted only as far
- * as it needs to be.
+ * How tightly the report is set, all in mm and pt. The report is drawn with the first layout (the template's own
+ * measures); if it runs past one page it is drawn again with the next, and the first that fits on a single page
+ * (signature included) is kept.
  */
 export interface ReportLayout {
   name: string;
+  /** Left, right and bottom margin. */
   margin: number;
+  /** Baseline of the title. */
+  top: number;
+  /** Distance between the baselines of a wrapped value's lines. */
   lineHeight: number;
-  labelWidth: number;
+  /** Labels start this far in from the margin (the template's 0,25 cm). */
+  labelIndent: number;
+  /** The colon's position from the margin. */
+  colonX: number;
+  /** Where the values start, from the margin; wrapped lines hang here. */
+  valueX: number;
   bodyFont: number;
   titleFont: number;
   titleGap: number;
+  /** Space between two entries (the template's 6 pt after one and 6 pt before the next). */
   sectionGap: number;
   commentGap: number;
   signatureGap: number;
@@ -72,9 +123,11 @@ export interface ReportLayout {
 }
 
 export const REPORT_LAYOUTS: ReportLayout[] = [
-  { name: 'standard', margin: 25, lineHeight: 7, labelWidth: 50, bodyFont: 11, titleFont: 14, titleGap: 12, sectionGap: 8, commentGap: 15, signatureGap: 10, signatureFont: 10 },
-  { name: 'compact', margin: 20, lineHeight: 5.6, labelWidth: 42, bodyFont: 10, titleFont: 13, titleGap: 9, sectionGap: 5, commentGap: 9, signatureGap: 8, signatureFont: 10 },
-  { name: 'tight', margin: 15, lineHeight: 4.7, labelWidth: 38, bodyFont: 9.5, titleFont: 12, titleGap: 7, sectionGap: 3.5, commentGap: 6, signatureGap: 6, signatureFont: 9.5 },
+  // The template: A4, 2,25 cm side margins, Arial 11 pt at 1.5 line spacing, 6 pt before and after each entry,
+  // colon at 5,25 cm and the value at 5,75 cm.
+  { name: 'standard', margin: 22.5, top: 34, lineHeight: 6.8, labelIndent: 2.5, colonX: 52.5, valueX: 57.5, bodyFont: 11, titleFont: 14, titleGap: 9, sectionGap: 4.2, commentGap: 12, signatureGap: 10, signatureFont: 10 },
+  { name: 'compact', margin: 20, top: 24, lineHeight: 5.6, labelIndent: 2, colonX: 45, valueX: 50, bodyFont: 10, titleFont: 13, titleGap: 8, sectionGap: 3, commentGap: 8, signatureGap: 8, signatureFont: 10 },
+  { name: 'tight', margin: 15, top: 17, lineHeight: 4.7, labelIndent: 1.5, colonX: 39, valueX: 43, bodyFont: 9.5, titleFont: 12, titleGap: 6, sectionGap: 2, commentGap: 6, signatureGap: 6, signatureFont: 9.5 },
 ];
 
 export class NarrativeReportOnSurveyGenerator {
@@ -85,14 +138,12 @@ export class NarrativeReportOnSurveyGenerator {
   private margin: number;
   private currentY: number;
   private lineHeight: number;
-  private labelWidth: number; // Width for left-aligned labels
 
   constructor(layout: ReportLayout = REPORT_LAYOUTS[0]) {
     this.L = layout;
     this.margin = layout.margin;
-    this.currentY = layout.margin;
+    this.currentY = layout.top;
     this.lineHeight = layout.lineHeight;
-    this.labelWidth = layout.labelWidth;
     this.doc = new jsPDF({
       orientation: 'portrait',
       unit: 'mm',
@@ -110,33 +161,25 @@ export class NarrativeReportOnSurveyGenerator {
     options: ReportGenerationOptions,
     startingPage?: number
   ): Promise<{ pdf: Blob; pageCount: number }> {
-    console.log('[NarrativeReportOnSurvey] Generating PDF...', reportData);
+    this.addTitle(reportData);
 
-    // Title
-    this.addTitle();
-    
-    // Header section with survey details
-    this.addHeaderSection(reportData, options);
-    
-    // Purpose section
-    this.addPurposeSection(reportData);
-    
-    // Survey based on section (narrative)
-    this.addSurveyBasisNarrative(reportData, options);
-    
-    // Found Beacons section
-    this.addFoundBeaconsNarrative(reportData);
-    
-    // Placed Beacons section
-    this.addPlacedBeaconsNarrative(reportData);
-    
-    // New beacons on the parent boundary (SI 727 para (5))
-    this.addAlignmentNarrative(options.alignment);
-    
-    // Comments/Unusual Occurrences
-    this.addCommentsSection(reportData);
-    
-    // Signature section
+    this.field('Survey of', reportSurveyOfLine(options) || 'N/A');
+    this.field('Land Surveyor', options.surveyorName || 'N/A');
+    // The month and year the work was done, as the field book cover states it ("July 2026").
+    this.field('Date of Survey', formatSurveyMonthYear(options.surveyDate) || 'N/A');
+    // The statutory subcategory, with the reference cited under its statutory term.
+    this.field('Purpose', purposeSentence(
+      reportData.purpose.type,
+      reportData.purpose.reference,
+      reportData.purpose.otherDescription
+    ));
+    this.field('Survey based on', this.surveyBasisText(reportData, options));
+    this.addFoundBeacons(reportData);
+    this.field('Placed beacons', this.placedBeaconsText(reportData));
+    // New beacons on the parent boundary (SI 727 para (5)); verify:print looks for this entry.
+    this.addAlignment(options.alignment);
+    this.field('Comment', reportData.unusualOccurrences || 'Survey was straightforward.', this.L.commentGap);
+
     this.addSignatureSection(options);
 
     // Collated into Comprehensive_Latest.pdf: continue the document's page
@@ -147,207 +190,112 @@ export class NarrativeReportOnSurveyGenerator {
 
     const pageCount = this.doc.getNumberOfPages();
     const pdfBlob = this.doc.output('blob');
-
-    console.log('[NarrativeReportOnSurvey] PDF generated:', pageCount, 'pages');
     return { pdf: pdfBlob, pageCount };
   }
 
-  /**
-   * Add title
-   */
-  private addTitle(): void {
+  /** "Report on Survey" centred, then "S.R. No: ..." in bold at the right margin. */
+  private addTitle(reportData: ReportOnSurveyData): void {
     this.doc.setFontSize(this.L.titleFont);
     this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Report on Survey', this.margin, this.currentY);
-    
+    this.doc.text('Report on Survey', this.pageWidth / 2, this.currentY, { align: 'center' });
     this.currentY += this.L.titleGap;
-  }
 
-  /**
-   * Add header section with survey details
-   */
-  private addHeaderSection(reportData: ReportOnSurveyData, options: ReportGenerationOptions): void {
     this.doc.setFontSize(this.L.bodyFont);
-    this.doc.setFont('helvetica', 'normal');
-    
-    // S.R. No — the report header pairs it with the designation, right-justified
-    // above the "Survey of" line.
-    const srText = srNumberText(reportData.srNumber);
-    this.doc.text(srText, this.pageWidth - this.margin, this.currentY, { align: 'right' });
-    this.currentY += this.lineHeight;
-    
-    // Survey of — composed from the stand names + township phrase when the
-    // structured parts are supplied, else the authored surveyOf verbatim.
-    const surveyOf = composeReportSurveyOf({
-      standNames: options.standNames,
-      township: options.township,
-      parentProperty: options.parentProperty,
-      wholePortion: options.wholePortion,
-      fallbackSurveyOf: options.surveyOf,
-    });
-    this.addLabelValuePair('Survey of', surveyOf || 'N/A');
-    
-    // Land Surveyor
-    this.addLabelValuePair('Land Surveyor', options.surveyorName || 'N/A');
-    
-    // Date of Survey — the month and year the work was done, as the field book
-    // cover states it ("July 2026"), not the day the form was filled in.
-    this.addLabelValuePair('Date of Survey', formatSurveyMonthYear(options.surveyDate) || 'N/A');
-    
-    // District
-    if (options.district) {
-      this.addLabelValuePair('District', options.district);
-    }
-    
-    this.currentY += this.L.sectionGap;
+    this.doc.text(srNumberText(reportData.srNumber), this.pageWidth - this.margin, this.currentY, { align: 'right' });
+    this.currentY += this.lineHeight + this.L.sectionGap;
   }
 
   /**
-   * Add label-value pair with colon separator
+   * One entry: the label and its colon in bold, the value in regular type, justified, its wrapped lines hanging
+   * at the value column. Split across a page only where it must, the label kept with at least two lines.
    */
-  private addLabelValuePair(label: string, value: string): void {
+  private field(label: string, value: string, gapAfter: number = this.L.sectionGap): void {
+    const doc = this.doc;
     const x = this.margin;
-    
-    if (label) {
-      // Label with colon
-      this.doc.setFont('helvetica', 'bold');
-      this.doc.text(`${label}`, x, this.currentY);
-      
-      // Colon
-      this.doc.text(':', x + this.labelWidth, this.currentY);
-      
-      // Value
-      this.doc.setFont('helvetica', 'normal');
-      const lines = this.doc.splitTextToSize(value, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-      lines.forEach((line: string, index: number) => {
-        this.checkPageBreak(10);
-        this.doc.text(line, x + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-      });
-      this.currentY += lines.length * this.lineHeight;
-    } else {
-      // Continuation line (no label)
-      this.doc.setFont('helvetica', 'normal');
-      const lines = this.doc.splitTextToSize(value, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-      lines.forEach((line: string, index: number) => {
-        this.checkPageBreak(10);
-        this.doc.text(line, x + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-      });
-      this.currentY += lines.length * this.lineHeight;
+    const vx = x + this.L.valueX;
+    const width = this.pageWidth - this.margin - vx;
+    const bottom = this.pageHeight - this.margin;
+    doc.setFontSize(this.L.bodyFont);
+    doc.setFont('helvetica', 'normal');
+    const lines: string[] = doc.splitTextToSize(value, width);
+    this.checkPageBreak(Math.min(lines.length, 2) * this.lineHeight);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text(label, x + this.L.labelIndent, this.currentY);
+    doc.text(':', x + this.L.colonX, this.currentY);
+    doc.setFont('helvetica', 'normal');
+
+    // jsPDF justifies every line of one call but its last, so each page's share is drawn in one call.
+    const lineHeightFactor = this.lineHeight / (this.L.bodyFont * 25.4 / 72);
+    let i = 0;
+    while (i < lines.length) {
+      const room = Math.floor((bottom - this.currentY) / this.lineHeight) + 1;
+      if (room < 1) {
+        doc.addPage();
+        this.currentY = this.L.top;
+        continue;
+      }
+      const chunk = lines.slice(i, i + room);
+      doc.text(chunk, vx, this.currentY, { align: chunk.length > 1 ? 'justify' : 'left', maxWidth: width, lineHeightFactor });
+      i += chunk.length;
+      this.currentY += chunk.length * this.lineHeight;
+      if (i < lines.length) {
+        doc.addPage();
+        this.currentY = this.L.top;
+      }
     }
+    this.currentY += gapAfter;
   }
 
   /**
-   * Add purpose section
+   * "Lo 29°, through Trigonometrical beacons 332/S (Aberfoyle), 333/S (Sebanga), 334/S (Mont Dor) and Official
+   * Control Point 6091/V, using TRIMBLE GNSS RTK equipment." The control is one list; the system leads only for a
+   * survey tied to official control (a local-system survey is not claimed to be on Lo).
    */
-  private addPurposeSection(reportData: ReportOnSurveyData): void {
-    this.checkPageBreak(30);
-    
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Purpose', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    
-    this.doc.setFont('helvetica', 'normal');
-    
-    // Build purpose text from the statutory subcategories, with the reference
-    // cited under its statutory term (e.g. planning authority approval).
-    const purposeText = purposeSentence(
-      reportData.purpose.type,
-      reportData.purpose.reference,
-      reportData.purpose.otherDescription
-    );
-    
-    const lines = this.doc.splitTextToSize(purposeText, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-    lines.forEach((line: string, index: number) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-    });
-    
-    this.currentY += lines.length * this.lineHeight + this.L.sectionGap;
-  }
-
-  /**
-   * Add Survey Based On section (narrative)
-   */
-  private addSurveyBasisNarrative(reportData: ReportOnSurveyData, options: ReportGenerationOptions): void {
-    this.checkPageBreak(40);
-    
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Survey based on', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    
-    this.doc.setFont('helvetica', 'normal');
-    
-    // Build narrative text
-    let narrativeText = '';
+  private surveyBasisText(reportData: ReportOnSurveyData, options: ReportGenerationOptions): string {
     const basis = reportData.surveyBasis;
-    
-    // Trig stations — stated in the sample-report wording
-    // "Trigonometrical beacons 176/P (Kenyani), ..., and 49/T (Christmas Gift)".
-    if (basis.trigStations && basis.trigStationNames && basis.trigStationNames.length > 0) {
-      narrativeText += `Trigonometrical beacons ${naturalList(basis.trigStationNames)}. `;
+    const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+    const control: string[] = [];
+    if (basis.trigStations && basis.trigStationNames?.length) {
+      control.push(`Trigonometrical ${plural(basis.trigStationNames.length, 'beacon', 'beacons')} ${naturalList(basis.trigStationNames)}`);
     }
-    
-    // Town survey marks
-    if (basis.townSurveyMarks && basis.townSurveyMarkNames && basis.townSurveyMarkNames.length > 0) {
-      narrativeText += `Town Survey Marks ${naturalList(basis.townSurveyMarkNames)}. `;
+    if (basis.townSurveyMarks && basis.townSurveyMarkNames?.length) {
+      control.push(`Town Survey ${plural(basis.townSurveyMarkNames.length, 'Mark', 'Marks')} ${naturalList(basis.townSurveyMarkNames)}`);
     }
-    
-    // Official control points
-    if (basis.officialControlPoints && basis.controlPointNames && basis.controlPointNames.length > 0) {
-      narrativeText += `Official Control Points ${naturalList(basis.controlPointNames)}. `;
+    if (basis.officialControlPoints && basis.controlPointNames?.length) {
+      control.push(`Official Control ${plural(basis.controlPointNames.length, 'Point', 'Points')} ${naturalList(basis.controlPointNames)}`);
     }
-    
-    // Previous survey
     if (basis.previousSurvey && basis.previousSurveySRNumber) {
-      narrativeText += `Previous Survey (${basis.previousSurveySRNumber}). `;
+      control.push(`previous survey ${srReference(basis.previousSurveySRNumber)}`);
     }
-    
-    // Local system
+
+    const sentences: string[] = [];
+    if (control.length) sentences.push(naturalList(control));
     if (basis.localSystem && basis.localSystemDetails) {
-      if (basis.localSystemDetails.baseMeasurementComparison) {
-        narrativeText += `${basis.localSystemDetails.baseMeasurementComparison}. `;
-      }
-      if (basis.localSystemDetails.trueNorthMethod) {
-        narrativeText += `${basis.localSystemDetails.trueNorthMethod}. `;
-      }
+      if (basis.localSystemDetails.baseMeasurementComparison) sentences.push(basis.localSystemDetails.baseMeasurementComparison);
+      if (basis.localSystemDetails.trueNorthMethod) sentences.push(basis.localSystemDetails.trueNorthMethod);
     }
-    
-    // Equipment — attached to the last sentence per the sample's
-    // "... beacons X and Y, using Trimble R8 GNSS equipment."
+    const clean = (t: string) => t.trim().replace(/\.+$/, '');
+    const parts = sentences.map(clean).filter(Boolean);
+
+    // Equipment closes the last sentence: "..., using Trimble R8 GNSS equipment."
     const equipment = this.buildEquipmentClause(options);
     if (equipment) {
-      if (narrativeText) {
-        narrativeText = `${narrativeText.trim().replace(/\.$/, '')}, ${equipment}. `;
-      } else {
-        narrativeText = `${equipment.charAt(0).toUpperCase()}${equipment.slice(1)}. `;
-      }
+      if (parts.length) parts[parts.length - 1] += `, ${equipment}`;
+      else parts.push(equipment);
     }
-    
-    // The examiners: the report must state the system the co-ordinates are on, in the sample's
-    // "Survey based on Lo 29° through Trigonometrical beacons ..." form.
-    // Only a survey tied to official control is on Lo; a local-system survey is not claimed to be.
-    const lo = loSystemPhrase(options.loZone);
-    const onOfficialControl = /^(Trigonometrical|Town Survey|Official Control|Previous Survey)/.test(narrativeText);
-    if (lo && onOfficialControl) narrativeText = `${lo} through ${narrativeText}`;
+    if (!parts.length) return 'Not specified.';
 
-    if (!narrativeText) {
-      narrativeText = 'Not specified.';
-    }
-    
-    const lines = this.doc.splitTextToSize(narrativeText, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-    lines.forEach((line: string, index: number) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-    });
-    
-    this.currentY += lines.length * this.lineHeight + this.L.sectionGap;
+    const lo = loSystemPhrase(options.loZone);
+    if (lo && control.length) parts[0] = `${lo}, through ${parts[0]}`;
+    parts[0] = parts[0].charAt(0).toUpperCase() + parts[0].slice(1);
+    return parts.map((p) => `${p}.`).join(' ');
   }
 
   /**
    * "using Trimble R8 GNSS equipment" — the equipment clause appended to the
    * survey-basis narrative, with serials bracketed when supplied. Empty string
-   * when no instrument was captured, so reports before Project Setup added the
-   * instrument fields print exactly as they always did.
+   * when no instrument was captured.
    */
   private buildEquipmentClause(options: ReportGenerationOptions): string {
     const desc = String(options.instrumentDescription || '').trim();
@@ -360,130 +308,45 @@ export class NarrativeReportOnSurveyGenerator {
   }
 
   /**
-   * Add Found Beacons section (narrative)
+   * Found beacons: the composed acceptance narrative, then a note for each beacon whose condition or
+   * circumstances the narrative does not already state, and for each one not adopted.
    */
-  private addFoundBeaconsNarrative(reportData: ReportOnSurveyData): void {
-    this.checkPageBreak(30);
-    
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Found beacons', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    
-    this.doc.setFont('helvetica', 'normal');
-    
-    const foundBeacons = reportData.beacons?.filter(b => b.status === 'found') || [];
-    
-    if (foundBeacons.length === 0) {
-      this.doc.text('NIL.', this.margin + this.labelWidth + 5, this.currentY);
-      this.currentY += this.lineHeight + this.L.sectionGap;
+  private addFoundBeacons(reportData: ReportOnSurveyData): void {
+    const found = reportData.beacons?.filter(b => b.status === 'found') || [];
+    if (found.length === 0) {
+      this.field('Found beacons', 'NIL.');
       return;
     }
-    
-    // Composed acceptance narrative: "Beacons A, B ... were found. After
-    // comparison, positions of all the found beacons/stations except X were
-    // accepted ... The coordinates of all found and accepted beacons were
-    // adopted as final coordinates."
     const narrative = buildFoundBeaconsNarrative(reportData);
-    const narrativeLines = this.doc.splitTextToSize(
-      narrative.fullText,
-      this.pageWidth - this.margin * 2 - this.labelWidth - 5
-    );
-    narrativeLines.forEach((line: string) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY);
-      this.currentY += this.lineHeight;
-    });
-    
-    // Per-beacon detail notes are kept so the physical circumstances and
-    // rejection reasons the old bullet list carried are not lost.
-    const detailNotes: string[] = [];
-    
+    // "in good order" already says it when every one was good.
+    const allGood = found.every((b) => b.condition === 'good' || b.condition === 'excellent');
+    const notes: string[] = [];
     narrative.acceptedFound.forEach(beacon => {
       const bits: string[] = [];
-      if (beacon.condition) bits.push(`${beacon.condition} condition`);
+      if (beacon.condition && !allGood) bits.push(`${beacon.condition} condition`);
       if (beacon.circumstances) bits.push(beacon.circumstances);
-      if (bits.length > 0) detailNotes.push(`    ${beacon.beaconId}: ${bits.join(', ')}.`);
+      if (bits.length > 0) notes.push(`${beacon.beaconId}: ${bits.join(', ')}.`);
     });
-    
     narrative.rejectedFound.forEach(beacon => {
       const reason = beacon.rejectionReason || 'outside the accepted comparison tolerance';
-      detailNotes.push(`    ${beacon.beaconId}: not adopted (${reason}).`);
+      notes.push(`${beacon.beaconId}: not adopted (${reason}).`);
     });
-    
-    if (detailNotes.length > 0) {
-      this.currentY += 2;
-      detailNotes.forEach(note => {
-        const wrapped = this.doc.splitTextToSize(note, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-        wrapped.forEach((line: string) => {
-          this.checkPageBreak(10);
-          this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY);
-          this.currentY += this.lineHeight;
-        });
-      });
-    }
-    
-    this.currentY += this.L.sectionGap;
+    this.field('Found beacons', [narrative.fullText, ...notes].join(' '));
   }
 
-  /**
-   * Add Placed Beacons section (narrative)
-   */
-  private addPlacedBeaconsNarrative(reportData: ReportOnSurveyData): void {
-    this.checkPageBreak(30);
-    
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Placed beacons', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    
-    this.doc.setFont('helvetica', 'normal');
-    
+  private placedBeaconsText(reportData: ReportOnSurveyData): string {
     const replacedBeacons = reportData.beacons?.filter(b => b.status === 'replaced') || [];
     const newBeacons = reportData.beacons?.filter(b => b.status === 'not-found') || [];
-    const allPlacedBeacons = [...replacedBeacons, ...newBeacons];
-    
-    let narrativeText = '';
-    
-    if (allPlacedBeacons.length === 0) {
-      narrativeText = 'All new beacons were positioned in accordance with the approved subdivision layout plan.';
-    } else {
-      // Build narrative for placed beacons
-      const beaconDescriptions: string[] = [];
-      
-      allPlacedBeacons.forEach(beacon => {
-        let desc = '';
-        
-        if (beacon.replacement?.method) {
-          desc = beacon.replacement.method;
-        } else {
-          desc = 'Beacons';
-        }
-        
-        if (beacon.circumstances) {
-          desc += ` ${beacon.circumstances}`;
-        }
-        
-        desc += ' were measured and adopted';
-        
-        if (beacon.replacement?.reason) {
-          desc += ` (${beacon.replacement.reason})`;
-        }
-        
-        beaconDescriptions.push(desc);
-      });
-      
-      // Combine similar descriptions
-      if (beaconDescriptions.length > 0) {
-        narrativeText = beaconDescriptions[0] + '.';
-      }
+    const placed = [...replacedBeacons, ...newBeacons];
+    if (placed.length === 0) {
+      return 'All new beacons were positioned in accordance with the approved subdivision layout plan.';
     }
-    
-    const lines = this.doc.splitTextToSize(narrativeText, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-    lines.forEach((line: string, index: number) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-    });
-    
-    this.currentY += lines.length * this.lineHeight + this.L.sectionGap;
+    const beacon = placed[0];
+    let desc = beacon.replacement?.method || 'Beacons';
+    if (beacon.circumstances) desc += ` ${beacon.circumstances}`;
+    desc += ' were measured and adopted';
+    if (beacon.replacement?.reason) desc += ` (${beacon.replacement.reason})`;
+    return `${desc}.`;
   }
 
   /**
@@ -491,13 +354,8 @@ export class NarrativeReportOnSurveyGenerator {
    * each. All on line: one sentence naming them and the largest displacement. A beacon off the true boundary
    * but within proviso (i) is stated on its own.
    */
-  private addAlignmentNarrative(rows: AlignmentResult[] | undefined): void {
+  private addAlignment(rows: AlignmentResult[] | undefined): void {
     if (!rows || rows.length === 0) return;
-    this.checkPageBreak(30);
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Beacons on line', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    this.doc.setFont('helvetica', 'normal');
     const onLine = rows.filter((r) => r.band === 'on-line');
     const parts: string[] = [];
     if (onLine.length) {
@@ -506,70 +364,34 @@ export class NarrativeReportOnSurveyGenerator {
       parts.push(`${names} ${onLine.length === 1 ? 'was' : 'were'} placed on the boundary between the parent property's beacons and ${onLine.length === 1 ? 'is' : 'are'} on line within SI 727 para (5) (largest displacement ${(worst * 1000).toFixed(0)} mm).`);
     }
     for (const r of rows.filter((x) => x.band !== 'on-line')) parts.push(describeAlignment(r));
-    const lines = this.doc.splitTextToSize(parts.join(' '), this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-    lines.forEach((line: string, index: number) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-    });
-    this.currentY += lines.length * this.lineHeight + this.L.sectionGap;
+    this.field('Beacons on line', parts.join(' '));
   }
 
-  /**
-   * Add Comments section
-   */
-  private addCommentsSection(reportData: ReportOnSurveyData): void {
-    this.checkPageBreak(30);
-    
-    this.doc.setFont('helvetica', 'bold');
-    this.doc.text('Comment', this.margin, this.currentY);
-    this.doc.text(':', this.margin + this.labelWidth, this.currentY);
-    
-    this.doc.setFont('helvetica', 'normal');
-    
-    let commentText = reportData.unusualOccurrences || 'Survey was straightforward.';
-    
-    const lines = this.doc.splitTextToSize(commentText, this.pageWidth - this.margin * 2 - this.labelWidth - 5);
-    lines.forEach((line: string, index: number) => {
-      this.checkPageBreak(10);
-      this.doc.text(line, this.margin + this.labelWidth + 5, this.currentY + (index * this.lineHeight));
-    });
-    
-    this.currentY += lines.length * this.lineHeight + this.L.commentGap;
-  }
-
-  /**
-   * Add signature section
-   */
+  /** The signature: a rule 80 mm long, the surveyor's name under it and "Land Surveyor" a size smaller. */
   private addSignatureSection(options: ReportGenerationOptions): void {
-    // The signature stays together: the gap, the line, the name and "Land Surveyor".
+    const x = this.margin + this.L.labelIndent;
     this.checkPageBreak(this.L.signatureGap + 5 + this.lineHeight * 2);
-    
     this.currentY += this.L.signatureGap;
-    
-    this.doc.setFontSize(this.L.signatureFont);
+
     this.doc.setFont('helvetica', 'normal');
-    
-    // Signature line
-    this.doc.line(this.margin, this.currentY, this.margin + 80, this.currentY);
+    this.doc.setLineWidth(0.25);
+    this.doc.line(x, this.currentY, x + 80, this.currentY);
     this.currentY += 5;
-    
+
     this.doc.setFontSize(this.L.signatureFont);
-    this.doc.text(options.surveyorName, this.margin, this.currentY);
-    this.currentY += this.lineHeight;
-    
+    this.doc.text(options.surveyorName, x, this.currentY);
+    this.currentY += this.L.signatureFont * 0.5;
+
     // Name and "Land Surveyor" only: the licence number and the date are not part of the report's signature.
     this.doc.setFontSize(this.L.signatureFont - 1);
-    this.doc.text(`Land Surveyor`, this.margin, this.currentY);
+    this.doc.text(`Land Surveyor`, x, this.currentY);
     this.currentY += this.lineHeight;
   }
 
-  /**
-   * Check if page break is needed
-   */
   private checkPageBreak(requiredSpace: number): void {
     if (this.currentY + requiredSpace > this.pageHeight - this.margin) {
       this.doc.addPage();
-      this.currentY = this.margin;
+      this.currentY = this.L.top;
     }
   }
 }

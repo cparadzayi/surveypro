@@ -1,12 +1,12 @@
 /**
  * Automatic composition of the "Found Beacons" clause of a Report on Survey.
  *
- * Mirrors the wording used by Zimbabwe A.T.C. survey reports, e.g.
- *   "Beacons 86B, 86C, 87A ... and reference marks RM15 and RM16 from previous
- *    survey (SR 11418), were found. After comparison, positions of all the found
- *    beacons/stations except 87D and RM15 were accepted after the comparison of
- *    coordinates. The coordinates of all found and accepted beacons were adopted
- *    as final coordinates."
+ * Worded as the surveyor's Report on Survey template (Dec 2026), e.g.
+ *   "Beacons 102B, 102C, 96C, 97Z, OF2, DB, were found in good order. After comparison of coordinates between
+ *    S.R. 10367, 70/94 and this survey all the found beacons/stations were accepted. The coordinates of all found
+ *    beacons from this survey were adopted as final coordinates."
+ * With exceptions: "... all the found beacons/stations except 87D and RM15 were accepted. The coordinates of all
+ * found and accepted beacons from this survey were adopted as final coordinates."
  *
  * The accepted/rejected split is computed from the s.67(5) comparison result
  * already carried on each FoundBeacon — useFoundBeaconsComparison.ts's
@@ -66,6 +66,16 @@ export function isFoundBeaconRejected(beacon: FoundBeacon): boolean {
   return beacon.discrepancy?.withinTolerance === false || !!beacon.rejectionReason;
 }
 
+/**
+ * How the report cites the original survey: "S.R. 10367, 70/94". A bare number (or list of them) is an S.R.
+ * number; a reference already naming its kind (SR, S.R., GP, Deed ...) is kept, with "SR" written "S.R.".
+ */
+export function srReference(ref: string): string {
+  const r = ref.trim().replace(/^s\.?\s*r\.?\s*(no\.?)?\s*(?=\d)/i, '');
+  if (r !== ref.trim()) return `S.R. ${r}`;
+  return /^\d/.test(r) ? `S.R. ${r}` : r;
+}
+
 /** Compose the full Found Beacons paragraph from comparison-derived data. */
 export function buildFoundBeaconsNarrative(
   reportData: ReportOnSurveyData
@@ -99,19 +109,27 @@ export function buildFoundBeaconsNarrative(
     // "... Beacons A, B and reference marks RM1 from previous survey (SR ...),
     //  were found." — the previous-survey clause qualifies the beacon list, so
     //  it sits before the "were found" clause, matching the report's wording.
+    // The previous survey is named in the comparison sentence ("between S.R. ... and this survey"), not here.
     foundSentence = parts.join(' and ');
-    if (previousSurveySR) foundSentence += ` from previous survey (${previousSurveySR})`;
     const itemCount = beaconNames.length + rmNames.length;
-    foundSentence += itemCount === 1 ? ', was found.' : ', were found.';
+    foundSentence += itemCount === 1 ? ', was found' : ', were found';
+    // "in good order" only when every found beacon's condition was recorded as good (or excellent): the report
+    // does not vouch for a beacon nobody described.
+    if (found.every((b) => b.condition === 'good' || b.condition === 'excellent')) foundSentence += ' in good order';
+    foundSentence += '.';
   }
+
+  // "between S.R. 10367, 70/94 and this survey": the original survey(s) the comparison was made against.
+  const between = previousSurveySR ? ` between ${srReference(previousSurveySR)} and this survey` : '';
 
   const rejectedNames = rejectedFound.map((b) => b.beaconId.trim()).filter((n) => n.length > 0);
   let comparisonSentence = rejectedNames.length
-    ? `After comparison, positions of all the found beacons/stations except ${joinNatural(rejectedNames)} were accepted after the comparison of coordinates.`
-    : 'After comparison, positions of all the found beacons/stations were accepted after the comparison of coordinates.';
+    ? `After comparison of coordinates${between} all the found beacons/stations except ${joinNatural(rejectedNames)} were accepted.`
+    : `After comparison of coordinates${between} all the found beacons/stations were accepted.`;
 
-  let adoptionSentence =
-    'The coordinates of all found and accepted beacons were adopted as final coordinates.';
+  let adoptionSentence = rejectedNames.length
+    ? 'The coordinates of all found and accepted beacons from this survey were adopted as final coordinates.'
+    : 'The coordinates of all found beacons from this survey were adopted as final coordinates.';
 
   // A comparison of co-ordinates that could not decide must not read as an acceptance. Worked out again from the
   // compared co-ordinates (as the Beacon Comparison section prints it), not from each beacon's saved flag, which
@@ -129,7 +147,7 @@ export function buildFoundBeaconsNarrative(
       const lines = verdict.unresolved.map((l) => `${l.from} - ${l.to}`);
       const others = found.map((b) => b.beaconId.trim()).filter((n) => n && !ends.includes(n) && !rejectedNames.includes(n));
       comparisonSentence = (others.length
-        ? `After comparison, positions of ${joinNatural(others)} were accepted after the comparison of coordinates. `
+        ? `After comparison of coordinates${between}, the positions of ${joinNatural(others)} were accepted. `
         : '')
         + `The ${lines.length === 1 ? 'line' : 'lines'} ${joinNatural(lines)} ${lines.length === 1 ? 'exceeds' : 'exceed'} SI 727 Second Schedule para 7(5); `
         + `which of ${joinNatural(ends)} moved is not shown by the comparison, and ${ends.length === 1 ? 'its position is' : 'their positions are'} not yet accepted.`;

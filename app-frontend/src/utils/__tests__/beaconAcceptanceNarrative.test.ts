@@ -51,13 +51,13 @@ describe('buildFoundBeaconsNarrative', () => {
     );
 
     expect(narrative.foundSentence).toBe(
-      'Beacons 86B, 86C, 87A, 87B, 87C, 87D, 88X2 and reference marks RM15 and RM16 from previous survey (SR 11418), were found.',
+      'Beacons 86B, 86C, 87A, 87B, 87C, 87D, 88X2 and reference marks RM15 and RM16, were found.',
     );
     expect(narrative.comparisonSentence).toBe(
-      'After comparison, positions of all the found beacons/stations except 87D and RM15 were accepted after the comparison of coordinates.',
+      'After comparison of coordinates between S.R. 11418 and this survey all the found beacons/stations except 87D and RM15 were accepted.',
     );
     expect(narrative.adoptionSentence).toBe(
-      'The coordinates of all found and accepted beacons were adopted as final coordinates.',
+      'The coordinates of all found and accepted beacons from this survey were adopted as final coordinates.',
     );
     expect(narrative.rejectedFound.map((b) => b.beaconId)).toEqual(['87D', 'RM15']);
     expect(narrative.acceptedFound.map((b) => b.beaconId).join(',')).toBe('86B,86C,87A,87B,87C,88X2,RM16');
@@ -70,11 +70,25 @@ describe('buildFoundBeaconsNarrative', () => {
     ]));
     expect(narrative.rejectedFound).toHaveLength(0);
     expect(narrative.comparisonSentence).toBe(
-      'After comparison, positions of all the found beacons/stations were accepted after the comparison of coordinates.',
+      'After comparison of coordinates all the found beacons/stations were accepted.',
     );
+    expect(narrative.adoptionSentence).toBe('The coordinates of all found beacons from this survey were adopted as final coordinates.');
   });
 
-  it('omits "from previous survey" when no SR number is known', () => {
+  // The surveyor's Report on Survey template (Dec 2026).
+  it('reads as the template: "in good order" and the surveys compared', () => {
+    const good = (id: string) => beacon(id, { condition: 'good' });
+    const narrative = buildFoundBeaconsNarrative(reportWith(['102B', '102C', '96C', '97Z', 'OF2', 'DB'].map(good), {
+      beaconComparison: { method: 'tabulation', currentSRNumber: '', originalSRNumber: '10367, 70/94', toleranceThreshold: 0 },
+    } as any));
+    expect(narrative.fullText).toBe('Beacons 102B, 102C, 96C, 97Z, OF2, DB, were found in good order. After comparison of coordinates between '
+      + 'S.R. 10367, 70/94 and this survey all the found beacons/stations were accepted. The coordinates of all found beacons '
+      + 'from this survey were adopted as final coordinates.');
+    // Not vouched for when a beacon's condition was not recorded as good.
+    expect(buildFoundBeaconsNarrative(reportWith([good('1'), beacon('2')])).foundSentence).toBe('Beacons 1, 2, were found.');
+  });
+
+  it('names no previous survey when no SR number is known', () => {
     const narrative = buildFoundBeaconsNarrative(reportWith([beacon('86B')]));
     expect(narrative.foundSentence).toBe('Beacon 86B, was found.');
     expect(narrative.fullText).toContain('adopted as final coordinates');
@@ -84,7 +98,7 @@ describe('buildFoundBeaconsNarrative', () => {
     const narrative = buildFoundBeaconsNarrative(reportWith([
       beacon('86B', { originalData: { coordinates: { y: 1, x: 1 }, srNumber: 'SR 21/2016', source: 'previous-survey' } }),
     ]));
-    expect(narrative.foundSentence).toBe('Beacon 86B from previous survey (SR 21/2016), was found.');
+    expect(narrative.comparisonSentence).toBe('After comparison of coordinates between S.R. 21/2016 and this survey all the found beacons/stations were accepted.');
   });
 
   it('handles a reference-mark-only site', () => {

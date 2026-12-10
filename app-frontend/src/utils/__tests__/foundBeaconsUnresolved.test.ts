@@ -35,7 +35,7 @@ describe('found beacons after a comparison of co-ordinates', () => {
 
   it('still accepts a network that agrees with the original data', () => {
     const n = buildFoundBeaconsNarrative(report(RING))
-    expect(n.comparisonSentence).toBe('After comparison, positions of all the found beacons/stations were accepted after the comparison of coordinates.')
+    expect(n.comparisonSentence).toBe('After comparison of coordinates all the found beacons/stations were accepted.')
     expect(n.adoptionSentence).toMatch(/were adopted as final coordinates/)
   })
 

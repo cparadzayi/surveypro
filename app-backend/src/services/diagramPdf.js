@@ -12,6 +12,7 @@ import {
 } from './diagram/diagramLayout.js'
 import { offsetPolygonPt } from './diagram/offsetPolygon.js'
 import { recordPdfOps } from './diagram/pdfOps.js'
+import { blackInk } from './diagram/blackInk.js'
 import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges, sharesSide, sharedStretch, contactPoints } from './diagram/neighbourBuffer.js'
 import { sharpVertices, insetDenominator, planDetailInset } from './diagram/detailInset.js'
 import { placeVertexLabel } from './diagram/vertexLabel.js'
@@ -205,10 +206,10 @@ function drawTable(doc, layout, table, loLabel, diagramSgNo = '') {
 
 function drawBeaconDescription(doc, layout, groups) {
   const R = layout.beaconDesc
-  // The examiners: the elements are set in the same face as the caption (black ink). A regular weight at this size
-  // prints grayish beside the bold caption, so both are bold and explicitly black.
-  doc.save().fillColor('#000000').font('Helvetica-Bold').fontSize(DIAGRAM_FONTS.beacon).text('Description of Beacons', R.x, R.y)
-  doc.font('Helvetica-Bold').fontSize(DIAGRAM_FONTS.beacon)
+  // The caption and the elements are one face: regular weight, black ink (the surveyor's instruction, Dec 2026;
+  // they were bold). Every label on a diagram is black (diagram/blackInk.js), so the regular weight no longer prints grey.
+  doc.save().fillColor('#000000').font('Helvetica').fontSize(DIAGRAM_FONTS.beacon).text('Description of Beacons', R.x, R.y)
+  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.beacon)
   if (groups.length === 0) {
     doc.text('All          :', R.x, R.y + 11)
   } else if (groups.length === 1) {
@@ -230,7 +231,7 @@ function drawBeaconDescription(doc, layout, groups) {
 const beaconGroupText = (g) => `${g.names}  :  ${g.description}`
 /** How far one description group moves the next down: the 11 pt row, plus each further line it wraps onto. */
 function beaconGroupStep(doc, text, width) {
-  doc.save().font('Helvetica-Bold').fontSize(DIAGRAM_FONTS.beacon)
+  doc.save().font('Helvetica').fontSize(DIAGRAM_FONTS.beacon)
   const extra = doc.heightOfString(text, { width }) - doc.heightOfString('X', { width })
   doc.restore()
   return 11 + Math.max(0, extra)
@@ -1229,7 +1230,8 @@ export async function generateDiagramPDF(options, logger) {
   const bufferPromise = docToBuffer(pdfDoc)
   // Tests (and only tests) ask for the drawing as page-space operations, to hold the DXF to it.
   const recorder = options.recordOps ? recordPdfOps(pdfDoc) : null
-  const doc = recorder ? recorder.doc : pdfDoc
+  // Every label and line in black; outside the recorder so the DXF written from its ops is black too.
+  const doc = blackInk(recorder ? recorder.doc : pdfDoc)
   // Names the part of the diagram being drawn (the DXF puts each part on its own layer). A no-op
   // on a plain PDF document, which has no layers.
   if (!recorder) pdfDoc.layer = function () { return this }

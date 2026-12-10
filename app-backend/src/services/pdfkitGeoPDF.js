@@ -1,5 +1,6 @@
 // FORCE RELOAD: 2026-02-25-21:24 - re-enable retry + relaxed stacker scan - CACHE BUST
 import { recordPdfOps } from "./diagram/pdfOps.js";
+import { blackInk } from "./diagram/blackInk.js";
 import { writeFile, unlink, mkdir } from "fs/promises";
 import { GENERATION_CANCELLED, yieldOrCancel } from '../utils/cancellation.js';
 import { insetTagCandidates } from './pdfkitGeoPDF/insetTagCandidates.js';
@@ -11703,7 +11704,8 @@ async function _generateGeoPDFInner(options, logger) {
 
   // Tests/DXF ask for the drawing as page-space operations; the recorder forwards every call, so the PDF is unchanged.
   const _recorder = options.recordOps ? recordPdfOps(pdfDoc) : null;
-  const doc = _recorder ? _recorder.doc : pdfDoc;
+  // Every label and line in black; outside the recorder so the DXF written from its ops is black too.
+  const doc = blackInk(_recorder ? _recorder.doc : pdfDoc);
   if (!_recorder) pdfDoc.layer = function () { return this; };
 
   // Add georeferencing metadata
@@ -13749,7 +13751,7 @@ async function _generateKeyPlanSheetFromRings(sheets, metadata, logger) {
   const TITLE_H = 32 * MM_TO_PT;
   const FOOTER_H = 12 * MM_TO_PT;
 
-  const doc = new PDFDocument({ size: [KP_W, KP_H], margin: 0 });
+  const doc = blackInk(new PDFDocument({ size: [KP_W, KP_H], margin: 0 }));
   const chunks = [];
   doc.on('data', (c) => chunks.push(c));
 

@@ -141,3 +141,29 @@ describe('placeVertexLabel with the figure and the other beacons (SR 237 stand 9
     expect(b).toEqual(a)
   })
 })
+
+describe('a neighbour\'s name stays in the neighbour (Scenic 1 stand 1344, 1694)', () => {
+  // The figure is a square to the left of x = 100. The neighbour is a thin wedge between the square's right side
+  // and a line from (100, 0) to (130, 100); beyond that line lies another parcel.
+  const figure = [{ px: 0, py: 0 }, { px: 100, py: 0 }, { px: 100, py: 100 }, { px: 0, py: 100 }]
+  const wedge = [{ px: 100, py: 0 }, { px: 130, py: 100 }, { px: 100, py: 100 }]
+  const segments = [[{ px: 100, py: 0 }, { px: 100, py: 100 }], [{ px: 100, py: 0 }, { px: 130, py: 100 }]]
+  const anchor = { px: 100, py: 50 }, centroid = { px: 50, py: 50 }
+  const opts = { beaconR: 0, gap: 1, labelW: 12, labelH: 6, segments, figure }
+  const inside = (pos, ring) => [[pos.x, pos.y], [pos.x + 12, pos.y], [pos.x, pos.y + 6], [pos.x + 12, pos.y + 6]]
+    .every(([x, y]) => {
+      let c = false
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i], b = ring[j]
+        if ((a.py > y) !== (b.py > y) && x < ((b.px - a.px) * (y - a.py)) / (b.py - a.py) + a.px) c = !c
+      }
+      return c
+    })
+  test('without its ring, the first clear box can lie across the neighbour\'s far line', () => {
+    expect(inside(placeVertexLabel(anchor, centroid, opts), wedge)).toBe(false)
+  })
+  test('given its ring, the name is set inside it, where the wedge is wide enough', () => {
+    const pos = placeVertexLabel(anchor, centroid, { ...opts, within: wedge })
+    expect(inside(pos, wedge)).toBe(true)
+  })
+})

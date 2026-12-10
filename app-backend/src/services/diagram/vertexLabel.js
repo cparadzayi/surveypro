@@ -58,10 +58,14 @@ function pointInPolygon(p, poly) {
  *   preferred over one outside, however crowded the outside is. Without it, a corner with no clear spot took the
  *   least-crossed box, which could be inside the stand (SR 237 stand 973's E and F, two beacons 1,9 mm apart:
  *   both letters landed in the parcel and read as belonging to it, or to the wrong beacon).
+ * @param {Array<{px:number,py:number}>} [options.within]  the ring the label must stand in: a neighbour's name
+ *   is set inside that neighbour's own parcel. A box reaching out of it is taken only when no box wholly inside it
+ *   exists (Scenic 1 stand 1344: 1694 is a thin wedge beside side A-B, and its name was set across 973's boundary,
+ *   in 973).
  */
 export function placeVertexLabel(vertex, centroid, {
   beaconR = 2.5, labelW = 6, labelH = 8, gap = 2, step = 3, maxSteps = 8, segments = [],
-  fanDeg = 18, fanCount = 5, clearance = 2.2, figure = null, others = null,
+  fanDeg = 18, fanCount = 5, clearance = 2.2, figure = null, others = null, within = null,
 } = {}) {
   // Outward bearing: away from the figure centre.
   const ux = vertex.px - centroid.px
@@ -96,13 +100,16 @@ export function placeVertexLabel(vertex, centroid, {
       h: rect.h + 2 * cl,
     }
     const crossed = segments.reduce((n, [p, q]) => n + (segIntersectsRect(p, q, t) ? 1 : 0), 0)
-    if (!figure || figure.length < 3) return crossed
+    const inWithin = within && within.length >= 3
+    if ((!figure || figure.length < 3) && !inWithin) return crossed
     const probes = [
       { px: rect.x, py: rect.y }, { px: rect.x + rect.w, py: rect.y },
       { px: rect.x, py: rect.y + rect.h }, { px: rect.x + rect.w, py: rect.y + rect.h },
       { px: rect.x + rect.w / 2, py: rect.y + rect.h / 2 },
     ]
-    let n = crossed + (probes.some((q) => pointInPolygon(q, figure)) ? 1000 : 0)
+    let n = crossed + (figure?.length >= 3 && probes.some((q) => pointInPolygon(q, figure)) ? 1000 : 0)
+    // Out of its own parcel it names another (below being in the figure, which is worse still).
+    if (inWithin && !probes.every((q) => pointInPolygon(q, within))) n += 800
     // A letter nearer another beacon than its own reads as that beacon's.
     if (others?.length) {
       const c = probes[4], own = Math.hypot(c.px - vertex.px, c.py - vertex.py)

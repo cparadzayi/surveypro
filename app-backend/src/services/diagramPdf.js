@@ -1380,7 +1380,7 @@ export async function generateDiagramPDF(options, logger) {
         // is): the strip's centre slid toward a corner where the strip is widest (1344 of Scenic 1, pressed
         // against REMA on stand 1694's diagram).
         const mid = tf([(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2])
-        neighbourLabels.push({ anchor: mid, text: String(stand), nb })
+        neighbourLabels.push({ anchor: mid, text: String(stand), nb, ring: nbRingPt })
       }
     }
   }
@@ -1503,10 +1503,11 @@ export async function generateDiagramPDF(options, logger) {
     if (detailInsets.taken.has(nl.nb)) continue
     if (letteredNeighbours.has(normalisedName(nl.text))) continue
     const labelW = doc.widthOfString(nl.text)
-    // Never inside the figure (a short shared stretch, 1344's 7,41 m on stand 973, had its name set in the stand).
+    // Never inside the figure (a short shared stretch, 1344's 7,41 m on stand 973, had its name set in the stand),
+    // and inside the neighbour it names (1694 beside stand 1344 is a thin wedge, and its name had crossed into 973).
     const pos = placeVertexLabel(nl.anchor, subjCentroid, {
       beaconR: 0, gap: 1, labelW, labelH: DIAGRAM_FONTS.label, segments: subjSegs.concat(neighbourSegs, labelObstacles),
-      figure: subjPt,
+      figure: subjPt, within: nl.ring,
     })
     doc.text(nl.text, pos.x, pos.y)
     labelObstacles.push(...boxToSegs({ x: pos.x, y: pos.y, w: labelW, h: DIAGRAM_FONTS.label }))

@@ -117,4 +117,17 @@ describe('sharesSide / sharedStretch: only a parcel sharing a side is a neighbou
     expect(sharesSide([[0, 200], [10, 210], [0, 220], [0, 200]], subj)).toBe(false)
     expect(sharesSide([[7.41, 200], [20, 200], [20, 220], [7.41, 200]], subj)).toBe(false)
   })
+  // Scenic 1, stand 1343 (stored co-ordinates, [x, y] as land_parcels holds them): 1694's 215 m side runs along
+  // A-B within 2 cm, but past A and B it leaves the line through them (6 and 16 cm off at its ends), so the
+  // test that measured the edge's own ends never named 1694.
+  test('a long side running past both corners, slightly askew, is shared over the stretch they share', () => {
+    const s1343 = [[-103469.557, 2176631.444], [-103482.558, 2176669.644], [-103430.508, 2176687.404], [-103417.458, 2176649.211]]
+    const p1694 = [[2176499.202, -103490.745], [2176701.33, -103493.38], [2176497.841, -103423.947], [2176499.202, -103490.745]]
+    const s = sharedStretch(p1694, s1343)
+    expect(s).not.toBeNull()
+    expect(s.length).toBeCloseTo(Math.hypot(-103482.558 + 103469.557, 2176669.644 - 2176631.444), 2)
+    // A side that diverges by more than the tolerance where they overlap is still not shared.
+    const askew = [[0, 0], [0.2, 200], [30, 100], [0, 0]]
+    expect(sharesSide(askew, [[0, 100], [0, 150], [-30, 150], [-30, 100]])).toBe(false)
+  })
 })

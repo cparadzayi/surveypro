@@ -130,8 +130,8 @@ export function touchesSubject(neighbourRing, subjectYX, tol = 0.05) {
 
 /**
  * Is this neighbour directly contiguous with the subject: does it share a SIDE (a stretch of boundary longer
- * than `minLen` metres), not merely a corner? Two sides share a stretch when both ends of one lie within `tol`
- * of the other's line and their extents along it overlap. Only such a parcel gets offshoots and a name on the
+ * than `minLen` metres), not merely a corner? Two sides share a stretch where their extents along the side overlap
+ * and, over that overlap, the neighbour's edge lies within `tol` of the side. Only such a parcel gets offshoots and a name on the
  * diagram: one meeting the figure at a corner, or standing off it, is not a neighbour of the figure (Scenic 1,
  * stand 1694: 1344 meets it at REMA only and 1345 stands 7,41 m off, and a detail inset at REMA named both).
  * `neighbourRing` is raw GeoJSON, `subjectYX` a normalized [y,x] ring.
@@ -158,9 +158,17 @@ export function sharedStretch(neighbourRing, subjectYX, tol = 0.05, minLen = 0.0
     const off = (p) => Math.abs((p[0] - a[0]) * ux - (p[1] - a[1]) * uy)
     for (let j = 0; j < nb.length; j++) {
       const p = nb[j], q = nb[(j + 1) % nb.length]
-      if (off(p) > tol || off(q) > tol) continue
-      const t0 = Math.max(0, Math.min(along(p), along(q))), t1 = Math.min(L, Math.max(along(p), along(q)))
-      if (t1 - t0 > minLen && (!best || t1 - t0 > best.length)) {
+      const sp = along(p), sq = along(q)
+      if (Math.abs(sq - sp) <= minLen) continue
+      const t0 = Math.max(0, Math.min(sp, sq)), t1 = Math.min(L, Math.max(sp, sq))
+      if (!(t1 - t0 > minLen)) continue
+      // The neighbour's edge must lie on the side over the stretch they share, measured at that stretch's ends
+      // (as app-shared/abutters.js does), not at the edge's own ends: a long edge running past both corners
+      // diverges from the side's line beyond them. Scenic 1, stand 1343: 1694's 215 m side runs along A-B
+      // within 2 cm, but its far ends are 6 and 16 cm off the line through A and B, so 1694 was not named.
+      const at = (t) => { const k = (t - sp) / (sq - sp); return [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k] }
+      if (off(at(t0)) > tol || off(at(t1)) > tol) continue
+      if (!best || t1 - t0 > best.length) {
         best = { from: [a[0] + uy * t0, a[1] + ux * t0], to: [a[0] + uy * t1, a[1] + ux * t1], length: t1 - t0 }
       }
     }

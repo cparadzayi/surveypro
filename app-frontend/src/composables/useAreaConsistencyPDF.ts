@@ -20,6 +20,7 @@ import { listCoordinatePoints } from '@/services/spatial';
 import { isGenericFallbackName, findBeaconNameBySpatialMatch } from '@/utils/beaconNameMatch';
 import { formatDateDDMMYYYY } from '@/utils/dateFormat';
 import { bankersRound as sharedBankersRound } from '@/utils/dms';
+import { CalculationsPart1Generator } from '@/utils/calculations-part1';
 
 // Cache for coordinate points to avoid repeated API calls
 let cachedCoordinatePoints: any[] | null = null;
@@ -265,7 +266,7 @@ function prepareTraverseData(
 const TABLE_WIDTH = 188;   // the column widths below, summed: 11 mm either side on A4
 
 const LAYOUT = {
-  topMargin: 10,
+  topMargin: 22,           // under the System line stamped at the head of every page
   bottomMargin: 15,        // clear of the page number the merge stamps near the foot
   rowHeight: 5,            // 10 pt text is 3.5 mm; the baseline sits 3.7 mm down the row
   textBaseline: 3.7,
@@ -489,7 +490,9 @@ export async function generateAreaConsistencyPDF(
     clearance: number;
     parcelId: string;
   }>,
-  coordinatePoints?: any[]
+  coordinatePoints?: any[],
+  /** The Lo system (central meridian), stated at the head of every page as the Calculations state it. */
+  loZone?: number | string | null,
 ): Promise<{ merged: Uint8Array; areasOnly: Blob } | void> {
   // The remainder is what is left of the parent property once the stands are
   // taken out. It is not itself a surveyed stand, so it has no place in a
@@ -632,6 +635,9 @@ export async function generateAreaConsistencyPDF(
     // (Available in backend response for programmatic use if needed)
   });
   
+  // The system the co-ordinates are on, at the head of every page, as on the Calculations pages.
+  CalculationsPart1Generator.stampSystem(doc, loZone);
+
   // Handle PDF output and page numbering
   if (calculationsPart1PDF) {
     // Areas as its own document (independent retrieval) — captured before the merge.

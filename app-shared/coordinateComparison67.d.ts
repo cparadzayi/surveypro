@@ -35,3 +35,17 @@ export function compareCoordinates67(
   opts?: { exempt?: Iterable<string>; sideways?: boolean },
 ): ComparisonResult67
 export function comparisonConclusion(result: ComparisonResult67): string
+export interface MostProbableKept67 { name: string; yS: number; xS: number; yF: number; xF: number; resY: number; resX: number; residual: number }
+export interface MostProbablePosition67 { name: string; yH: number; xH: number; yP: number; xP: number; yS: number; xS: number; dY: number; dX: number; distance: number }
+export interface MostProbableResult67 {
+  /** The rigid fit's swing (seconds), positive as the comparison's. */
+  swingSec: number
+  /** Survey co-ordinates = shift + the original co-ordinates turned through the swing. */
+  shift: { dY: number; dX: number }
+  kept: MostProbableKept67[]
+  positions: MostProbablePosition67[]
+}
+export function mostProbablePositions(
+  points: { name: string; yH: number; xH: number; yS: number; xS: number }[],
+  setAside: Iterable<string>,
+): MostProbableResult67 | null

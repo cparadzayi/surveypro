@@ -5816,6 +5816,7 @@ async function generateComprehensivePDF() {
       partyWalls,
       connectingData: connectingDataForCalculations(),
       alignment,
+      loZone: config.value.centralMeridian,
       ...(comparisonAnnexure ? { comparisonMethodInAnnexure: 'Annexure A' } : {}),
       surveyPoints: surveyPoints,
       adjustedCoordinates: adjustedCoordinates,

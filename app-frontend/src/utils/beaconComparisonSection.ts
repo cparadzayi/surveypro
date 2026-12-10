@@ -12,7 +12,8 @@ import type { ReportOnSurveyData } from '../types/cadastral';
 import { computeExtent, pickSketchScale, makeSketchTransform, midpointOffset } from './beaconComparisonSketchLayout';
 import { formatDMS } from './surveyMath.js';
 import {
-  compareCoordinates67, comparisonConclusion, PARA_7_5_K, type ComparisonResult67,
+  compareCoordinates67, comparisonConclusion, PARA_7_5_K, mostProbablePositions, type ComparisonResult67,
+  type MostProbableResult67,
 } from '../../../app-shared/coordinateComparison67';
 
 /** Layout state threaded through the renderer; `y` is mutated as content is emitted. */
@@ -578,4 +579,18 @@ function renderBeaconComparisonSketch(
     cursor.margin, cursor.y,
   );
   cursor.y += cursor.lineHeight + 3;
+}
+
+/**
+ * The most probable position of each beacon the record's Beacon Comparison sets aside (for the Calculations),
+ * judged as the section judges it: null when the comparison is not a comparison of co-ordinates, sets nothing
+ * aside, or cannot single a beacon out.
+ */
+export function setAsideMostProbable(reportData: ReportOnSurveyData | null | undefined): MostProbableResult67 | null {
+  const comparison = reportData?.beaconComparison;
+  if (!reportData || !comparison || !isCoordinateComparison(comparison)) return null;
+  const points = comparisonPoints(reportData);
+  const judged = compareCoordinates67(points, comparisonClass(comparison), comparisonOptions(comparison));
+  if (!judged.setAside.length) return null;
+  return mostProbablePositions(points, judged.setAside);
 }

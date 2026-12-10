@@ -124,6 +124,8 @@ export interface ComprehensiveDocumentData {
   comparisonMethodInAnnexure?: string;
   /** SI 727 para (5) on-line results, printed after the connecting data. */
   alignment?: AlignmentResult[];
+  /** The Lo system (central meridian); the Calculations state it on every page. */
+  loZone?: number | string | null;
 
   // Survey Points
   surveyPoints: SurveyPoint[];
@@ -217,6 +219,7 @@ export class ComprehensiveDocumentGenerator {
       partyWalls: data.partyWalls,
       connectingData: data.connectingData,
       alignment: data.alignment,
+      loZone: data.loZone,
       comparisonMethodInAnnexure: data.comparisonMethodInAnnexure
     });
     

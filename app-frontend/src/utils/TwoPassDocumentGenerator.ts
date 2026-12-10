@@ -42,6 +42,7 @@ import {
   generateBeaconComparisonReportPDF,
   type BeaconComparisonReportOptions,
 } from './beaconComparisonReportGenerator'
+import { setAsideMostProbable } from './beaconComparisonSection'
 
 export interface TwoPassDocumentData {
   surveyPoints: SurveyPoint[]
@@ -65,6 +66,8 @@ export interface TwoPassDocumentData {
   comparisonMethodInAnnexure?: string
   /** SI 727 para (5): new beacons on the parent boundary, with their displacement from it. */
   alignment?: AlignmentResult[]
+  /** The Lo system (central meridian); the Calculations state it on every page. */
+  loZone?: number | string | null
 }
 
 export interface TwoPassDocumentResult {
@@ -381,6 +384,7 @@ export class TwoPassDocumentGenerator {
       fieldBookPageMap,
       data.connectingData || [],
       data.alignment || [],
+      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData) },
     ) as CalculationsPart1Result
     
     // Extract page count and point page map from the generated PDF
@@ -602,6 +606,7 @@ export class TwoPassDocumentGenerator {
       fieldBookPageMap,
       data.connectingData || [],
       data.alignment || [],
+      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData) },
     ) as any // Result is CalculationsPart1Result when measureOnly = false
     
     return result.pdf

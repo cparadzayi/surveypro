@@ -7517,7 +7517,10 @@ async function regenerateCalculationsPart1WithAreas() {
     
     // Generate Calculations Part 1 PDF
     const generator = new CalculationsPart1Generator();
-    const result = await generator.generateCalculationsPart1PDF(surveyPoints, surveyorInfo);
+    const result = await generator.generateCalculationsPart1PDF(
+      surveyPoints, surveyorInfo, undefined, false, [], {}, undefined, [], [],
+      { loZone: workflowState?.projectInfo?.centralMeridian },
+    );
     if (!('pdf' in result)) {
       throw new Error('Calculations Part 1 generation returned measurement mode output unexpectedly');
     }
@@ -8601,6 +8604,7 @@ async function exportAreaConsistencyPDF() {
       // Optional: adds the calibration page to the field book when one was
       // imported at the CSV step; undefined leaves the document as before.
       siteCalibration: siteCalibrationFrom(workflowState),
+      loZone: workflowState?.projectInfo?.centralMeridian,
       surveyPoints: surveyPoints,
       adjustedCoordinates: adjustedCoordinates,
       projectControlPoints: controlPoints,
@@ -8720,6 +8724,7 @@ async function generateComprehensivePDF(
       projectName,
       projectId: workflowState?.projectInfo?.projectId,  // Added for coordinate point fetching
       lastDisplayedPageNumber,
+      loZone: workflowState?.projectInfo?.centralMeridian,
       beaconLabels: beaconLabels.value.map((bl) => ({
         parcelId: bl.parcelId,
         label: bl.displayLabel,
@@ -8880,7 +8885,9 @@ async function generatePDF(computedParcels: Parcel[], calculationsPart1PDF?: Fil
       projectName, 
       calculationsPart1PDF,
       undefined,  // lastDisplayedPageNumber (not used in this call)
-      beaconLabels.value  // ✅ Pass intelligent beacon labels for suffix display
+      beaconLabels.value,  // ✅ Pass intelligent beacon labels for suffix display
+      undefined,
+      workflowState?.projectInfo?.centralMeridian,
     );
     
     // If merged PDF bytes returned, ask user what to do with it

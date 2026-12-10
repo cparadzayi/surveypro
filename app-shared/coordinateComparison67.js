@@ -236,3 +236,61 @@ export function comparisonConclusion(result) {
   }
   return parts.join(' ')
 }
+
+/**
+ * The most probable position of each beacon set aside: its original co-ordinates carried onto this survey by
+ * the common shift and swing of the beacons adopted (a rigid fit of their original co-ordinates onto the
+ * survey's, no change of scale, the same fit the comparison uses). Where the original co-ordinates are on another
+ * system, the shift is that system's offset; the swing and the beacons' fit are unchanged.
+ *
+ * The adopted beacons' own differences from the fit (`kept[].residual`) are what the fit could not explain, and
+ * are given as the measure of how well the position is known; no limit is applied to them.
+ *
+ * @param {{name:string,yH:number,xH:number,yS:number,xS:number}[]} points
+ * @param {Iterable<string>} setAside  the beacons whose positions are wanted (normally `compareCoordinates67(...).setAside`)
+ * @returns {null | {
+ *   swingSec: number, shift: {dY:number,dX:number},
+ *   kept: {name:string,yS:number,xS:number,yF:number,xF:number,resY:number,resX:number,residual:number}[],
+ *   positions: {name:string,yH:number,xH:number,yP:number,xP:number,yS:number,xS:number,dY:number,dX:number,distance:number}[]
+ * }}  null when fewer than two beacons are adopted or none is set aside
+ */
+export function mostProbablePositions(points, setAside) {
+  const pts = (points ?? []).filter((p) => [p.yH, p.xH, p.yS, p.xS].every(Number.isFinite))
+  const out = new Set(setAside ?? [])
+  const kept = pts.filter((p) => !out.has(p.name))
+  const wanted = pts.filter((p) => out.has(p.name))
+  if (kept.length < 2 || !wanted.length) return null
+
+  const m = kept.length
+  const cH = { y: kept.reduce((s, p) => s + p.yH, 0) / m, x: kept.reduce((s, p) => s + p.xH, 0) / m }
+  const cS = { y: kept.reduce((s, p) => s + p.yS, 0) / m, x: kept.reduce((s, p) => s + p.xS, 0) / m }
+  let dot = 0, cross = 0
+  for (const p of kept) {
+    const hy = p.yH - cH.y, hx = p.xH - cH.x, sy = p.yS - cS.y, sx = p.xS - cS.x
+    dot += hy * sy + hx * sx
+    cross += hy * sx - hx * sy
+  }
+  const swing = Math.atan2(cross, dot)
+  const cos = Math.cos(swing), sin = Math.sin(swing)
+  const carry = (yH, xH) => {
+    const hy = yH - cH.y, hx = xH - cH.x
+    return { y: cS.y + hy * cos - hx * sin, x: cS.x + hy * sin + hx * cos }
+  }
+
+  return {
+    swingSec: swing * 206264.806,
+    // The translation of the original origin: where (0, 0) of the original data lands, less nothing -- i.e. the
+    // survey co-ordinates = shift + rotated original co-ordinates.
+    shift: (() => { const o = carry(0, 0); return { dY: o.y, dX: o.x } })(),
+    kept: kept.map((p) => {
+      const f = carry(p.yH, p.xH)
+      const resY = p.yS - f.y, resX = p.xS - f.x
+      return { name: p.name, yS: p.yS, xS: p.xS, yF: f.y, xF: f.x, resY, resX, residual: Math.hypot(resY, resX) }
+    }),
+    positions: wanted.map((p) => {
+      const f = carry(p.yH, p.xH)
+      const dY = p.yS - f.y, dX = p.xS - f.x
+      return { name: p.name, yH: p.yH, xH: p.xH, yP: f.y, xP: f.x, yS: p.yS, xS: p.xS, dY, dX, distance: Math.hypot(dY, dX) }
+    }),
+  }
+}

@@ -8,6 +8,17 @@ import { isCalculatedPoint } from './calculatedPoint'
 import { formatDateDDMMYYYY } from './dateFormat'
 import type { ConnectingDataRow } from '../views/modules/cadastral-standard/connections'
 import type { AlignmentResult } from '../../../app-shared/beaconAlignment'
+import type { MostProbableResult67 } from '../../../app-shared/coordinateComparison67'
+import { bankersRound } from './dms'
+import { loSystemPhrase } from './reportOnSurveyNarrativeGenerator'
+
+/** What the Calculations state beyond their own computations. */
+export interface CalculationsExtras {
+  /** The Lo system (central meridian) the survey is co-ordinated on; printed at the head of every page. */
+  loZone?: number | string | null
+  /** The most probable position of each beacon the Beacon Comparison set aside (mostProbablePositions). */
+  mostProbable?: MostProbableResult67 | null
+}
 
 // Survey point interface for calculations
 export interface SurveyPoint {
@@ -175,6 +186,7 @@ export class CalculationsPart1Generator {
     fieldBookPageMap?: Record<string, string>,
     connectingData: ConnectingDataRow[] = [],
     alignment: AlignmentResult[] = [],
+    extras: CalculationsExtras = {},
   ): Promise<CalculationsPart1Result | CalculationsMeasurement> {
     // Set the starting page for this generation
     this.currentPage = startingPage;
@@ -198,6 +210,7 @@ export class CalculationsPart1Generator {
 
       // ⭐ CRITICAL: Reset calculations page lookup BEFORE generation
       this.calculationsPageLookup = {};
+      this.lowTitlePages = new Set();
       
       // Add combined points table
   const lookupStore = useSurveyLookupStore();
@@ -223,6 +236,8 @@ export class CalculationsPart1Generator {
       this.generateConnectingDataPages(pdf, connectingData);
       // SI 727 para (5): each new beacon on the parent boundary, with its displacement from the line.
       this.generateAlignmentPages(pdf, alignment);
+      // Beacon Comparison: where each beacon set aside most probably stands, from the beacons adopted.
+      this.generateMostProbablePages(pdf, extras.mostProbable ?? null);
 
       // Note: Coordinate List is generated separately by CoordinateListGenerator;
 
@@ -256,6 +271,10 @@ export class CalculationsPart1Generator {
       }
       
       const actualPageCount = pdf.getNumberOfPages()
+      // The system the co-ordinates are on, at the head of every page (the empty first page is gone by now).
+      // The co-ordinate table sets its title 10 mm lower: the line goes on that title's baseline there. Page numbers
+      // here are counted before the empty first page was deleted, hence the + 1.
+      CalculationsPart1Generator.stampSystem(pdf, extras.loZone, (page) => (this.lowTitlePages.has(page + 1) ? 25 : undefined))
       console.log(`[CalculationsPart1] 📄 Final page count: ${actualPageCount} pages`)
       
       return {
@@ -425,6 +444,7 @@ export class CalculationsPart1Generator {
       pdf.text(pageNumText, pdf.internal.pageSize.getWidth() - this.options.marginRight - pageNumWidth, 20);
       pdf.setFontSize(14);
       pdf.text('CALCULATIONS', this.options.marginLeft, 25);
+      this.lowTitlePages.add(pdf.getNumberOfPages());
       let yPosition = 40;
       pdf.setFontSize(10);
       pdf.text('ID', this.options.marginLeft, yPosition);
@@ -1111,6 +1131,116 @@ export class CalculationsPart1Generator {
   }
 
   /**
+   * "System Lo 29°" at the head of every page, centred on the title line: the co-ordinates on these pages mean
+   * nothing without the system they are on. Nothing is printed when the zone is not a valid Lo zone.
+   */
+  static stampSystem(
+    pdf: jsPDF,
+    loZone: number | string | null | undefined,
+    /** The baseline (mm) of a page whose title is not on the usual line; undefined keeps the usual one. */
+    baselineOf: (page: number) => number | undefined = () => undefined,
+  ): void {
+    const lo = loSystemPhrase(loZone);
+    if (!lo) return;
+    const pages = pdf.getNumberOfPages();
+    for (let i = 1; i <= pages; i++) {
+      pdf.setPage(i);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.text(`System ${lo}`, pdf.internal.pageSize.getWidth() / 2, baselineOf(i) ?? FIELD_BOOK_LAYOUT.titleY, { align: 'center' });
+    }
+  }
+
+  /**
+   * MOST PROBABLE POSITION of each beacon the Beacon Comparison set aside: its original co-ordinates carried onto
+   * this survey by the common shift and swing of the beacons adopted (a rigid fit, no change of scale). The
+   * adopted beacons' differences from that fit are printed with it, as the measure of how well the position is
+   * known; no limit is applied to them (SI 727 states none). Figures to 2 dp, banker's rounding, as the
+   * Co-ordinate List.
+   */
+  private generateMostProbablePages(pdf: jsPDF, mp: MostProbableResult67 | null): void {
+    if (!mp || !mp.positions.length) return;
+    const left = this.options.marginLeft;
+    const width = pdf.internal.pageSize.getWidth() - left - this.options.marginRight;
+    const bottomY = 275;
+    const c2 = (v: number) => signedCoordinate(bankersRound(v, 2), 2);
+    let y = 0;
+    const newPage = (continued: boolean) => {
+      pdf.addPage();
+      this.addPageNumber(pdf, this.currentPage);
+      this.currentPage++;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(14);
+      pdf.text('CALCULATIONS', left, FIELD_BOOK_LAYOUT.titleY);
+      pdf.setFontSize(11);
+      pdf.text(continued ? 'Most probable position of beacons set aside (continued)'
+        : 'Most probable position of beacons set aside', left, FIELD_BOOK_LAYOUT.titleY + 8);
+      y = FIELD_BOOK_LAYOUT.titleY + 17;
+    };
+    const room = (h: number) => { if (y + h > bottomY) newPage(true); };
+
+    newPage(false);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    const swing = mp.swingSec;
+    const intro = 'The Beacon Comparison (SI 727 section 67(5)) set aside the beacons below. The original co-ordinates of '
+      + 'each are carried onto this survey by the common shift and swing of the found beacons adopted: a rigid fit of '
+      + 'their original co-ordinates onto this survey\'s, with no change of scale. The adopted beacons\' differences '
+      + 'from the fit show how well the position is known; SI 727 sets no limit on them.';
+    for (const line of pdf.splitTextToSize(intro, width)) { pdf.text(line, left, y); y += 4.5; }
+    y += 2;
+    pdf.text(`Swing ${swing >= 0 ? '+' : '-'}${Math.abs(swing).toFixed(1)}"    Shift  dY ${c2(mp.shift.dY)}   dX ${c2(mp.shift.dX)}`
+      + '    (survey = shift + original turned through the swing)', left, y);
+    y += 9;
+
+    // The beacons adopted, and how closely the fit carries each onto its surveyed position.
+    const cols = [0, 20, 48, 78, 106, 136, 152];
+    room(14 + mp.kept.length * 5.5);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10);
+    pdf.text('Beacons adopted', left, y);
+    y += 6;
+    pdf.setFontSize(9);
+    ['Beacon', 'Survey Y', 'Survey X', 'Carried Y', 'Carried X', 'dY', 'dX'].forEach((h, i) => pdf.text(h, left + cols[i], y));
+    pdf.text('Diff. m', left + width, y, { align: 'right' });
+    pdf.setDrawColor(180);
+    pdf.line(left, y + 1.5, left + width, y + 1.5);
+    pdf.setDrawColor(0);
+    pdf.setFont('helvetica', 'normal');
+    y += 6;
+    for (const k of mp.kept) {
+      room(5.5);
+      [k.name, c2(k.yS), c2(k.xS), c2(k.yF), c2(k.xF), c2(k.resY), c2(k.resX)].forEach((t, i) => pdf.text(t, left + cols[i], y));
+      pdf.text(bankersRound(k.residual, 2).toFixed(2), left + width, y, { align: 'right' });
+      y += 5.5;
+    }
+    y += 6;
+
+    // Each beacon set aside: original, most probable, as found, and the difference.
+    for (const p of mp.positions) {
+      room(36);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.text(p.name, left, y);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      const row = (label: string, a: string, b: string, dy: number) => {
+        pdf.text(label, left + 4, y + dy);
+        pdf.text(a, left + 48, y + dy);
+        pdf.text(b, left + 90, y + dy);
+      };
+      row('Original', `Y ${c2(p.yH)}`, `X ${c2(p.xH)}`, 6);
+      pdf.setFont('helvetica', 'bold');
+      row('Most probable position', `Y ${c2(p.yP)}`, `X ${c2(p.xP)}`, 11);
+      pdf.setFont('helvetica', 'normal');
+      row('As found', `Y ${c2(p.yS)}`, `X ${c2(p.xS)}`, 16);
+      row('As found - most probable', `dY ${c2(p.dY)}`, `dX ${c2(p.dX)}`, 21);
+      pdf.text(`Distance ${bankersRound(p.distance, 2).toFixed(2)} m`, left + 132, y + 21);
+      y += 31;
+    }
+  }
+
+  /**
    * Generate Found Beacons section (matching template format)
    */
   private generateFoundBeaconsSection(
@@ -1345,6 +1475,8 @@ export class CalculationsPart1Generator {
    * This is populated during generation as we track actual page numbers
    */
   private calculationsPageLookup: Record<string, number> = {};
+  /** Pages (counted with the initial empty page) whose CALCULATIONS title is set at 25 mm, not 15. */
+  private lowTitlePages = new Set<number>();
   
   private createCalculationsPageLookup(surveyPoints: SurveyPoint[]): Record<string, number> {
     // Return the lookup that was populated during generation

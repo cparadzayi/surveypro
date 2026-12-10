@@ -62,6 +62,8 @@ export interface ComprehensivePDFOptions {
   shouldCancel?: () => boolean
   /** Called once, just before the first write, so a UI can stop offering Cancel. */
   onSaveStart?: () => void
+  /** The Lo system (central meridian), stated on every Area & Consistency page; defaults to narrativeOptions.loZone. */
+  loZone?: number | string | null
 }
 
 export interface ComprehensivePDFResult {
@@ -211,7 +213,8 @@ export async function generateComprehensiveLatestPDF(
     plans,
     annexures,
     shouldCancel,
-    onSaveStart
+    onSaveStart,
+    loZone = narrativeOptions?.loZone ?? null,
   } = options
   const cancelResult: ComprehensivePDFResult = { success: false, cancelled: true }
   const stopRequested = () => shouldCancel?.() === true
@@ -245,7 +248,8 @@ export async function generateComprehensiveLatestPDF(
       calcPart1Blob,
       lastDisplayedPageNumber,
       beaconLabels,
-      coordinatePoints  // Pass coordinate points for spatial matching
+      coordinatePoints,  // Pass coordinate points for spatial matching
+      loZone,
     )
 
     if (stopRequested()) return cancelResult

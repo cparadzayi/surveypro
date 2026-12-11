@@ -472,6 +472,34 @@
                 ⬇ Sample calibration file (XML)
               </a>
             </div>
+            <p v-if="calibrationSharedNote" class="mt-2 text-xs text-gray-600 italic">{{ calibrationSharedNote }}</p>
+
+            <!-- A survey observed on another survey's calibration of the same site (SR 237 on SR 236's) reuses
+                 that survey's saved calibration instead of loading the Trimble file again. -->
+            <div v-if="otherCalibrations.length" class="mt-4 pt-3 border-t border-gray-100">
+              <label for="shared-calibration-select" class="block text-xs font-medium text-gray-700">
+                Same site as another survey? Use its calibration
+              </label>
+              <div class="mt-1 flex items-center gap-2">
+                <select
+                  id="shared-calibration-select"
+                  v-model="sharedCalibrationProjectId"
+                  class="flex-1 min-w-0 border border-gray-300 rounded-md text-sm px-2 py-1.5"
+                >
+                  <option :value="null">Choose a survey…</option>
+                  <option v-for="o in otherCalibrations" :key="o.projectId" :value="o.projectId">
+                    {{ o.srNumber ? `S.R. ${o.srNumber} - ` : '' }}{{ o.projectName }} ({{ o.calibration.pairs.map((p) => p.pointId).join(', ') }})
+                  </option>
+                </select>
+                <button
+                  @click="useSharedCalibration"
+                  :disabled="!sharedCalibrationProjectId || !selectedProjectId"
+                  class="shrink-0 px-3 py-1.5 text-sm font-medium rounded-md border border-blue-300 text-blue-700 bg-white hover:bg-blue-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Use this calibration
+                </button>
+              </div>
+            </div>
           </div>
 
           <!-- Showing the report's own numbers, not just a count: the point of
@@ -1441,7 +1469,7 @@ import { buildBeaconRepairPlan, runBeaconRepair, describeRepairResult, renameWor
 import { planCoordinateRefresh, refreshWorkflowCoordinateCopies } from './parcelSnapshotRefresh';
 import { areaCompute } from '../../../services/compute';
 import { useParcelsStore } from '../../../stores/parcels';
-import { parseCalibrationReport, planCalibrationSelection, MIN_CONTROL_POINTS, localControlFrom, localControlToRegistryRows } from '../../../utils/siteCalibration';
+import { parseCalibrationReport, planCalibrationSelection, MIN_CONTROL_POINTS, localControlFrom, localControlToRegistryRows, shareCalibration, sharedCalibrationNote, type SiteCalibration } from '../../../utils/siteCalibration';
 import { generateCalibrationReportPDF } from '../../../utils/calibration-pdf';
 import { calibrationCsv, SAMPLE_CALIBRATION_URL } from '../../../utils/siteCalibrationExport';
 import CSVReimportDialog from '../../../components/cadastral/CSVReimportDialog.vue';
@@ -1541,6 +1569,10 @@ const isGenerating = ref(false);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const calibrationInputRef = ref<HTMLInputElement | null>(null);
 const calibrationError = ref<string>('');
+/** The surveyor's other surveys with a saved calibration, offered for reuse on the same site. */
+const otherCalibrations = ref<Array<{ projectId: number; projectName: string; srNumber: string | null; calibration: SiteCalibration }>>([]);
+const sharedCalibrationProjectId = ref<number | null>(null);
+const calibrationSharedNote = computed(() => sharedCalibrationNote(workflowState.documents.siteCalibration));
 
 // ✅ Phase 1: CSV Template & Format Guide
 const showFormatGuide = ref(false);
@@ -3318,6 +3350,41 @@ async function clearSiteCalibration() {
 }
 
 const isSavingCalibrationStep = ref(false);
+
+// Offered whenever the step is open, for the project now open.
+watch([() => workflowState.currentStep, selectedProjectId], ([step]) => {
+  if (step === 'site-calibration') void loadOtherCalibrations();
+}, { immediate: true });
+
+/** Load the surveyor's other surveys that hold a calibration (this one left out). */
+async function loadOtherCalibrations() {
+  try {
+    const { data } = await api.get('/survey-projects/site-calibrations');
+    otherCalibrations.value = (data?.calibrations ?? []).filter((o: any) => o.projectId !== selectedProjectId.value);
+  } catch (err) {
+    otherCalibrations.value = [];
+    console.warn('⚠️ Could not list other surveys\' calibrations:', err);
+  }
+}
+
+/**
+ * Use another survey's saved calibration for this survey, as when both were observed on one calibration of the
+ * same site (SR 237 on SR 236's). The copy is saved as this survey's own and marked with where it came from, which
+ * the calibration report and the field book print.
+ */
+async function useSharedCalibration() {
+  const src = otherCalibrations.value.find((o) => o.projectId === sharedCalibrationProjectId.value);
+  if (!src) return;
+  calibrationError.value = '';
+  const calibration = shareCalibration(src.calibration, { projectId: src.projectId, projectName: src.projectName, srNumber: src.srNumber });
+  const result = await setSiteCalibration(calibration);
+  if (!result.saved) {
+    notifyWarning(`The calibration is shown but was not saved: ${result.reason}.`, { title: 'Calibration not saved', sticky: true });
+    return;
+  }
+  sharedCalibrationProjectId.value = null;
+  void persistCalibrationReport(calibration);
+}
 
 /**
  * Select, and save, the control points the loaded calibration names. Needs the project's Lo zone (the

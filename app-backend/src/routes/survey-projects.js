@@ -381,6 +381,31 @@ export default async function surveyProjectRoutes(fastify, options) {
     }
   })
 
+  // The surveyor's surveys that hold a saved GNSS site calibration, with the calibration itself, so a survey on
+  // the same site can reuse it (SR 237 was observed on SR 236's calibration). Their own schema only: the list is
+  // scoped by request.db's search_path like every other read here.
+  fastify.get('/site-calibrations', {
+    preHandler: [fastify.authenticate, authenticateWithSchema, requireSchema]
+  }, async (request, reply) => {
+    try {
+      const { rows } = await request.db.query(
+        `SELECT id, name, sr_no,
+                workflow_state->'step_data'->'site-calibration'->'site_calibration' AS calibration
+           FROM survey_projects
+          WHERE jsonb_typeof(workflow_state->'step_data'->'site-calibration'->'site_calibration'->'pairs') = 'array'
+            AND jsonb_array_length(workflow_state->'step_data'->'site-calibration'->'site_calibration'->'pairs') > 0
+          ORDER BY sr_no NULLS LAST, name`
+      )
+      return {
+        ok: true,
+        calibrations: rows.map((r) => ({ projectId: r.id, projectName: r.name, srNumber: r.sr_no ?? null, calibration: r.calibration })),
+      }
+    } catch (error) {
+      fastify.log.error(error)
+      return reply.code(500).send({ ok: false, error: 'Failed to list site calibrations' })
+    }
+  })
+
   // Get workflow state for a project
   fastify.get('/:id/workflow', {
     preHandler: [fastify.authenticate, authenticateWithSchema, requireSchema]

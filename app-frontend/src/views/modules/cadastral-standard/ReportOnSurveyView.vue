@@ -293,7 +293,7 @@
                   v-model="reportData.surveyBasis.previousSurveySRNumber"
                   type="text"
                   class="w-full px-3 py-2 text-sm border border-gray-300 rounded-md"
-                  placeholder="e.g., SR 21/2016"
+                  placeholder="e.g., S.R. 21/2016"
                 />
               </div>
             </div>
@@ -394,7 +394,7 @@
                 v-model="reportData.curvilinearBoundaries.previousSurveySRNumber"
                 type="text"
                 class="w-full px-3 py-2 border border-gray-300 rounded-md"
-                placeholder="e.g., SR 21/2016"
+                placeholder="e.g., S.R. 21/2016"
               />
               
               <div class="mt-2">

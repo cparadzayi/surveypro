@@ -18,6 +18,9 @@
 import type { FoundBeacon, ReportOnSurveyData } from '../types/cadastral';
 import { compareCoordinates67 } from '../../../app-shared/coordinateComparison67';
 import { isCoordinateComparison, comparisonClass, comparisonPoints, comparisonOptions } from './beaconComparisonSection';
+import { srReference } from './srNumber';
+
+export { srReference };
 
 export interface FoundBeaconsNarrative {
   /** Found beacons whose positions were accepted. */
@@ -64,16 +67,6 @@ export function isFoundBeaconRejected(beacon: FoundBeacon): boolean {
   if (beacon.adopted === true) return false;
   if (beacon.adopted === false) return true;
   return beacon.discrepancy?.withinTolerance === false || !!beacon.rejectionReason;
-}
-
-/**
- * How the report cites the original survey: "S.R. 10367, 70/94". A bare number (or list of them) is an S.R.
- * number; a reference already naming its kind (SR, S.R., GP, Deed ...) is kept, with "SR" written "S.R.".
- */
-export function srReference(ref: string): string {
-  const r = ref.trim().replace(/^s\.?\s*r\.?\s*(no\.?)?\s*(?=\d)/i, '');
-  if (r !== ref.trim()) return `S.R. ${r}`;
-  return /^\d/.test(r) ? `S.R. ${r}` : r;
 }
 
 /** Compose the full Found Beacons paragraph from comparison-derived data. */

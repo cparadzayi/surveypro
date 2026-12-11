@@ -34,3 +34,15 @@ export function withIssuedSrNumber<T extends ReportOnSurveyData | null | undefin
   }
   return out
 }
+
+/**
+ * How every survey record document cites a survey record: "S.R. 10367, 70/94" -- one abbreviation, "S.R.",
+ * throughout (the surveyor's instruction, Dec 2026). A bare number (or list of them) is an S.R.
+ * number; a reference already naming its kind (SR, S.R., GP, Deed ...) is kept, with "SR" written "S.R.".
+ */
+export function srReference(ref: string): string {
+  const r = ref.trim().replace(/^s\.?\s*r\.?\s*(no\.?)?\s*(?=\d)/i, '');
+  if (r !== ref.trim()) return `S.R. ${r}`;
+  return /^\d/.test(r) ? `S.R. ${r}` : r;
+}
+

@@ -94,7 +94,7 @@ export function useSmartSuggestions() {
         .replace('{checkPoints}', controlPoints?.slice(0, 2).join(' and ') || '[Check Points]')
         .replace('{page}', '[Page Number]')
         .replace('{list}', controlPoints?.join(', ') || '[Control Points]')
-        .replace('{srNumber}', '[SR Number]')
+        .replace('{srNumber}', '[S.R. Number]')
 
       suggestions.push({
         text,
@@ -145,7 +145,7 @@ export function useSmartSuggestions() {
         .replace('{id}', '[Beacon ID]')
         .replace('{condition}', 'good')
         .replace('{list}', '[Beacon List]')
-        .replace('{srNumber}', '[SR Number]')
+        .replace('{srNumber}', '[S.R. Number]')
 
       const confidence = template === 'NIL' && !hasFoundBeacons ? 0.95 : 0.7
 

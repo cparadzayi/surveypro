@@ -346,3 +346,38 @@ describe('a point the cut created', () => {
     } as never)).toEqual({ fp: '-', fb: '-' });
   });
 });
+
+describe('an adopted beacon cites its survey record as "S.R. 236/2026"', () => {
+  it('adds the S.R. prefix, and does not double one already written', async () => {
+    const { adoptedSrCitation } = await import('../coordinate-list');
+    expect(adoptedSrCitation('236/2026')).toBe('S.R. 236/2026');
+    expect(adoptedSrCitation('SR 236/2026')).toBe('S.R. 236/2026');
+    expect(adoptedSrCitation('S.R. No. 236/2026')).toBe('S.R. 236/2026');
+    expect(adoptedSrCitation('')).toBe('');
+  });
+
+  it('prints it in the Calcs column of the ADOPTED BEACONS section, clear of the beacon names', async () => {
+    setActivePinia(createPinia());
+    const { pdf } = await new CoordinateListGenerator().generateCoordinateListPDF(
+      [point('86B', 'F', '12mm iron peg in concrete')], testSurveyorInfo, undefined, undefined, undefined,
+      [{ id: 1, project_id: 15, sr_number: '236/2026', point_name: '97Z', y: '-103490.745', x: '2176499.202',
+        status: 'F', description: '12mm iron peg in concrete', survey_date: 'September-26', point_order: 0 }],
+    );
+    const raw = pdf.output();
+    // Each text run: "BT /Fn size Tf ... x y Td (text) Tj ET" (points).
+    const run = (t: string) => {
+      const at = raw.indexOf(`(${t}) Tj`);
+      if (at < 0) return null;
+      const head = raw.slice(raw.lastIndexOf('BT', at), at);
+      const size = /\/F\d+ ([\d.]+) Tf/.exec(head), td = /([\d.]+) ([\d.]+) Td\s*$/.exec(head);
+      return size && td ? { size: Number(size[1]), x: Number(td[1]) } : null;
+    };
+    const cite = run('S.R. 236/2026');
+    expect(cite).not.toBeNull();
+    expect(raw).not.toContain('(236/2026) Tj');
+    const name = run('97Z')!;
+    pdf.setFontSize(cite!.size);
+    const widthPt = pdf.getTextWidth('S.R. 236/2026') * 72 / 25.4;
+    expect(cite!.x + widthPt).toBeLessThan(name.x);
+  });
+});

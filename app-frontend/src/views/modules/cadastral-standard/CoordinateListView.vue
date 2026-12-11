@@ -96,7 +96,7 @@
             <td class="px-4 py-2">{{ getObservedFieldBookPage(point.id) }}</td>
             <!-- An adopted beacon cites the survey record it came from, not a
                  page of this survey's calculations -->
-            <td class="px-4 py-2">{{ point.isAdopted ? point.srNumber : getCalcsPage(point.id) }}</td>
+            <td class="px-4 py-2">{{ point.isAdopted ? adoptedSrCitation(point.srNumber) : getCalcsPage(point.id) }}</td>
             <!-- Editable point name cell -->
             <td class="px-4 py-2">
               <div v-if="renamingId === point.id" class="flex items-center gap-1">
@@ -151,6 +151,7 @@ import { useSurveyLookupStore } from '../../../stores/surveyLookup';
 import { renameCoordinatePoint, deleteCoordinatePointByName, listLandParcels, updateLandParcel } from '../../../services/spatial';
 import { listAdoptedBeacons, type AdoptedBeacon } from '../../../services/adoptedBeacons';
 import { formatAdoptedSurveyDate } from '../../../utils/adoptedBeaconsCsv';
+import { adoptedSrCitation } from '../../../utils/coordinate-list';
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow';
 import { propagateRename } from './beaconRepairFlow';
 import { normalizeBeaconName } from '../../../../../app-shared/beaconName';
@@ -426,7 +427,7 @@ export default {
     // S.R. number) and that record's date -- it has no page of THIS survey's
     // calculations or field book to cite, never having been in either.
     function calcsCellFor(point: any) {
-      return point.isAdopted ? (point.srNumber || '-') : getCalcsPage(point.id);
+      return point.isAdopted ? (adoptedSrCitation(point.srNumber) || '-') : getCalcsPage(point.id);
     }
     function fbCellFor(point: any) {
       return point.isAdopted ? (formatAdoptedSurveyDate(point.surveyDate) || '-') : getFieldBookPage(point.id);
@@ -573,6 +574,7 @@ export default {
       commitRename,
       // Adopted beacons (S.R. citation / source date formatting)
       formatAdoptedSurveyDate,
+      adoptedSrCitation,
     };
   }
 };

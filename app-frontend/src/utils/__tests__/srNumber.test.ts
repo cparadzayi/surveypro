@@ -47,7 +47,7 @@ describe('the documents, once the number is issued', () => {
     const r = await generateBeaconComparisonReportPDF(issued, opts, 1)
     const t = await raw(r!.pdf)
     expect(t).toContain('(S.R. Number: 188/2026) Tj')
-    expect(t).toContain('(Current Survey: 188/2026) Tj')
+    expect(t).toContain('(Current Survey: S.R. 188/2026) Tj')
   })
 
   it('the Co-ordinate List prints it', () => {

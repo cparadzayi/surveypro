@@ -63,7 +63,20 @@ export interface SiteCalibrationSummary {
   maxVerticalInclination: number | null
 }
 
+/**
+ * The survey a calibration was taken from, when this survey reuses another survey's calibration of the same site
+ * (SR 237 was observed on SR 236's calibration). Printed with the calibration, so an examiner reading the same
+ * report in two records sees why.
+ */
+export interface SiteCalibrationSource {
+  projectId: number
+  projectName: string
+  srNumber?: string | null
+}
+
 export interface SiteCalibration {
+  /** Set when this calibration was carried from another survey of the same site, not loaded from a file. */
+  sharedFrom?: SiteCalibrationSource
   reportName: string
   projectIdentifier: string
   horizontal: SiteCalibrationHorizontal | null
@@ -534,4 +547,25 @@ export function planCalibrationSelection(
     replacesExisting: current.size > 0 && ids.length > 0 && !same,
     belowMinimum: total > 0 && total < MIN_CONTROL_POINTS,
   }
+}
+
+/**
+ * "Site calibration of S.R. 236/2026 (scenic 1), used for this survey on the same site." -- or '' for a calibration
+ * loaded from its own file.
+ */
+export function sharedCalibrationNote(cal: Pick<SiteCalibration, 'sharedFrom'> | null | undefined): string {
+  const src = cal?.sharedFrom
+  if (!src) return ''
+  const sr = String(src.srNumber ?? '').trim()
+  const name = String(src.projectName ?? '').trim()
+  const of = sr ? `S.R. ${sr}${name ? ` (${name})` : ''}` : (name || 'another survey')
+  return `Site calibration of ${of}, used for this survey on the same site.`
+}
+
+/** A copy of another survey's calibration for this survey, marked with where it came from. */
+export function shareCalibration(cal: SiteCalibration, source: SiteCalibrationSource): SiteCalibration {
+  const copy: SiteCalibration = JSON.parse(JSON.stringify(cal))
+  // A calibration already carried from a third survey keeps its first source: that is where it was observed.
+  copy.sharedFrom = cal.sharedFrom ?? { projectId: source.projectId, projectName: source.projectName, srNumber: source.srNumber ?? null }
+  return copy
 }

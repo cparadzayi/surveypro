@@ -1,3 +1,4 @@
+import { srReference } from './srNumber';
 import jsPDF from 'jspdf'
 import { parseBeaconStatus, officialControlKindByName } from './beaconStatus';
 import { useSurveyLookupStore } from '../stores/surveyLookup'
@@ -25,6 +26,16 @@ export interface SurveyPoint {
 export function srNumberValue(srNumber?: string | null, now: Date = new Date()): string {
   const sr = (srNumber ?? '').trim();
   return sr && !/^n\/?a$/i.test(sr) ? sr : `.... / ${now.getFullYear()}`;
+}
+
+/**
+ * The survey record an adopted beacon was taken from, as the Co-ordinate List cites it: "S.R. 236/2026", the one
+ * abbreviation every record document uses (`srReference`). A number already written with its prefix (SR, S.R.,
+ * S.R. No.) is printed the same way.
+ */
+export function adoptedSrCitation(srNumber?: string | null): string {
+  const sr = (srNumber ?? '').trim();
+  return sr ? srReference(sr) : '';
 }
 
 // Surveyor information interface
@@ -956,7 +967,14 @@ export class CoordinateListGenerator {
       // it has no page of this document, and 112/2021 is exactly the reference
       // the Calcs column exists to carry for it.
       if (point.srNumber) {
-        pdf.text(point.srNumber, this.options.marginLeft + COL.calcs, yPos);
+        // "S.R. 236/2026", set smaller only if it would not clear the beacons column beside it.
+        const cite = adoptedSrCitation(point.srNumber);
+        const room = COL.beacons - COL.calcs - 1;
+        const size = pdf.getFontSize();
+        let fs = size;
+        while (fs > 7 && pdf.setFontSize(fs) && pdf.getTextWidth(cite) > room) fs -= 0.5;
+        pdf.text(cite, this.options.marginLeft + COL.calcs, yPos);
+        pdf.setFontSize(size);
       } else {
         const calcsPage = point.calculationsPage === 0 ? '' : (point.calculationsPage?.toString() || '-');
         if (calcsPage) {

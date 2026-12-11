@@ -9,6 +9,7 @@
 import type { jsPDF } from 'jspdf';
 import { roundComparisonRow, formatComparisonCoordinate, listCoordinate } from './comparisonPrecision';
 import type { ReportOnSurveyData } from '../types/cadastral';
+import { srReference } from './srNumber';
 import { computeExtent, pickSketchScale, makeSketchTransform, midpointOffset } from './beaconComparisonSketchLayout';
 import { formatDMS } from './surveyMath.js';
 import {
@@ -182,12 +183,12 @@ export function renderBeaconComparison(
   cursor.y += cursor.lineHeight;
 
   if (comparison.currentSRNumber) {
-    cursor.doc.text(`Current Survey: ${comparison.currentSRNumber}`, cursor.margin + 5, cursor.y);
+    cursor.doc.text(`Current Survey: ${srReference(String(comparison.currentSRNumber))}`, cursor.margin + 5, cursor.y);
     cursor.y += cursor.lineHeight;
   }
 
   if (comparison.originalSRNumber) {
-    cursor.doc.text(`Original Survey: ${comparison.originalSRNumber}`, cursor.margin + 5, cursor.y);
+    cursor.doc.text(`Original Survey: ${srReference(String(comparison.originalSRNumber))}`, cursor.margin + 5, cursor.y);
     cursor.y += cursor.lineHeight;
   }
 

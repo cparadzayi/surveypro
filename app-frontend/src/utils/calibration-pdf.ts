@@ -1,5 +1,6 @@
 import jsPDF from 'jspdf';
 import type { SiteCalibration } from './siteCalibration';
+import { sharedCalibrationNote } from './siteCalibration';
 
 /**
  * Render the body of a GNSS site calibration: the adjusted parameters, the
@@ -26,6 +27,17 @@ export function renderCalibrationContent(
 ): void {
   const { left, right, maxY } = bounds;
   let y = bounds.startY;
+
+  // A calibration carried from another survey of the same site says so, first (SR 237 on SR 236's calibration).
+  const shared = sharedCalibrationNote(cal);
+  if (shared) {
+    pdf.setFont('helvetica', 'italic');
+    pdf.setFontSize(10);
+    const lines = pdf.splitTextToSize(shared, right - left);
+    pdf.text(lines, left, y);
+    y += lines.length * 5 + 4;
+    pdf.setFont('helvetica', 'normal');
+  }
 
   // ── Adjusted parameters ──
   pdf.setFontSize(10);

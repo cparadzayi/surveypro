@@ -14,6 +14,13 @@ const base = {
 }
 
 describe('generateDSGCertificatePDF', () => {
+  it('does not print the land surveyor\'s registration (licence) number', async () => {
+    const content = await (await generateDSGCertificatePDF(base)).blob.text()
+    expect(content).toContain('CHARLES PARADZAYI')
+    expect(content).not.toContain('RL 123')
+    expect(content).not.toMatch(/Licen[cs]e No/i)
+  })
+
   it('returns a non-empty PDF blob and at least one page', async () => {
     const { blob, pageCount } = await generateDSGCertificatePDF(base)
     expect(blob.size).toBeGreaterThan(0)

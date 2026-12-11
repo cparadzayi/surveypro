@@ -1,6 +1,7 @@
 /**
- * The surveyor's licence number is stated once, on the DSG certificate (1/96), where the surveyor certifies the
- * survey, and spelled the British way ("Licence"). The working documents name the surveyor only.
+ * The surveyor's registration (licence) number is printed on no survey record document: not even the DSG 1/96
+ * certificate, which is signed by name and title only (surveyor's instruction, Dec 2026). Every document names the
+ * surveyor only.
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -11,11 +12,10 @@ import { generateBeaconComparisonReportPDF } from '../beaconComparisonReportGene
 const src = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8')
 
 describe('the licence number', () => {
-  it('is on the DSG certificate, as "Licence No."', () => {
+  it('is not on the DSG certificate, nor in its suggested wordings', () => {
     const phrases = JSON.stringify(DSG_COMMON_PHRASES)
-    expect(phrases).toContain('Licence No. {licenseNumber}')
-    expect(phrases).not.toContain('License No.')
-    expect(src('dsgCertificateGenerator.ts')).toContain('`Licence No. ${data.licenseNumber}`')
+    expect(phrases).not.toMatch(/Licen[cs]e|\{licenseNumber\}/)
+    expect(src('dsgCertificateGenerator.ts')).not.toMatch(/`Licen[cs]e No/)
   })
 
   it('is not printed on the working documents', () => {

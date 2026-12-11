@@ -264,15 +264,8 @@ export async function generateDSGCertificatePDF(
     { fontSize: 10, fontStyle: 'bold' }
   )
 
-  // Licence number (if provided): the one place a document states it
-  if (data.licenseNumber) {
-    currentY = addText(
-      `Licence No. ${data.licenseNumber}`,
-      margins.left,
-      currentY,
-      { fontSize: 9 }
-    )
-  }
+  // No registration (licence) number: the DSG 1/96 certificate is signed by name and title only (surveyor's
+  // instruction, Dec 2026). `licenseNumber` stays on the data for other documents but is not printed here.
 
   // ===== FIRM AND ADDRESS (if provided) =====
   if (data.firm || data.address) {

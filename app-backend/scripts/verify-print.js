@@ -31,10 +31,13 @@ try {
   for (const sc of schemas) {
     const byId = /^\d+$/.test(query)
     const r = await client.query(
-      `select id, name, working_directory, workflow_state, sr_no from ${sc}.survey_projects where ${byId ? 'id = $1' : 'name ilike $1'} limit 2`,
-      [byId ? Number(query) : `%${query}%`],
+      `select id, name, working_directory, workflow_state, sr_no from ${sc}.survey_projects where ${byId ? 'id = $1' : 'name ilike $1'}
+        ${byId ? '' : 'order by (lower(name) = lower($2)) desc, length(name), name'} limit 2`,
+      byId ? [Number(query)] : [`%${query}%`, query],
     ).catch(() => ({ rows: [] }))
-    if (r.rows.length) { found = { sc, ...r.rows[0], many: r.rows.length > 1 }; break }
+    // A name matching exactly wins ("scenic 1" is not "scenic 1 - SR237"); otherwise the shortest name, flagged.
+    const exact = !byId && r.rows[0] && r.rows[0].name.toLowerCase() === query.toLowerCase()
+    if (r.rows.length) { found = { sc, ...r.rows[0], many: r.rows.length > 1 && !exact }; break }
   }
   if (!found) { console.error(`no project matching "${query}"`); process.exit(2) }
   if (found.many) console.warn(`more than one project matches "${query}"; using "${found.name}"`)

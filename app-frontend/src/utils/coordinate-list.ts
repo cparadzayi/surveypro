@@ -632,9 +632,6 @@ export class CoordinateListGenerator {
       }
     });
     
-    // Every section in ascending order of beacon name (compareBeaconNames), whatever order the points came in.
-    for (const list of Object.values(grouped)) list.sort((p: AdjustedCoordinate, q: AdjustedCoordinate) => compareBeaconNames(p.pointId, q.pointId));
-
     console.log('[CoordinateList] 📊 Point grouping:');
     console.log(`  - TRIG: ${grouped.trig.length}`);
     console.log(`  - ADOPTED: ${grouped.adopted.length}`);
@@ -664,6 +661,11 @@ export class CoordinateListGenerator {
     });
     const heading = (key: keyof GroupedPoints) =>
       key === 'adopted' && adoptsStation ? ADOPTED_WITH_STATIONS_HEADING : SECTION_HEADINGS[key];
+    // Every section in ascending order of beacon name (compareBeaconNames), sorted here, where the sections are
+    // printed from: the project's control points and the adopted beacons are added to the trig and adopted groups
+    // after grouping, so sorting the grouping alone left the TRIG BEACONS / OCP section in selection order
+    // (333/S, 6091/V, 332/S, 334/S). Sorted in place, so each section is still the grouping's own list.
+    for (const list of Object.values(grouped)) list.sort((p: AdjustedCoordinate, q: AdjustedCoordinate) => compareBeaconNames(p.pointId, q.pointId));
     return (Object.keys(SECTION_HEADINGS) as Array<keyof GroupedPoints>)
       .map(key => ({ name: heading(key), points: grouped[key] }))
       .filter(section => section.points.length > 0);

@@ -401,3 +401,28 @@ describe('each section lists its beacons in ascending order', () => {
     expect(order['PLACED BEACONS']).toEqual(['SD2', 'SD10']);
   });
 });
+
+describe('the control points and adopted beacons added after grouping are in order too', () => {
+  it('prints SR 236\'s control points 332/S, 333/S, 334/S, 6091/V, whatever order they were selected in', async () => {
+    setActivePinia(createPinia());
+    const generator: any = new CoordinateListGenerator();
+    const printed: Record<string, string[]> = {};
+    const sectionsFor = generator.sectionsFor.bind(generator);
+    generator.sectionsFor = (grouped: any) => {
+      const sections = sectionsFor(grouped);
+      for (const s of sections) printed[s.name] = s.points.map((p: any) => p.pointId);
+      return sections;
+    };
+    const cp = (monu_num: string, monu_name: string, type = 'TRIG') => ({ monu_num, monu_name, type, y_gauss: -103842.75, x_gauss: 2173320.04 });
+    await generator.generateCoordinateListPDF(
+      [point('SLB', 'P', 'peg'), point('SLA', 'P', 'peg')], testSurveyorInfo,
+      [cp('333/S', 'Sebanga'), cp('6091/V', 'O.C.P', 'OCP'), cp('332/S', 'Aberfoyle'), cp('334/S', 'Mont Dor')],
+      undefined, undefined,
+      [{ point_name: 'SLE', sr_number: '236/2026', y: '-1', x: '2', status: 'F' }, { point_name: 'DB', sr_number: '236/2026', y: '-1', x: '2', status: 'F' },
+       { point_name: '97Z', sr_number: '236/2026', y: '-1', x: '2', status: 'F' }],
+    );
+    expect(printed['TRIG BEACONS / TSMs']).toEqual(['332/S', '333/S', '334/S', '6091/V']);
+    expect(printed['ADOPTED BEACONS']).toEqual(['97Z', 'DB', 'SLE']);
+    expect(printed['PLACED BEACONS']).toEqual(['SLA', 'SLB']);
+  });
+});

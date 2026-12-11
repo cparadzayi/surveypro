@@ -136,3 +136,49 @@ describe('the method as an annexure of the record', () => {
     expect(await comparisonMethodAnnexurePDF({ beacons: beacons(), beaconComparison: { method: 'tabulation', adjustmentSummary: '4-parameter Helmert least-squares' } } as any)).toBeNull()
   })
 })
+
+describe('a comparison saved as edge compliance says so (SR 236, Dec 2026)', () => {
+  const data = (checkMethod: string) => ({ beacons: beacons(), beaconComparison: { method: 'tabulation', checkMethod, surveyClass: 'B' } }) as any
+  const text = async (blob: Blob | null) => Buffer.from(new Uint8Array(await blob!.arrayBuffer())).toString('latin1')
+
+  it('names the check under Method, and only for the check chosen', async () => {
+    const { comparisonCheckLabel } = await import('../beaconComparisonSection')
+    expect(comparisonCheckLabel({ checkMethod: 'edges' })).toMatch(/^Edge compliance: .*along and across/)
+    expect(comparisonCheckLabel({ checkMethod: 'coords' })).toMatch(/^Comparison of co-ordinates: /)
+    expect(comparisonCheckLabel({ checkMethod: 'wtest' })).toBe('')
+  })
+
+  it('explains the across-the-line test in the annexure for edge compliance, not for a comparison of co-ordinates', async () => {
+    const edges = await text(await comparisonMethodAnnexurePDF(data('edges')))
+    expect(edges).toContain('by edge compliance')
+    expect(edges).toContain('Edge compliance: each line is also held across its length')
+    expect(edges).toContain('(6.) Tj')
+    const coords = await text(await comparisonMethodAnnexurePDF(data('coords')))
+    expect(coords).not.toContain('edge compliance')
+    expect(coords).not.toContain('(6.) Tj')
+  })
+
+  it('prints the lines with their directions and swing, as the screen\'s Edge compliance tab, only for edge compliance', () => {
+    const render = (m: string) => {
+      const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+      renderBeaconComparison({ doc, margin: 20, lineHeight: 6, pageWidth: 210, pageHeight: 297, y: 20 } as any, data(m), { methodInAnnexure: 'Annexure A' })
+      return doc.output()
+    }
+    const edges = render('edges')
+    expect(edges).toContain('(Edge compliance, Second Schedule para 7\\(5\\), class B: every line, along and across) Tj')
+    expect(edges).toContain('(direction) Tj')
+    expect(edges).toContain('(Across) Tj')
+    const coords = render('coords')
+    expect(coords).not.toContain('(direction) Tj')
+    expect(coords).not.toContain('Edge compliance, Second Schedule')
+  })
+
+  it('prints "Check: Edge compliance" in the section', () => {
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+    const cursor = { doc, margin: 20, lineHeight: 6, pageWidth: 210, pageHeight: 297, y: 20 }
+    renderBeaconComparison(cursor as any, data('edges'), { methodInAnnexure: 'Annexure A' })
+    const raw = doc.output()
+    expect(raw).toContain('(Check: Edge compliance:')
+    expect(raw).toContain('checked, by edge compliance')
+  })
+})

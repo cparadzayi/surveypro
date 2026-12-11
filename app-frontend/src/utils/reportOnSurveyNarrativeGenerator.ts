@@ -8,6 +8,7 @@
  *   Survey of          : Stands 1343-1345, 1694 SEBANGA PARK TOWNSHIP OF SEBANGA PARK
  *                        OF SEBANGA POORT: Selukwe District
  *   Land Surveyor      : Charles Paradzayi
+ *   Assisted by        : R.T. Mapamula      (the field book cover's assistant; no line when none)
  *   Date of Survey     : September 2026
  *   Purpose            : ...
  *   Survey based on    : Lo 29°, through Trigonometrical beacons 332/S (Aberfoyle), ... and Official
@@ -33,6 +34,12 @@ import { buildFoundBeaconsNarrative, srReference } from './beaconAcceptanceNarra
 import { composeReportSurveyOf } from './planDesignation';
 import { purposeSentence } from './reportPurpose';
 import { describeAlignment, type AlignmentResult } from '../../../app-shared/beaconAlignment';
+
+/** The assistant as the report prints it: the name, or '' (no line) when none was recorded ("", "N/A", "None"). */
+export function reportAssistant(assistant?: string | null): string {
+  const a = (assistant ?? '').trim();
+  return !a || /^(n\/?a|none|nil|-)$/i.test(a) ? '' : a;
+}
 
 export interface ReportGenerationOptions {
   surveyorName: string;
@@ -165,6 +172,9 @@ export class NarrativeReportOnSurveyGenerator {
 
     this.field('Survey of', reportSurveyOfLine(options) || 'N/A');
     this.field('Land Surveyor', options.surveyorName || 'N/A');
+    // The assistant named on the field book's cover ("Assisted by"), so the two documents name the same people.
+    const assistant = reportAssistant(options.assistant);
+    if (assistant) this.field('Assisted by', assistant);
     // The month and year the work was done, as the field book cover states it ("July 2026").
     this.field('Date of Survey', formatSurveyMonthYear(options.surveyDate) || 'N/A');
     // The statutory subcategory, with the reference cited under its statutory term.

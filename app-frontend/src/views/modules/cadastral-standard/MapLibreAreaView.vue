@@ -8567,7 +8567,7 @@ async function exportAreaConsistencyPDF() {
       firm: workflowState?.surveyorInfo?.firm || '',
       address: workflowState?.surveyorInfo?.address || '',
       district: workflowState?.projectInfo?.district || '',
-      assistant: 'N/A',
+      assistant: workflowState?.surveyorInfo?.assistedBy || '',
       township: designation.township,
       parentProperty: designation.parentProperty,
       wholePortion: designation.wholePortion,

@@ -5750,7 +5750,7 @@ async function generateComprehensivePDF() {
       firm: surveyorInfo.firm || '',
       address: surveyorInfo.address || '',
       district: surveyorInfo.district || '',
-      assistant: 'N/A',
+      assistant: surveyorInfo.assistedBy || '',
       township: designation.township,
       parentProperty: designation.parentProperty,
       wholePortion: designation.wholePortion,

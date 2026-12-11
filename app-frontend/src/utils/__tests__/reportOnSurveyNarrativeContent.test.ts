@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateNarrativeReportOnSurveyPDF } from '../reportOnSurveyNarrativeGenerator';
+import { generateNarrativeReportOnSurveyPDF, reportAssistant } from '../reportOnSurveyNarrativeGenerator';
 import type { ReportOnSurveyData } from '@/types/cadastral';
 
 const reportData = {
@@ -31,6 +31,26 @@ async function rawPdfText(blob: Blob): Promise<string> {
 }
 
 describe('report on survey narrative content', () => {
+  // The field book cover names the Land Surveyor and "Assisted by"; the report names the same people.
+  const withAssistant = (assistant: string) => generateNarrativeReportOnSurveyPDF(reportData, {
+    surveyorName: 'Charles Paradzayi', licenseNumber: '293', firm: 'C Paradzayi Land Surveyors', address: 'Gweru',
+    surveyDate: '2026-09-30', surveyOf: 'STAND 973 SHURUGWI TOWNSHIP', district: 'Selukwe', assistant,
+  });
+  it('names the field book cover\'s assistant under the Land Surveyor', async () => {
+    const raw = await rawPdfText((await withAssistant('R.T. Mapamula')).pdf);
+    expect(raw).toContain('(Assisted by) Tj');
+    expect(raw).toContain('R.T. Mapamula');
+    expect(raw.indexOf('(Assisted by) Tj')).toBeGreaterThan(raw.indexOf('(Land Surveyor) Tj'));
+    expect(raw.indexOf('(Assisted by) Tj')).toBeLessThan(raw.indexOf('(Date of Survey) Tj'));
+  });
+  it('prints no Assisted by line when no assistant was recorded', async () => {
+    for (const none of ['', 'N/A', 'None']) {
+      expect(await rawPdfText((await withAssistant(none)).pdf)).not.toContain('(Assisted by) Tj');
+    }
+    expect(reportAssistant(' R.T. Mapamula ')).toBe('R.T. Mapamula');
+    expect(reportAssistant('n/a')).toBe('');
+  });
+
   it('composes the "Survey of" line from stands + township + parent', async () => {
     const { pdf } = await generateNarrativeReportOnSurveyPDF(reportData, {
       surveyorName: 'C. Paradzayi',

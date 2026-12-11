@@ -98,7 +98,7 @@
               v-model="assistantSurveyor"
               type="text"
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-              placeholder="e.g., N/A or Assistant Name"
+              placeholder="As on the field book cover (blank for none)"
             />
           </div>
         </div>
@@ -493,6 +493,7 @@
 <script setup lang="ts">
 import { notifyFailure, notifySuccess } from '@/composables/useNotifications'
 import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { reportAssistant } from '../../../utils/reportOnSurveyNarrativeGenerator'
 import api from '../../../services/api'
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
@@ -542,7 +543,12 @@ const reportFormat = ref<'narrative' | 'structured'>('narrative')
 
 // Additional project details
 const projectDistrict = ref(workflowState.projectInfo.district || '')
-const assistantSurveyor = ref('N/A')
+// The field book cover's "Assisted by", so the report names the same assistant.
+const assistantSurveyor = ref(workflowState.surveyorInfo?.assistedBy || '')
+// The project's details may arrive after the screen opens: take the assistant then, unless one was typed here.
+watch(() => workflowState.surveyorInfo?.assistedBy, (name) => {
+  if (name && !reportAssistant(assistantSurveyor.value)) assistantSurveyor.value = name
+})
 
 // Smart Suggestions State
 const purposeDescription = ref('')

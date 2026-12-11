@@ -33,6 +33,8 @@ export interface NarrativeReportOptions {
   loZone?: number | string | null
   /** The survey's field data: the found beacons' sentence names only the kinds found (beacons, stations, RMs). */
   fieldPoints?: import('../utils/beaconAcceptanceNarrative').FieldPoint[]
+  /** What the survey adopted from earlier surveys: see utils/adoptedBasis.ts. */
+  adopted?: import('../utils/adoptedBasis').AdoptedBasis
 }
 
 export interface ComprehensivePDFOptions {

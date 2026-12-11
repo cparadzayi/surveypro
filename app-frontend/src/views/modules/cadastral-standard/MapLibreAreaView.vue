@@ -1096,7 +1096,8 @@ import area from '@turf/area';
 import { listLandParcels, createLandParcel, finalizeLandParcels, deleteLandParcel, updateLandParcel, listCoordinatePoints, renameCoordinatePoint, createCoordinatePoint, updateCoordinatePoint, deleteCoordinatePoint, deleteCoordinatePointByName, normalizeCoordinatePointNames, type LandParcel, type CoordinatePoint } from '../../../services/spatial';
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow';
 import api from '../../../services/api';
-import { adoptCoordinatePoint, listAdoptedBeacons } from '../../../services/adoptedBeacons';
+import { adoptCoordinatePoint, listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '../../../services/adoptedBeacons';
+import { adoptedPointRef } from '../../../utils/adoptedBasis';
 import { saveDocument } from '../../../services/documentStorage';
 import { validateParcel, formatValidationMessage, type ValidationResult } from '../../../services/parcelValidation';
 import { nextDesignation } from '../../../utils/parcelNumbering';
@@ -8593,6 +8594,13 @@ async function exportAreaConsistencyPDF() {
       } catch (e: any) {
         console.warn('[MapLibre] ❌ failed to load adopted beacons:', e?.message);
       }
+    }
+    // What the survey adopted from earlier surveys (its calibration, stations and beacons): the Report on Survey
+    // words its "Survey based on" and adopted beacons from it (utils/adoptedBasis.ts).
+    ;(narrativeOptions as any).adopted = {
+      calibrationFrom: calibrationSourceSr(workflowState),
+      points: adoptedBeacons.map(adoptedPointRef),
+      ownSrNumbers: await listOwnSrNumbers(),
     }
     console.log(
       `[MapLibre] 📌 Adopted beacons: projectId=${adoptedProjectId ?? 'NONE'}, rows=${adoptedBeacons.length}`,

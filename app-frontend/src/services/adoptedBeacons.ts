@@ -83,3 +83,24 @@ export async function adoptCoordinatePoint(
   clearCoordinatePointsCache()
   return r.data?.data ?? r.data?.adopted
 }
+
+/** The surveyor's own survey record numbers (their survey projects' sr_no), so an earlier survey of theirs is
+ * cited as "my previous survey" in the Report on Survey. Empty when the list cannot be read. */
+export async function listOwnSrNumbers(): Promise<string[]> {
+  try {
+    const r = await api.get('/survey-projects')
+    return ((r.data?.projects ?? []) as any[]).map((p) => String(p.sr_no ?? '').trim()).filter((s) => s.length > 0)
+  } catch {
+    return []
+  }
+}
+
+/** The S.R. number of the survey whose site calibration this one uses (`sharedFrom`), from either shape of the
+ * workflow state: the stored step (step_data['site-calibration'].site_calibration) or the loaded document. */
+export function calibrationSourceSr(workflowState: any): string | null {
+  const cal = workflowState?.step_data?.['site-calibration']?.site_calibration
+    ?? workflowState?.documents?.siteCalibration
+    ?? workflowState?.siteCalibration
+  const sr = cal?.sharedFrom?.srNumber
+  return sr ? String(sr) : null
+}

@@ -34,6 +34,7 @@ import { buildFoundBeaconsNarrative, srReference, type FieldPoint } from './beac
 import { composeReportSurveyOf } from './planDesignation';
 import { purposeSentence } from './reportPurpose';
 import { describeAlignment, type AlignmentResult } from '../../../app-shared/beaconAlignment';
+import { adoptedSurveyBasisText, adoptedBeaconsText, isAdoptedBasis, type AdoptedBasis } from './adoptedBasis';
 
 /** The assistant as the report prints it: the name, or '' (no line) when none was recorded ("", "N/A", "None"). */
 export function reportAssistant(assistant?: string | null): string {
@@ -65,6 +66,8 @@ export interface ReportGenerationOptions {
   loZone?: number | string | null;
   /** The survey's field data, so the found beacons' sentence names only the kinds found (beacons, stations, RMs). */
   fieldPoints?: FieldPoint[];
+  /** What the survey adopted from earlier surveys (calibration, stations, beacons): see utils/adoptedBasis.ts. */
+  adopted?: AdoptedBasis;
 }
 
 /** "Lo 29°" for a valid Zimbabwe zone (25-33, odd), else '' -- the system is stated only when it is known. */
@@ -190,7 +193,7 @@ export class NarrativeReportOnSurveyGenerator {
       reportData.purpose.otherDescription
     ));
     this.field('Survey based on', this.surveyBasisText(reportData, options));
-    this.addFoundBeacons(reportData, options.fieldPoints);
+    this.addFoundBeacons(reportData, options.fieldPoints, options.adopted);
     this.field('Placed beacons', this.placedBeaconsText(reportData));
     // New beacons on the parent boundary (SI 727 para (5)); verify:print looks for this entry.
     this.addAlignment(options.alignment);
@@ -269,6 +272,12 @@ export class NarrativeReportOnSurveyGenerator {
    * survey tied to official control (a local-system survey is not claimed to be on Lo).
    */
   private surveyBasisText(reportData: ReportOnSurveyData, options: ReportGenerationOptions): string {
+    // Based on an earlier survey's calibration or adopted station: worded as the surveyor's sample reports
+    // ("Trig Lo 29° by adopting Calibration Parameters and station SCENIC from my previous survey S.R. 236/2026.
+    // SCENIC was occupied as a base station in a RTK GPS survey ...").
+    const adoptedBasis = adoptedSurveyBasisText(options.adopted, loSystemPhrase(options.loZone), this.buildEquipmentClause(options),
+      /gnss|gps|rtk/i.test(String(options.instrumentDescription ?? '')));
+    if (adoptedBasis) return adoptedBasis;
     const basis = reportData.surveyBasis;
     const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
     const control: string[] = [];
@@ -327,10 +336,15 @@ export class NarrativeReportOnSurveyGenerator {
    * Found beacons: the composed acceptance narrative, then a note for each beacon whose condition or
    * circumstances the narrative does not already state, and for each one not adopted.
    */
-  private addFoundBeacons(reportData: ReportOnSurveyData, fieldPoints?: FieldPoint[]): void {
+  private addFoundBeacons(reportData: ReportOnSurveyData, fieldPoints?: FieldPoint[], adopted?: AdoptedBasis): void {
     const found = reportData.beacons?.filter(b => b.status === 'found') || [];
+    // The beacons adopted from earlier surveys, as the surveyor's sample reports state them: after the found
+    // beacons ("... Beacons C1 and D1 were adopted from my previous survey S.R. 50/2024."), or, with none found
+    // on a survey based on an earlier one, as its own entry ("Adopted beacons : None.").
+    const adoptedText = adoptedBeaconsText(adopted);
     if (found.length === 0) {
-      this.field('Found beacons', 'NIL.');
+      if (isAdoptedBasis(adopted)) this.field('Adopted beacons', adoptedText || 'None.');
+      else this.field('Found beacons', 'NIL.');
       return;
     }
     const narrative = buildFoundBeaconsNarrative(reportData, fieldPoints);
@@ -347,7 +361,7 @@ export class NarrativeReportOnSurveyGenerator {
       const reason = beacon.rejectionReason || 'outside the accepted comparison tolerance';
       notes.push(`${beacon.beaconId}: not adopted (${reason}).`);
     });
-    this.field('Found beacons', [narrative.fullText, ...notes].join(' '));
+    this.field('Found beacons', [narrative.fullText, ...notes, ...(adoptedText ? [adoptedText] : [])].join(' '));
   }
 
   private placedBeaconsText(reportData: ReportOnSurveyData): string {

@@ -481,7 +481,8 @@ import type { CoverPageInfo } from '@/utils/cover-page'
 import { loadCoverLetterhead } from '@/utils/letterheadInfo'
 import { listCoordinatePoints, updateLandParcel } from '@/services/spatial'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
-import { listAdoptedBeacons } from '@/services/adoptedBeacons'
+import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
+import { adoptedPointRef } from '@/utils/adoptedBasis'
 import { withAdoptedPoints } from '@/utils/adoptedPoints'
 import { saveDocument, getOutputManifest, supersedeDocument } from '@/services/documentStorage'
 import { coordinatesChangedAt, outdatedDiagrams, DIAGRAM_DIR, type DiagramFormat } from './diagramFreshness'
@@ -5799,6 +5800,13 @@ async function generateComprehensivePDF() {
       } catch (e: any) {
         console.warn('[ComprehensivePDF] ❌ failed to load adopted beacons:', e?.message);
       }
+    }
+    // What the survey adopted from earlier surveys (its calibration, stations and beacons): the Report on Survey
+    // words its "Survey based on" and adopted beacons from it (utils/adoptedBasis.ts).
+    ;(narrativeOptions as any).adopted = {
+      calibrationFrom: calibrationSourceSr(workflowState),
+      points: adoptedBeacons.map(adoptedPointRef),
+      ownSrNumbers: await listOwnSrNumbers(),
     }
     console.log(
       `[ComprehensivePDF] 📌 Adopted beacons: projectId=${adoptedProjectId ?? 'NONE'}, rows=${adoptedBeacons.length}`,

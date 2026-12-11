@@ -236,7 +236,7 @@ describe('the headings the sections actually print', () => {
     ]);
 
     expect(headings).toEqual([
-      'TRIG BEACONS / TSMs',
+      'TRIG BEACONS',
       'ADOPTED BEACONS',
       'PLACED BEACONS',
     ]);
@@ -396,7 +396,7 @@ describe('each section lists its beacons in ascending order', () => {
       point('334/S', 'TRIG', 'Mont Dor'), point('332/S', 'TRIG', 'Aberfoyle'),
     ]));
     const order = Object.fromEntries(sections.map((s: any) => [s.name, s.points.map((p: any) => p.pointId)]));
-    expect(order['TRIG BEACONS / TSMs']).toEqual(['332/S', '334/S']);
+    expect(order['TRIG BEACONS']).toEqual(['332/S', '334/S']);
     expect(order['FOUND BEACONS']).toEqual(['96C', '102B']);
     expect(order['PLACED BEACONS']).toEqual(['SD2', 'SD10']);
   });
@@ -421,8 +421,22 @@ describe('the control points and adopted beacons added after grouping are in ord
       [{ point_name: 'SLE', sr_number: '236/2026', y: '-1', x: '2', status: 'F' }, { point_name: 'DB', sr_number: '236/2026', y: '-1', x: '2', status: 'F' },
        { point_name: '97Z', sr_number: '236/2026', y: '-1', x: '2', status: 'F' }],
     );
-    expect(printed['TRIG BEACONS / TSMs']).toEqual(['332/S', '333/S', '334/S', '6091/V']);
+    expect(printed['TRIG BEACONS / O.C.Ps']).toEqual(['332/S', '333/S', '334/S', '6091/V']);
     expect(printed['ADOPTED BEACONS']).toEqual(['97Z', 'DB', 'SLE']);
     expect(printed['PLACED BEACONS']).toEqual(['SLA', 'SLB']);
+  });
+});
+
+describe('the control section is headed by the kinds of control it lists', () => {
+  it('names only the kinds present, in a fixed order', async () => {
+    const { controlSectionHeading } = await import('../coordinate-list');
+    expect(controlSectionHeading([{ pointId: '332/S', status: 'TRIG' }, { pointId: '6091/V', status: 'OCP' }])).toBe('TRIG BEACONS / O.C.Ps');
+    expect(controlSectionHeading([{ pointId: '170/P', status: 'TRIG' }])).toBe('TRIG BEACONS');
+    expect(controlSectionHeading([{ pointId: 'TSM5168', status: 'TRIG' }])).toBe('TSMs');
+    expect(controlSectionHeading([{ pointId: '6091/V', status: 'F' }])).toBe('O.C.Ps');
+    expect(controlSectionHeading([
+      { pointId: 'RM1', status: 'RM', description: 'RM of trig 170/P' }, { pointId: '6091/V', status: 'OCP' },
+      { pointId: 'TSM894', status: 'TRIG' }, { pointId: '170/P', status: 'TRIG' },
+    ])).toBe('TRIG BEACONS / TSMs / O.C.Ps / RMs');
   });
 });

@@ -136,6 +136,34 @@ const SECTION_HEADINGS: Record<keyof GroupedPoints, string> = {
   placed: 'PLACED BEACONS',
 };
 
+/**
+ * The kind of official control a point of the trig section is, for that section's heading: an official control
+ * point (status OCP, or a /V designation such as 6091/V), a Town Survey Mark (TSM5168, or so described), a
+ * reference mark (status RM, or described as one), else a trig beacon (170/P, 332/S, status TRIG).
+ */
+export function controlKindOf(point: { pointId?: string; status?: string; description?: string }): 'TRIG' | 'TSM' | 'OCP' | 'RM' {
+  const { kind } = parseBeaconStatus(point.status);
+  const byName = officialControlKindByName(point.pointId);
+  const name = String(point.pointId ?? '').trim().toUpperCase();
+  const desc = String(point.description ?? '').toLowerCase();
+  if (kind === 'OCP' || byName === 'OCP') return 'OCP';
+  if (kind === 'RM' || /reference mark|\brm\b/.test(desc)) return 'RM';
+  if (/^TSM\d+$/.test(name) || desc.includes('town survey mark') || /\btsm\b/.test(desc)) return 'TSM';
+  return 'TRIG';
+}
+
+/**
+ * The trig section's heading, naming only the kinds of control it lists, in a fixed order (surveyor's
+ * instruction, Dec 2026): "TRIG BEACONS / O.C.Ps" for SR 236 (332/S, 333/S, 334/S and 6091/V), and in full
+ * "TRIG BEACONS / TSMs / O.C.Ps / RMs".
+ */
+export function controlSectionHeading(points: Array<{ pointId?: string; status?: string; description?: string }>): string {
+  const kinds = new Set(points.map(controlKindOf));
+  const parts = ([['TRIG', 'TRIG BEACONS'], ['TSM', 'TSMs'], ['OCP', 'O.C.Ps'], ['RM', 'RMs']] as const)
+    .filter(([k]) => kinds.has(k)).map(([, label]) => label);
+  return parts.length ? parts.join(' / ') : SECTION_HEADINGS.trig;
+}
+
 /** The adopted section's heading when it also carries a working station adopted from the earlier survey. */
 export const ADOPTED_WITH_STATIONS_HEADING = 'ADOPTED BEACONS/STATIONS';
 
@@ -660,7 +688,9 @@ export class CoordinateListGenerator {
       return kind === 'WS' || kind === 'WSU' || this.isWorkingStation(p);
     });
     const heading = (key: keyof GroupedPoints) =>
-      key === 'adopted' && adoptsStation ? ADOPTED_WITH_STATIONS_HEADING : SECTION_HEADINGS[key];
+      key === 'adopted' && adoptsStation ? ADOPTED_WITH_STATIONS_HEADING
+        : key === 'trig' ? controlSectionHeading(grouped.trig)
+        : SECTION_HEADINGS[key];
     // Every section in ascending order of beacon name (compareBeaconNames), sorted here, where the sections are
     // printed from: the project's control points and the adopted beacons are added to the trig and adopted groups
     // after grouping, so sorting the grouping alone left the TRIG BEACONS / OCP section in selection order

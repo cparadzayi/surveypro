@@ -73,6 +73,33 @@ describe('Brackenhurst', () => {
     expect(run(pointsOf(offLine('SD3', '87D', '86C', 1.5))).some((x) => x.beacon === 'SD3')).toBe(false)
   })
 
+  test('a side carried on past a corner where the boundary bends does not reach a far parent beacon', () => {
+    // A row of stands along a found frontage F1 .. F2 (200 m), its corners K1-K3 up to 0,8 m either side of
+    // F1 - F2; the new beacon N's side from K3 carried on would reach F1 past them (maglas2283's 2332A).
+    const pts = new Map(Object.entries({
+      F1: [0, 0, 'F'], F2: [200, 0, 'F'], K1: [50, 0.8, 'P'], K2: [100, -0.6, 'P'], K3: [150, 0.7, 'P'], N: [120, 0.5, 'P'],
+      B1: [50, 30, 'P'], B2: [100, 30, 'P'], B3: [150, 30, 'P'], B4: [200, 30, 'P'], B0: [0, 30, 'P'],
+    }).map(([n, [y, x, s]]) => [n, { y, x, status: s }]))
+    const r = beaconAlignment({
+      rings: [['F1', 'K1', 'B1', 'B0'], ['K1', 'K2', 'B2', 'B1'], ['K2', 'N', 'K3', 'B3', 'B2'], ['K3', 'F2', 'B4', 'B3']],
+      points: pts, isParent: (n) => pts.get(n)?.status === 'F',
+    })
+    expect(r.some((x) => x.beacon === 'N')).toBe(false)
+    // Corners ON the line do not stop it: straighten the frontage, and N is held to F1 - F2.
+    for (const k of ['K1', 'K2', 'K3']) pts.set(k, { ...pts.get(k), x: 0 }); pts.set('N', { y: 120, x: 0.05, status: 'P' })
+    const again = beaconAlignment({
+      rings: [['F1', 'K1', 'B1', 'B0'], ['K1', 'K2', 'B2', 'B1'], ['K2', 'N', 'K3', 'B3', 'B2'], ['K3', 'F2', 'B4', 'B3']],
+      points: pts, isParent: (n) => pts.get(n)?.status === 'F',
+    })
+    expect(again.find((x) => x.beacon === 'N')).toMatchObject({ from: 'F1', to: 'F2' })
+  })
+
+  test('a beacon the surveyor states is a corner is not reported', () => {
+    const points = pointsOf(offLine('SD3', '87D', '86C', 0.3))
+    expect(run(points).some((x) => x.beacon === 'SD3')).toBe(true)
+    expect(run(points, { corners: ['SD3'] }).some((x) => x.beacon === 'SD3')).toBe(false)
+  })
+
   test('a connection a surveyor entered is used as the line', () => {
     // Without rings tying SD1 to 87A, the connection alone puts SD1 on 87B - 87A.
     const points = pointsOf()

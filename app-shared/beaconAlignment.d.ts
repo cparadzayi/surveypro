@@ -18,5 +18,7 @@ export function beaconAlignment(input: {
   points: Map<string, { y?: number; x?: number; Y?: number; X?: number }>
   isParent: (name: string) => boolean
   connections?: { fromBeacon: string; toBeacon: string }[]
+  /** Beacons the surveyor has stated are corners (the boundary bends there): never reported. */
+  corners?: Iterable<string>
 }): AlignmentResult[]
 export function describeAlignment(r: AlignmentResult): string

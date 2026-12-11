@@ -287,6 +287,14 @@
             placeholder="DB: S Sebanga Park Township&#10;SLE: SE Road; E Shurugwi Township" @change="persistSideAnnotations" />
         </div>
 
+        <!-- SI 727 16(5): new beacons the surveyor states are corners (the boundary bends there), not beacons on a line -->
+        <div class="config-group" role="group" aria-labelledby="cfg-align-corners-label">
+          <label class="config-label" id="cfg-align-corners-label" for="plan-align-corners">Corners, not beacons on a line (SI 727, Section 16(5))</label>
+          <p class="text-xs text-gray-500 mb-1">New beacons within a metre of the line between two found beacons are held to that line. Name here any that are corners where the boundary bends, separated by commas or spaces.</p>
+          <input id="plan-align-corners" v-model="alignmentCornersText" class="config-input font-mono text-xs"
+            placeholder="2289A" @change="persistSideAnnotations" />
+        </div>
+
         </div>
 
         <div id="cfg-panel-layers" v-show="configTab === 'layers'" role="tabpanel" aria-labelledby="cfg-tab-layers">
@@ -814,7 +822,7 @@ function alignmentResults(): AlignmentResult[] {
   }
   const wasDiagram = isDiagramMode.value
   const connections = wasDiagram ? connectingDataForCalculations() : []
-  return beaconAlignment({ rings, points, isParent: (n) => /^F/i.test(status.get(n) ?? ''), connections })
+  return beaconAlignment({ rings, points, isParent: (n) => /^F/i.test(status.get(n) ?? ''), connections, corners: alignmentCorners() })
 }
 const activeConnectionEditor = ref<{ fromBeacon: string; letter: string; toBeacon: string } | null>(null)
 const currentSideAnnotations = computed(() => annotationsForSubject(sideAnnotationsBySubject.value, selectedDiagramParcelId.value))
@@ -853,6 +861,9 @@ let savedOfficeNumbers: OfficeNumbers = officeNumbersFrom(null)
 const diagramSgNumbers = ref<Record<string, string>>({})
 // The working plan's abutting properties at beacons, as the surveyor typed them (parseBeaconAbutters reads it).
 const beaconAbuttersText = ref('')
+// Beacons the surveyor states are corners, which the SI 727 16(5) check then leaves alone (saved as a list).
+const alignmentCornersText = ref('')
+const alignmentCorners = (): string[] => alignmentCornersText.value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)
 // General Plan: the number the office gave each sheet, by sheet number.
 const gpSheetNumbers = ref<Record<string, string>>({})
 const gpSheetRows = computed(() =>
@@ -2670,6 +2681,7 @@ async function persistSideAnnotations() {
         gpSheetNumbers: gpSheetNumbers.value,
         gpSheetCodes: gpSheetCodes.value,
         beaconAbutters: beaconAbuttersText.value,
+        alignmentCorners: alignmentCorners(),
       },
     })
   } catch (e: any) {
@@ -2728,6 +2740,7 @@ async function loadSideAnnotations() {
     gpSheetNumbers.value = hydrateDiagramSgNumbers(ws?.step_data?.['survey-plan']?.gpSheetNumbers)
     gpSheetCodes.value = hydrateDiagramSgNumbers(ws?.step_data?.['survey-plan']?.gpSheetCodes)
     { const t = ws?.step_data?.['survey-plan']?.beaconAbutters; if (typeof t === 'string') beaconAbuttersText.value = t }
+    { const c = ws?.step_data?.['survey-plan']?.alignmentCorners; if (Array.isArray(c)) alignmentCornersText.value = c.map(String).join(', ') }
     const savedLabels = ws?.step_data?.['survey-plan']?.subjectLabels
     const labels: Record<string, SubjectLabelState> = {}
     if (savedLabels && typeof savedLabels === 'object') {
@@ -5716,7 +5729,7 @@ async function generateComprehensivePDF() {
     // record goes in; one between the two limits need not be moved but is stated.
     const alignment = alignmentResults()
     const mustCorrect = alignment.filter((r) => r.band === 'correct')
-    if (mustCorrect.length) throw new Error(`SI 727, Section 16(5): ${mustCorrect.map(describeAlignment).join(' ')}`)
+    if (mustCorrect.length) throw new Error(`SI 727, Section 16(5): ${mustCorrect.map(describeAlignment).join(' ')} (If one of these is a corner where the boundary bends, name it under "Corners, not beacons on a line" in the plan settings.)`)
     const alignmentNotes = alignment.filter((r) => r.band === 'may-stay').map(describeAlignment)
     // The Beacon Comparison's method is set out once, as an annexure at the end of the record; the section
     // points to it. Null when the comparison is not a comparison of co-ordinates (no annexure, method inline).

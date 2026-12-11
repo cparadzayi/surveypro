@@ -92,6 +92,8 @@ try {
   const alignment = beaconAlignment({
     rings, points: byName, isParent: (n) => /^F/i.test(byName.get(n)?.status ?? ''),
     connections: printedConnections(text).map((c) => ({ fromBeacon: c.from, toBeacon: c.to })),
+    // Beacons the surveyor stated are corners (Survey Plan settings), as the record's own check leaves them.
+    corners: Array.isArray(stepData['survey-plan']?.alignmentCorners) ? stepData['survey-plan'].alignmentCorners : [],
   })
   findings.push(...alignmentFindings(alignment, text))
   // The S.R. number, once issued, in place of the ".... / year" left for it.

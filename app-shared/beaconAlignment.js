@@ -18,7 +18,8 @@
  * previous survey) on either side of it -- the parent's boundary runs between those two, and the new beacon
  * should be on it. Its neighbours are the beacons next to it on any parcel boundary, the beacons its connections
  * tie to, and, for each side through it, the nearest parent beacon on that side carried on (within one metre,
- * para (5)'s maximum). That last one is what catches a beacon too far off line to have been given a connection.
+ * para (5)'s maximum), unless a parcel corner between them stands off that line (the boundary bends there). That
+ * last one is what catches a beacon too far off line to have been given a connection.
  * A beacon more than one metre off every such line is a corner of the figure, not a beacon on a line, and is not
  * reported.
  */
@@ -50,9 +51,14 @@ const yx = (p) => (p ? { y: Number(p.y ?? p.Y), x: Number(p.x ?? p.X) } : null)
  * @param {Map<string,{y?:number,x?:number,Y?:number,X?:number}>} input.points  coordinates by name (3 dp)
  * @param {(name:string) => boolean} input.isParent  true for a beacon of the parent property (found, not placed)
  * @param {{fromBeacon:string,toBeacon:string}[]} [input.connections]  connections drawn on the diagrams
+ * @param {Iterable<string>} [input.corners]  beacons the surveyor has stated are corners, not on a line
  * @returns {{beacon:string,from:string,to:string,offset:number,d:number,nearest:string,limit:number,moveLimit:number,band:'on-line'|'may-stay'|'correct'}[]}
  */
-export function beaconAlignment({ rings, points, isParent, connections = [] }) {
+export function beaconAlignment({ rings, points, isParent, connections = [], corners: statedCorners = [] }) {
+  // Beacons the surveyor has stated are corners of the land (the boundary bends there), not beacons on a line:
+  // never reported. The check cannot tell a bend of under a metre from a beacon placed off line (maglas2283's
+  // 2289A, 318 mm off 2290A - 2297C over 19 m, is a corner).
+  const stated = new Set([...(statedCorners ?? [])].map((n) => String(n).trim()).filter(Boolean))
   const at = (n) => {
     const p = yx(points.get(n))
     return p && Number.isFinite(p.y) && Number.isFinite(p.x) ? p : null
@@ -64,6 +70,7 @@ export function beaconAlignment({ rings, points, isParent, connections = [] }) {
     neighbours.get(a).add(b)
   }
   const parents = [...points.keys()].filter((n) => isParent(n) && at(n))
+  const corners = [...new Set((rings ?? []).flatMap((r) => (r ?? []).filter(Boolean)))].filter((n) => at(n))
 
   for (const ring of rings ?? []) {
     const r = (ring ?? []).filter(Boolean)
@@ -91,6 +98,24 @@ export function beaconAlignment({ rings, points, isParent, connections = [] }) {
           if (Math.abs((E.y - V.y) * ux - (E.x - V.x) * uy) > ALIGNMENT_MAX_M) continue
           if (!best || along < best.along) best = { e, along }
         }
+        // The side carried on must reach that parent beacon along one straight line: a parcel corner it passes on
+        // the way that is off the line from v to the parent beacon (beyond para (5)'s first limit, within a metre)
+        // means the boundary bends there and the side has run past the boundary it belongs to. maglas2283: 2332A's
+        // side reached SR 9's 2293A 227 m on, past corners up to 0,9 m either side, and 2332A was reported 808 mm
+        // "off" a line that is no boundary. Corners ON the line (ZE - ZG, 2283E and 2283L within 1 mm) do not stop it.
+        if (best) {
+          const B = at(best.e)
+          const cy = B.y - V.y, cx = B.x - V.x, C = Math.hypot(cy, cx)
+          const bent = corners.some((e) => {
+            if (e === v || e === p || e === best.e) return false
+            const E = at(e)
+            const t = ((E.y - V.y) * cy + (E.x - V.x) * cx) / C
+            if (!(t > 0 && t < C)) return false
+            const off = Math.abs((E.y - V.y) * cx - (E.x - V.x) * cy) / C
+            return off <= ALIGNMENT_MAX_M && off > alignmentLimits(Math.min(t, C - t)).limit
+          })
+          if (bent) best = null
+        }
         if (best) add(v, best.e)
       }
     }
@@ -100,7 +125,7 @@ export function beaconAlignment({ rings, points, isParent, connections = [] }) {
   const out = []
   for (const [v, set] of neighbours) {
     const V = at(v)
-    if (!V || isParent(v)) continue
+    if (!V || isParent(v) || stated.has(v)) continue
     const olds = [...set].filter((n) => isParent(n) && at(n))
     let best = null
     for (let i = 0; i < olds.length; i++) {

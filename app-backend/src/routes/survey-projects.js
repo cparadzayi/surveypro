@@ -5,6 +5,7 @@ import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
 import { isRowId } from '../utils/requestChecks.js'
 import { nameKey, projectNameLock } from '../utils/projectNameLock.js'
 import { applyStepReset, canFinalize, canonicalStep } from '../utils/workflowReset.js'
+import { syncSurveyorInfo } from '../utils/surveyorInfoSync.js'
 
 export default async function surveyProjectRoutes(fastify, options) {
   // A project id that is not a number is the caller's mistake (400), not a database failure (500).
@@ -504,7 +505,13 @@ export default async function surveyProjectRoutes(fastify, options) {
           ...metadata,
           last_modified: new Date().toISOString()
         }
-      } else if (action === 'add_document') {
+      }
+      // Project Setup holds the surveyor's details: give every step's copy the same (utils/surveyorInfoSync.js).
+      if (action === 'complete' || action === 'update') {
+        const synced = syncSurveyorInfo(currentState, step, metadata)
+        if (synced.length) fastify.log.info(`[PATCH /workflow] Surveyor details copied to ${synced.length} step(s)`)
+      }
+      if (action === 'add_document') {
         // Store generated document reference
         const { document_key, document_url, document_metadata } = metadata
         currentState.generated_documents[document_key] = {

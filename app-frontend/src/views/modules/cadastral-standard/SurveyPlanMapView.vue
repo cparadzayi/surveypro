@@ -426,6 +426,7 @@
 </template>
 
 <script setup lang="ts">
+import { surveyorInfoSource } from '../../../utils/surveyorInfoSource'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, reactive } from 'vue'
 import { SI727_GENERAL_PLAN_SHEET_SIZES } from '../../../../../app-shared/si727SheetSizes.js'
 import { splitBeaconName, labelParts } from '../../../../../app-shared/beaconName.js'
@@ -5548,11 +5549,8 @@ async function generateComprehensivePDF() {
     console.log(`[ComprehensivePDF] 📊 Converted ${surveyPoints.length} survey points for PDF generation`)
     
     // Prepare cover page info
-    const latestStepWithSurveyorInfo = Object.values(workflowState?.step_data || {})
-      .reverse()
-      .find((stepData: any) => stepData?.surveyor_info)
-    
-    const workflowSurveyorInfo = latestStepWithSurveyorInfo?.surveyor_info
+    // Project Setup's copy of the surveyor's details (where they are edited); see utils/surveyorInfoSource.ts.
+    const workflowSurveyorInfo = surveyorInfoSource(workflowState?.step_data)
     const projectSetupData = workflowState?.step_data?.['project-setup']
     const controlPointSelectionData = workflowState?.step_data?.['control-point-selection']
     

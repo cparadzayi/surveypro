@@ -1,3 +1,4 @@
+import { surveyorInfoSource } from '../utils/surveyorInfoSource'
 import { reactive, ref } from 'vue'
 import type { CadastralWorkflowState, CadastralPoint } from '../types/cadastral'
 import type { SiteCalibration } from '../utils/siteCalibration'
@@ -488,11 +489,11 @@ async function loadWorkflowState(surveyProjectId: number) {
         }
       }
 
-      // Restore surveyorInfo if it exists in any step_data
-      const latestStepWithSurveyorInfo = Object.values(dbState.step_data || {})
-        .reverse()
-        .find((stepData: any) => stepData?.surveyor_info)
-      
+      // Restore surveyorInfo: Project Setup's copy (where the details are edited), else the latest saved step's.
+      // See utils/surveyorInfoSource.ts for why not "the last key of step_data".
+      const restoredSurveyorInfo = surveyorInfoSource(dbState.step_data)
+      const latestStepWithSurveyorInfo = restoredSurveyorInfo ? { surveyor_info: restoredSurveyorInfo } : null
+
       if (latestStepWithSurveyorInfo?.surveyor_info) {
         workflowState.surveyorInfo = {
           landSurveyor: latestStepWithSurveyorInfo.surveyor_info.landSurveyor || '',

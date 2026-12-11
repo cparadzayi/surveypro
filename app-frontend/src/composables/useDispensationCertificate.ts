@@ -1,3 +1,4 @@
+import { surveyorInfoSource } from '../utils/surveyorInfoSource'
 import { saveDocument } from '@/services/documentStorage'
 import { generateDispensationCertificatePDF } from '@/utils/dispensationCertificateGenerator'
 import { buildCertificateRows, certificateStands, type CertificateParcel } from '@/utils/dispensationCertificate'
@@ -175,12 +176,9 @@ export function dispensationFromWorkflow(
   const savedHeader: any = saved.header ?? {}
   const allSteps = (stepData ?? {}) as Record<string, any>
   const setup = allSteps['project-setup'] ?? {}
-  // saveWorkflowState() attaches surveyor_info to every step's metadata; the
-  // latest one is the surveyor the project now names, not whoever generated the
-  // certificate last.
-  const surveyorInfo = Object.values(allSteps)
-    .reverse()
-    .find((step: any) => step?.surveyor_info)?.surveyor_info
+  // saveWorkflowState() attaches surveyor_info to every step's metadata; the one the project now names is Project
+  // Setup's (where it is edited), not whoever generated the certificate last (utils/surveyorInfoSource.ts).
+  const surveyorInfo = surveyorInfoSource(allSteps)
   const header: DispensationHeader = {
     township: savedHeader.township || '',
     surveyOf: String(savedHeader.surveyOf || '').trim(),

@@ -38,6 +38,16 @@ export function adoptedSrCitation(srNumber?: string | null): string {
   return sr ? srReference(sr) : '';
 }
 
+/**
+ * The order of the beacons within a section of the Co-ordinate List: ascending by name, numbers read as numbers
+ * ("96C" before "102B", "SD2" before "SD10"), letters ignoring case. Every section is printed in this order
+ * (surveyor's instruction, Dec 2026), and the Co-ordinate List screen lists them the same way.
+ */
+export function compareBeaconNames(a?: string | null, b?: string | null): number {
+  return String(a ?? '').localeCompare(String(b ?? ''), undefined, { numeric: true, sensitivity: 'base' })
+    || String(a ?? '').localeCompare(String(b ?? ''));
+}
+
 // Surveyor information interface
 export interface SurveyorInfo {
   name: string
@@ -622,6 +632,9 @@ export class CoordinateListGenerator {
       }
     });
     
+    // Every section in ascending order of beacon name (compareBeaconNames), whatever order the points came in.
+    for (const list of Object.values(grouped)) list.sort((p: AdjustedCoordinate, q: AdjustedCoordinate) => compareBeaconNames(p.pointId, q.pointId));
+
     console.log('[CoordinateList] 📊 Point grouping:');
     console.log(`  - TRIG: ${grouped.trig.length}`);
     console.log(`  - ADOPTED: ${grouped.adopted.length}`);

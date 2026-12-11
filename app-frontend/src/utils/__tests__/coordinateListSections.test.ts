@@ -381,3 +381,23 @@ describe('an adopted beacon cites its survey record as "S.R. 236/2026"', () => {
     expect(cite!.x + widthPt).toBeLessThan(name.x);
   });
 });
+
+describe('each section lists its beacons in ascending order', () => {
+  it('compares names with their numbers read as numbers', async () => {
+    const { compareBeaconNames } = await import('../coordinate-list');
+    expect(['102B', 'SD10', '96C', 'DB', 'sd2', '97Z', 'OF2', '102C'].sort(compareBeaconNames))
+      .toEqual(['96C', '97Z', '102B', '102C', 'DB', 'OF2', 'sd2', 'SD10']);
+  });
+
+  it('sorts every section, whatever order the points came in', () => {
+    const generator: any = new CoordinateListGenerator();
+    const sections = generator.sectionsFor(generator.groupPointsByType([
+      point('SD10', 'P', 'peg'), point('102B', 'F', 'peg'), point('SD2', 'P', 'peg'), point('96C', 'F', 'peg'),
+      point('334/S', 'TRIG', 'Mont Dor'), point('332/S', 'TRIG', 'Aberfoyle'),
+    ]));
+    const order = Object.fromEntries(sections.map((s: any) => [s.name, s.points.map((p: any) => p.pointId)]));
+    expect(order['TRIG BEACONS / TSMs']).toEqual(['332/S', '334/S']);
+    expect(order['FOUND BEACONS']).toEqual(['96C', '102B']);
+    expect(order['PLACED BEACONS']).toEqual(['SD2', 'SD10']);
+  });
+});

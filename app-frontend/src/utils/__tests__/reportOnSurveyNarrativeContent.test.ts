@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { generateNarrativeReportOnSurveyPDF, reportAssistant } from '../reportOnSurveyNarrativeGenerator';
+import { generateNarrativeReportOnSurveyPDF, reportAssistant, reportSurveyOfLine } from '../reportOnSurveyNarrativeGenerator';
 import type { ReportOnSurveyData } from '@/types/cadastral';
 
 const reportData = {
@@ -31,6 +31,13 @@ async function rawPdfText(blob: Blob): Promise<string> {
 }
 
 describe('report on survey narrative content', () => {
+  it('names the land in capitals and closes with ", <DISTRICT> DISTRICT", with no "being a portion" clause (SR 236)', () => {
+    expect(reportSurveyOfLine({
+      standNames: ['1343', '1344', '1345', '1694'], township: 'Sebanga Park Township', parentProperty: 'Sebanga Park of Sebanga Poort',
+      wholePortion: 'a portion', surveyOf: '', district: 'SELUKWE',
+    })).toBe('STANDS 1343-1345, 1694 SEBANGA PARK TOWNSHIP OF SEBANGA PARK OF SEBANGA POORT, SELUKWE DISTRICT');
+  });
+
   // The field book cover names the Land Surveyor and "Assisted by"; the report names the same people.
   const withAssistant = (assistant: string) => generateNarrativeReportOnSurveyPDF(reportData, {
     surveyorName: 'Charles Paradzayi', licenseNumber: '293', firm: 'C Paradzayi Land Surveyors', address: 'Gweru',
@@ -70,7 +77,7 @@ describe('report on survey narrative content', () => {
     expect(raw).toContain('403-405');
     // The template: the land in capitals after the stand numbers, the district closing the line.
     expect(raw).toContain('BRACKENHURST');
-    expect(raw).toContain('Gwelo District');
+    expect(raw).toContain('GWELO DISTRICT');
   });
 
   it('labels the district and prints the survey date as month and year', async () => {
@@ -90,8 +97,8 @@ describe('report on survey narrative content', () => {
 
     const raw = await rawPdfText(pdf);
     // Issue 2: the district reads "District : Gwelo", not a bare "Gwelo".
-    expect(raw).toContain('District');
-    expect(raw).toContain('Gwelo');
+    expect(raw).toContain('DISTRICT');
+    expect(raw).toContain('GWELO');
     // Issue 3: "July 2026" (the month-and-year, as the field book cover states
     // it) replaces the ISO day "2026-07-30".
     expect(raw).toContain('July 2026');
@@ -111,7 +118,7 @@ describe('report on survey narrative content', () => {
     });
 
     const raw = await rawPdfText(pdf);
-    expect(raw).toContain('Stands 1 - 2 Test Township');
+    expect(raw).toContain('STANDS 1 - 2 TEST TOWNSHIP');
   });
 
   it('states the trig basis in the sample wording with the equipment clause appended', async () => {

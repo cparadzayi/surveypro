@@ -151,7 +151,7 @@ import { useSurveyLookupStore } from '../../../stores/surveyLookup';
 import { renameCoordinatePoint, deleteCoordinatePointByName, listLandParcels, updateLandParcel } from '../../../services/spatial';
 import { listAdoptedBeacons, type AdoptedBeacon } from '../../../services/adoptedBeacons';
 import { formatAdoptedSurveyDate } from '../../../utils/adoptedBeaconsCsv';
-import { adoptedSrCitation } from '../../../utils/coordinate-list';
+import { adoptedSrCitation, compareBeaconNames } from '../../../utils/coordinate-list';
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow';
 import { propagateRename } from './beaconRepairFlow';
 import { normalizeBeaconName } from '../../../../../app-shared/beaconName';
@@ -372,7 +372,7 @@ export default {
         const groupA = groupOrder.indexOf(a.group);
         const groupB = groupOrder.indexOf(b.group);
         if (groupA !== groupB) return groupA - groupB;
-        return String(a.id ?? '').localeCompare(String(b.id ?? ''));
+        return compareBeaconNames(a.id, b.id);
       });
     });
     const filteredCoordinateList = computed(() => {

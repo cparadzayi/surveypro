@@ -84,20 +84,24 @@ export function reportSurveyOfLine(options: Pick<ReportGenerationOptions,
   'standNames' | 'township' | 'parentProperty' | 'wholePortion' | 'surveyOf' | 'district'>): string {
   const t = String(options.township || '').trim();
   const p = String(options.parentProperty || '').trim();
-  // The land is named in capitals, as the template and the plans name it; "Stand(s)" and the numbers are not.
+  // The land is named in capitals, as the template and the plans name it; the whole line is capitalised below.
   const land = t ? (p ? `${t} of ${p}` : t).replace(/\s+/g, ' ').toUpperCase() : '';
   let line = composeReportSurveyOf({
     standNames: options.standNames,
     township: land,
     parentProperty: '',
-    wholePortion: options.wholePortion,
+    // No "being a portion" clause: the line names the land and closes with its district (surveyor's instruction,
+    // Dec 2026: "Stands 1343-1345, 1694 SEBANGA PARK TOWNSHIP OF SEBANGA PARK OF SEBANGA POORT, SELUKWE District").
+    wholePortion: '',
     fallbackSurveyOf: options.surveyOf,
-  });
+  }).replace(/,\s*being\s+.+$/i, '');
   const district = String(options.district || '').trim();
   if (line && district && !line.toLowerCase().includes(district.toLowerCase())) {
-    line += `: ${/district$/i.test(district) ? district : `${district} District`}`;
+    line += `, ${/district$/i.test(district) ? district : `${district} District`}`;
   }
-  return line;
+  // The whole designation in capitals, as the plans, the DSG certificate and the field book cover name it
+  // (surveyor's instruction, Dec 2026): "STANDS 1343-1345, 1694 ... SEBANGA POORT, SELUKWE DISTRICT".
+  return line.toUpperCase();
 }
 
 /**

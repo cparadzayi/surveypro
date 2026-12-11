@@ -1,3 +1,5 @@
+import { adoptedStatus } from '../../../app-shared/adoptedStatus'
+
 /**
  * The survey's own coordinate points with its adopted beacons added (project_adopted_beacons: beacons carried
  * from a previous approved survey, cited by its S.R. number).
@@ -35,7 +37,7 @@ export function withAdoptedPoints<T extends { name: string; y: number; x: number
     out.push({
       name, y, x,
       description: String(a.description ?? ''),
-      status: String(a.status ?? ''),
+      status: adoptedStatus(a.status), // found in this survey (app-shared/adoptedStatus.js)
       survey_date: a.survey_date ?? undefined,
       adopted: true,
       sr_number: a.sr_number ?? undefined,

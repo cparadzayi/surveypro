@@ -7,6 +7,7 @@ import { toCoordinateListPrecision } from '../types/adjusted-coordinates'
 import { fullDesignationPhrase } from './planDesignation'
 import { displayTrigName } from '../../../app-shared/trigName'
 import { formatAdoptedSurveyDateLines } from './adoptedBeaconsCsv'
+import { adoptedStatus } from '../../../app-shared/adoptedStatus'
 
 // Survey point interface (legacy - for backward compatibility)
 export interface SurveyPoint {
@@ -461,7 +462,8 @@ export class CoordinateListGenerator {
         pointId: ab.point_name,
         y: typeof ab.y === 'number' ? ab.y : parseFloat(ab.y) || 0,
         x: typeof ab.x === 'number' ? ab.x : parseFloat(ab.x) || 0,
-        status: ab.status || '',
+        // Found in this survey, whatever the earlier one recorded: P/WS prints F/WS (app-shared/adoptedStatus.js).
+        status: adoptedStatus(ab.status),
         description: ab.description || '',
         surveyDate: ab.survey_date || '',
         srNumber: ab.sr_number,

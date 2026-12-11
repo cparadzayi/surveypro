@@ -440,3 +440,25 @@ describe('the control section is headed by the kinds of control it lists', () =>
     ])).toBe('TRIG BEACONS / TSMs / O.C.Ps / RMs');
   });
 });
+
+describe('an adopted point prints as found', () => {
+  it('prints SR 237\'s SCENIC, stored P/WS, with F in the F/P column, still under ADOPTED BEACONS/STATIONS', async () => {
+    setActivePinia(createPinia());
+    const generator: any = new CoordinateListGenerator();
+    const printed: Record<string, any[]> = {};
+    const sectionsFor = generator.sectionsFor.bind(generator);
+    generator.sectionsFor = (grouped: any) => {
+      const sections = sectionsFor(grouped);
+      for (const s of sections) printed[s.name] = s.points;
+      return sections;
+    };
+    await generator.generateCoordinateListPDF(
+      [point('SLB', 'P', 'peg')], testSurveyorInfo, [], undefined, undefined,
+      [{ point_name: 'SCENIC', sr_number: '236/2026', y: '-103479.98', x: '2176575.41', status: 'P/WS', description: '12mm iron peg' }],
+    );
+    const scenic = printed['ADOPTED BEACONS/STATIONS'].find((p: any) => p.pointId === 'SCENIC');
+    expect(scenic.status).toBe('F/WS');
+    const { fpAndFieldBookCells } = await import('../coordinate-list');
+    expect(fpAndFieldBookCells(scenic).fp).toBe('F');
+  });
+});

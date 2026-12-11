@@ -1,6 +1,7 @@
 import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
 import { isRowId } from '../utils/requestChecks.js'
 import { normalizeBeaconName } from '../../../app-shared/beaconName.js'
+import { adoptedStatus } from '../../../app-shared/adoptedStatus.js'
 
 /**
  * Adopted beacons: coordinates carried forward from a previous approved survey
@@ -121,7 +122,17 @@ export default async function adoptedBeaconRoutes(app) {
         return reply.code(404).send({ ok: false, error: 'Coordinate point not found' })
       }
 
-      return { ok: true, data: result.rows[0], adopted: result.rows[0] }
+      // Adopted, so found in this survey, whatever the point was recorded as (app-shared/adoptedStatus.js).
+      let row = result.rows[0]
+      const status = adoptedStatus(row.status)
+      if (status !== row.status) {
+        row = (await request.db.query(
+          `UPDATE project_adopted_beacons SET status = $2 WHERE id = $1
+           RETURNING id, project_id, sr_number, point_name, y, x, status, description, survey_date, point_order`,
+          [row.id, status]
+        )).rows[0]
+      }
+      return { ok: true, data: row, adopted: row }
     } catch (error) {
       if (error?.code === '23505') {
         return reply.code(409).send({
@@ -180,7 +191,8 @@ export default async function adoptedBeaconRoutes(app) {
             String(point.point_name).trim(),
             point.y,
             point.x,
-            point.status ?? null,
+            // Adopted, so found in this survey: P/WS -> F/WS (app-shared/adoptedStatus.js).
+            adoptedStatus(point.status),
             point.description ?? null,
             point.survey_date ?? null,
             index + 1

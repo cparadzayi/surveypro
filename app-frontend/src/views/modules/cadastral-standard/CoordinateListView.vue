@@ -152,6 +152,7 @@ import { renameCoordinatePoint, deleteCoordinatePointByName, listLandParcels, up
 import { listAdoptedBeacons, type AdoptedBeacon } from '../../../services/adoptedBeacons';
 import { formatAdoptedSurveyDate } from '../../../utils/adoptedBeaconsCsv';
 import { adoptedSrCitation, compareBeaconNames } from '../../../utils/coordinate-list';
+import { adoptedStatus } from '../../../../../app-shared/adoptedStatus';
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow';
 import { propagateRename } from './beaconRepairFlow';
 import { normalizeBeaconName } from '../../../../../app-shared/beaconName';
@@ -329,7 +330,7 @@ export default {
         id: b.point_name,
         coordinates: { y: b.y, x: b.x },
         description: b.description || '',
-        status: b.status || '',
+        status: adoptedStatus(b.status), // found in this survey (app-shared/adoptedStatus.js)
         group: 'Adopted',
         isAdopted: true,
         srNumber: b.sr_number,

@@ -30,7 +30,7 @@ import { jsPDF } from 'jspdf';
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { stampSequentialPageNumbers } from './pdfPageNumber';
 import { formatSurveyMonthYear } from './surveyDate';
-import { buildFoundBeaconsNarrative, srReference } from './beaconAcceptanceNarrative';
+import { buildFoundBeaconsNarrative, srReference, type FieldPoint } from './beaconAcceptanceNarrative';
 import { composeReportSurveyOf } from './planDesignation';
 import { purposeSentence } from './reportPurpose';
 import { describeAlignment, type AlignmentResult } from '../../../app-shared/beaconAlignment';
@@ -63,6 +63,8 @@ export interface ReportGenerationOptions {
   alignment?: AlignmentResult[];
   /** The Lo system the survey is co-ordinated on (central meridian, e.g. 29): "Survey based on : Lo 29°, through ...". */
   loZone?: number | string | null;
+  /** The survey's field data, so the found beacons' sentence names only the kinds found (beacons, stations, RMs). */
+  fieldPoints?: FieldPoint[];
 }
 
 /** "Lo 29°" for a valid Zimbabwe zone (25-33, odd), else '' -- the system is stated only when it is known. */
@@ -188,7 +190,7 @@ export class NarrativeReportOnSurveyGenerator {
       reportData.purpose.otherDescription
     ));
     this.field('Survey based on', this.surveyBasisText(reportData, options));
-    this.addFoundBeacons(reportData);
+    this.addFoundBeacons(reportData, options.fieldPoints);
     this.field('Placed beacons', this.placedBeaconsText(reportData));
     // New beacons on the parent boundary (SI 727 para (5)); verify:print looks for this entry.
     this.addAlignment(options.alignment);
@@ -325,13 +327,13 @@ export class NarrativeReportOnSurveyGenerator {
    * Found beacons: the composed acceptance narrative, then a note for each beacon whose condition or
    * circumstances the narrative does not already state, and for each one not adopted.
    */
-  private addFoundBeacons(reportData: ReportOnSurveyData): void {
+  private addFoundBeacons(reportData: ReportOnSurveyData, fieldPoints?: FieldPoint[]): void {
     const found = reportData.beacons?.filter(b => b.status === 'found') || [];
     if (found.length === 0) {
       this.field('Found beacons', 'NIL.');
       return;
     }
-    const narrative = buildFoundBeaconsNarrative(reportData);
+    const narrative = buildFoundBeaconsNarrative(reportData, fieldPoints);
     // "in good order" already says it when every one was good.
     const allGood = found.every((b) => b.condition === 'good' || b.condition === 'excellent');
     const notes: string[] = [];
@@ -375,7 +377,7 @@ export class NarrativeReportOnSurveyGenerator {
     if (onLine.length) {
       const worst = Math.max(...onLine.map((r) => r.offset));
       const names = naturalList(onLine.map((r) => r.beacon));
-      parts.push(`${names} ${onLine.length === 1 ? 'was' : 'were'} placed on the boundary between the parent property's beacons and ${onLine.length === 1 ? 'is' : 'are'} on line within SI 727 para (5) (largest displacement ${(worst * 1000).toFixed(0)} mm).`);
+      parts.push(`${names} ${onLine.length === 1 ? 'was' : 'were'} placed on the boundary between the parent property's beacons and ${onLine.length === 1 ? 'is' : 'are'} on line within SI 727, Section 16(5) (largest displacement ${(worst * 1000).toFixed(0)} mm).`);
     }
     for (const r of rows.filter((x) => x.band !== 'on-line')) parts.push(describeAlignment(r));
     this.field('Beacons on line', parts.join(' '));

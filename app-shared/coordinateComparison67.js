@@ -220,7 +220,7 @@ export function comparisonConclusion(result) {
     : 'SI 727 Second Schedule para 7(5)'
   const parts = []
   if (!result.setAside.length) {
-    parts.push('From the above comparison, I adopt the positions of all found beacons.')
+    parts.push('From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.')
   } else {
     parts.push(`From the above comparison, I adopt the positions of the found beacons, except ${lines(result.setAside)}, `
       + `whose ${result.sideways ? 'lines' : 'distances'} to the other beacons do not agree with the original data within ${limitText}.`)

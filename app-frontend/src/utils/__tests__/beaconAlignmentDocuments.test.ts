@@ -27,7 +27,7 @@ describe('Calculations Part 1: Beacons on line', () => {
     const one = await gen([row('SD3', 'on-line', 0.008), row('SD9', 'may-stay', 0.085)])
     expect(one.pageCount).toBe(none.pageCount + 1)
     const text = await raw(one.pdf)
-    expect(text).toContain('Beacons on line \\(SI 727, para \\(5\\)\\)')
+    expect(text).toContain('Beacons on line \\(SI 727, Section 16\\(5\\)\\)')
     expect(text).toContain('(86C - 87D) Tj')
     expect(text).toContain('(0.008) Tj')
     expect(text).toContain('(On line) Tj')

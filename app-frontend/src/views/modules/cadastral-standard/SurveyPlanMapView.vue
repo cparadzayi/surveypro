@@ -5220,7 +5220,7 @@ async function generatePlanDocumentsWith(
     // SI 727 para (5): a new beacon off the parent boundary is stated with the plan (the Complete Survey Record
     // refuses one that must be corrected).
     try {
-      for (const r of alignmentResults()) if (r.band !== 'on-line') generationWarnings.push(`SI 727 para (5): ${describeAlignment(r)}`)
+      for (const r of alignmentResults()) if (r.band !== 'on-line') generationWarnings.push(`SI 727, Section 16(5): ${describeAlignment(r)}`)
     } catch (e: any) {
       console.warn('[PlanDocs] beacon alignment check did not run:', e?.message)
     }
@@ -5715,7 +5715,7 @@ async function generateComprehensivePDF() {
     // record goes in; one between the two limits need not be moved but is stated.
     const alignment = alignmentResults()
     const mustCorrect = alignment.filter((r) => r.band === 'correct')
-    if (mustCorrect.length) throw new Error(`SI 727 para (5): ${mustCorrect.map(describeAlignment).join(' ')}`)
+    if (mustCorrect.length) throw new Error(`SI 727, Section 16(5): ${mustCorrect.map(describeAlignment).join(' ')}`)
     const alignmentNotes = alignment.filter((r) => r.band === 'may-stay').map(describeAlignment)
     // The Beacon Comparison's method is set out once, as an annexure at the end of the record; the section
     // points to it. Null when the comparison is not a comparison of co-ordinates (no annexure, method inline).
@@ -5758,6 +5758,7 @@ async function generateComprehensivePDF() {
       instrumentRoverSerial: surveyorInfo.instrumentRoverSerial || '',
       alignment,
       loZone: config.value.centralMeridian,
+      fieldPoints: surveyPoints,
     }
 
     // Party-wall servitude rows for the Field Book and Calculations tables: the
@@ -5940,7 +5941,7 @@ async function generateComprehensivePDF() {
       for (const plan of planSet.plans) contentsLines.push(`• ${plan.label}`)
       if (comparisonAnnexure) contentsLines.push('• Annexure A: method of the Beacon Comparison')
       for (const w of planSet.warnings) contentsLines.push(`• ⚠ ${w}`)
-      for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727 para (5): ${w}`)
+      for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727, Section 16(5): ${w}`)
       notifySuccess(`Saved as Comprehensive_Latest.pdf in ${finalResult.filePath}`, {
         title: 'Complete survey record generated',
         details: contentsLines.map((l: string) => l.replace(/^•\s*/, '')),

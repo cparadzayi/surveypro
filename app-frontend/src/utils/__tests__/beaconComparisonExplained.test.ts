@@ -77,7 +77,7 @@ describe('the section, on Brackenhurst', () => {
     expect(all).toContain('How the found beacons were checked')
     expect(all).toContain('Second Schedule para 7(5), class B: distances between the found beacons')
     expect(all).toContain('36 of 36 lines within the limit; no beacon set aside.')
-    expect(all).toContain('From the above comparison, I adopt the positions of all found beacons.')
+    expect(all).toContain('From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.')
     expect(all).not.toContain('saved conclusion')
     expect(all).not.toMatch(/0\.0793|two-gate|network median/)
     // the common shift, for information

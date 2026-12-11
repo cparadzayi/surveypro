@@ -263,11 +263,11 @@ export function verifyPrinted({
 export function alignmentFindings(results, text) {
   const out = []
   for (const r of results ?? []) {
-    if (r.band === 'correct') out.push({ level: 'error', code: 'ALIGNMENT_CORRECT', message: `SI 727 para (5): ${describeAlignment(r)}` })
-    else if (r.band === 'may-stay') out.push({ level: 'warning', code: 'ALIGNMENT_MAY_STAY', message: `SI 727 para (5): ${describeAlignment(r)}` })
+    if (r.band === 'correct') out.push({ level: 'error', code: 'ALIGNMENT_CORRECT', message: `SI 727, Section 16(5): ${describeAlignment(r)}` })
+    else if (r.band === 'may-stay') out.push({ level: 'warning', code: 'ALIGNMENT_MAY_STAY', message: `SI 727, Section 16(5): ${describeAlignment(r)}` })
   }
   if ((results ?? []).length && !/Beacons on line/i.test(String(text ?? ''))) {
-    out.push({ level: 'warning', code: 'ALIGNMENT_NOT_STATED', message: `the record does not state the SI 727 para (5) check of ${results.map((r) => r.beacon).join(', ')} (no "Beacons on line" in the Calculations or the Report on Survey): regenerate it` })
+    out.push({ level: 'warning', code: 'ALIGNMENT_NOT_STATED', message: `the record does not state the SI 727, Section 16(5) check of ${results.map((r) => r.beacon).join(', ')} (no "Beacons on line" in the Calculations or the Report on Survey): regenerate it` })
   }
   return out
 }

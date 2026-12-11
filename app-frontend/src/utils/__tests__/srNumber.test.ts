@@ -43,10 +43,10 @@ describe('the documents, once the number is issued', () => {
     expect(t).not.toMatch(/\.\.\.\. \/ \d{4}/)
   })
 
-  it('the Beacon Comparison prints it, as its number and as the current survey', async () => {
+  it('the Beacon Comparison prints it as the current survey (no S.R. Number line since Dec 2026)', async () => {
     const r = await generateBeaconComparisonReportPDF(issued, opts, 1)
     const t = await raw(r!.pdf)
-    expect(t).toContain('(S.R. Number: 188/2026) Tj')
+    expect(t).not.toContain('(S.R. Number:')
     expect(t).toContain('(Current Survey: S.R. 188/2026) Tj')
   })
 

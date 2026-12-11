@@ -164,3 +164,23 @@ describe('buildComparisonConfig — per-check-method wording', () => {
     expect(cfg.adjustmentSummary).toMatch(/Helmert least-squares.*W-test/i)
   })
 })
+
+describe('the original survey S.R. number is saved with the comparison', () => {
+  it('carries what the surveyor typed, trimmed, and nothing when the field is blank', async () => {
+    const { buildComparisonConfig: build } = await import('../useFoundBeaconsComparison')
+    expect(build([], null, { originalSRNumber: '  10367, 70/94 ' }).originalSRNumber).toBe('10367, 70/94')
+    expect('originalSRNumber' in build([], null, { originalSRNumber: '   ' })).toBe(false)
+    expect('originalSRNumber' in build([], null)).toBe(false)
+  })
+
+  it('completes the Report on Survey sentence and the Beacon Comparison line', async () => {
+    const { buildFoundBeaconsNarrative } = await import('../../utils/beaconAcceptanceNarrative')
+    const { srReference } = await import('../../utils/srNumber')
+    const n = buildFoundBeaconsNarrative({
+      beacons: [{ beaconId: '102B', status: 'found', adopted: true }],
+      beaconComparison: { method: 'tabulation', originalSRNumber: '10367, 70/94' },
+    } as any)
+    expect(n.comparisonSentence).toBe('After comparison of coordinates between S.R. 10367, 70/94 and this survey the found beacon was accepted.')
+    expect(srReference('10367, 70/94')).toBe('S.R. 10367, 70/94')
+  })
+})

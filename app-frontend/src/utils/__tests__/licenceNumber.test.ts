@@ -35,7 +35,7 @@ describe('the licence number', () => {
       beaconComparison: { method: 'tabulation', currentSRNumber: 'This Survey', toleranceThreshold: 0, conclusion: 'x' },
     } as any, { surveyorName: 'C. Paradzayi', licenseNumber: '293', surveyDate: '2026-07-30', surveyOf: 'x' }, 1)
     const raw = Buffer.from(new Uint8Array(await r!.pdf.arrayBuffer())).toString('latin1')
-    expect(raw).toContain('(Land Surveyor: C. Paradzayi) Tj')
+    expect(raw).not.toContain('(Land Surveyor:')   // no identification block (Dec 2026)
     expect(raw).not.toMatch(/Licen[cs]e|293\)/)
   })
 })

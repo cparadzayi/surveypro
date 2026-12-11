@@ -15,7 +15,6 @@ import {
   type BeaconComparisonCursor,
 } from './beaconComparisonSection';
 import { stampSequentialPageNumbers } from './pdfPageNumber';
-import { srNumberValue } from './coordinate-list';
 
 export interface BeaconComparisonReportOptions {
   surveyorName: string;
@@ -59,31 +58,15 @@ export async function generateBeaconComparisonReportPDF(
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
   doc.text(
-    "SI 727 of 1979, Section 67(5) - Surveyor General's Regulations",
+    "SI 727 of 1979, Section 67(5) - Land Survey (General) Regulations",
     pageWidth / 2,
     y,
     { align: 'center' }
   );
   y += 10;
 
-  // Survey identification
-  const header = [
-    `Survey Of: ${options.surveyOf || 'N/A'}`,
-    // Until the office issues one, room for the number with the year it will fall in, as the Co-ordinate List and
-    // the Report on Survey print it.
-    `S.R. Number: ${srNumberValue(reportData!.srNumber)}`,
-    // The licence number is stated once, on the DSG certificate where the surveyor certifies the survey.
-    `Land Surveyor: ${options.surveyorName || 'N/A'}`,
-    `Survey Date: ${options.surveyDate || 'N/A'}`,
-  ];
-  header.forEach((line) => {
-    doc.text(line, MARGIN, y);
-    y += LINE_HEIGHT;
-  });
-
-  y += 3;
-  doc.line(MARGIN, y, pageWidth - MARGIN, y);
-  y += 10;
+  // No survey identification block (Survey Of, S.R. Number, Land Surveyor, Survey Date): the record names the
+  // survey on its cover and in the Report on Survey (surveyor's instruction, Dec 2026).
 
   // Shared s.67(5) block
   const cursor: BeaconComparisonCursor = {

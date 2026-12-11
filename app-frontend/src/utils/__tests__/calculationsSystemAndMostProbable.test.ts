@@ -31,6 +31,8 @@ describe('the Calculations state the system', () => {
     const pages = (await PDFDocument.load(await r.pdf.arrayBuffer())).getPageCount()
     expect(pages).toBeGreaterThanOrEqual(2)
     expect(text.split('System Lo 29').length - 1).toBe(pages)
+    // In metres, on every page (Dec 2026): "System Lo 29° (Metres)".
+    expect(text.split('(Metres\\)) Tj').length - 1).toBe(pages)
   })
 
   it('not when the zone is unknown', async () => {
@@ -48,5 +50,16 @@ describe('the most probable position of a beacon set aside', () => {
     expect(text).toContain('-82445.50')
     expect(text).toContain('+2143158.02')
     expect(text).toContain('Distance 4.88 m')
+  })
+})
+
+describe('the Area & Consistency pages state the system in metres too', () => {
+  it('stampSystem prints "System Lo 29° (Metres)" on every page by default', async () => {
+    const { jsPDF } = await import('jspdf')
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' })
+    doc.addPage()
+    CalculationsPart1Generator.stampSystem(doc, 29)
+    const text = Buffer.from(doc.output('arraybuffer')).toString('latin1')
+    expect(text.split('(Metres\\)) Tj').length - 1).toBe(2)
   })
 })

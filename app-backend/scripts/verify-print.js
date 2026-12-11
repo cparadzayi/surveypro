@@ -101,7 +101,7 @@ try {
   console.log(`Document: ${pdf}`)
   console.log(`S.R. number: ${found.sr_no || 'not issued yet'}`)
   console.log(`Points: ${points.length}, saved comparison beacons: ${comparisonNames.length}, connections: ${printedConnections(text).length}`)
-  console.log(`Beacons on the parent boundary (SI 727 para (5)): ${alignment.map((r) => `${r.beacon} ${(r.offset * 1000).toFixed(0)} mm / ${(r.limit * 1000).toFixed(0)} mm ${r.band}`).join(', ') || 'none'}\n`)
+  console.log(`Beacons on the parent boundary (SI 727, Section 16(5)): ${alignment.map((r) => `${r.beacon} ${(r.offset * 1000).toFixed(0)} mm / ${(r.limit * 1000).toFixed(0)} mm ${r.band}`).join(', ') || 'none'}\n`)
   const report = (list) => {
     for (const f of list.filter((x) => x.level === 'error')) console.log(`ERROR   [${f.code}] ${f.message}`)
     for (const f of list.filter((x) => x.level === 'warning')) console.log(`warning [${f.code}] ${f.message}`)

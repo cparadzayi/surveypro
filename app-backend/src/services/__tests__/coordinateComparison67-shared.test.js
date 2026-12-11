@@ -56,6 +56,6 @@ describe('one moved beacon is still singled out', () => {
     const r = compareCoordinates67(RING, 'B')
     expect(r.linesFailing).toBe(0)
     expect(r.networkWide).toBe(false)
-    expect(comparisonConclusion(r)).toBe('From the above comparison, I adopt the positions of all found beacons.')
+    expect(comparisonConclusion(r)).toBe('From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.')
   })
 })

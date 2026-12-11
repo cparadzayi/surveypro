@@ -1105,7 +1105,7 @@ export class CalculationsPart1Generator {
       pdf.setFontSize(14);
       pdf.text('CALCULATIONS', left, FIELD_BOOK_LAYOUT.titleY);
       pdf.setFontSize(11);
-      pdf.text(start === 0 ? 'Beacons on line (SI 727, para (5))' : 'Beacons on line (continued)', left, FIELD_BOOK_LAYOUT.titleY + 8);
+      pdf.text(start === 0 ? 'Beacons on line (SI 727, Section 16(5))' : 'Beacons on line (continued)', left, FIELD_BOOK_LAYOUT.titleY + 8);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(8);
       pdf.text('Limit 0,06 + 0,000 25d m; need not be moved within 0,06 + 0,000 5d m; each at most 1 m. d: to the nearer terminal.', left, topY - 12);
@@ -1131,7 +1131,7 @@ export class CalculationsPart1Generator {
   }
 
   /**
-   * "System Lo 29°" at the head of every page, centred on the title line: the co-ordinates on these pages mean
+   * "System Lo 29° (Metres)" at the head of every page (units: surveyor's instruction, Dec 2026), centred on the title line: the co-ordinates on these pages mean
    * nothing without the system they are on. Nothing is printed when the zone is not a valid Lo zone.
    */
   static stampSystem(
@@ -1139,6 +1139,8 @@ export class CalculationsPart1Generator {
     loZone: number | string | null | undefined,
     /** The baseline (mm) of a page whose title is not on the usual line; undefined keeps the usual one. */
     baselineOf: (page: number) => number | undefined = () => undefined,
+    /** Printed after the zone: the Calculations and the Area & Consistency pages are in metres. */
+    units = ' (Metres)',
   ): void {
     const lo = loSystemPhrase(loZone);
     if (!lo) return;
@@ -1147,7 +1149,7 @@ export class CalculationsPart1Generator {
       pdf.setPage(i);
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(10);
-      pdf.text(`System ${lo}`, pdf.internal.pageSize.getWidth() / 2, baselineOf(i) ?? FIELD_BOOK_LAYOUT.titleY, { align: 'center' });
+      pdf.text(`System ${lo}${units}`, pdf.internal.pageSize.getWidth() / 2, baselineOf(i) ?? FIELD_BOOK_LAYOUT.titleY, { align: 'center' });
     }
   }
 

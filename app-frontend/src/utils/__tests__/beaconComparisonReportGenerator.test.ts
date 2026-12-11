@@ -54,9 +54,11 @@ describe('generateBeaconComparisonReportPDF', () => {
       return Buffer.from(new Uint8Array(await r!.pdf.arrayBuffer())).toString('latin1');
     };
     const blank = await raw('');
-    expect(blank).toContain(`(S.R. Number: .... / ${new Date().getFullYear()}) Tj`);
-    expect(blank).not.toContain('(S.R. Number: N/A) Tj');
-    expect(await raw('188/2026')).toContain('(S.R. Number: 188/2026) Tj');
+    // No survey identification block (Dec 2026).
+    expect(blank).not.toContain('(S.R. Number:');
+    for (const line of ['(Survey Of:', '(Land Surveyor:', '(Survey Date:']) expect(blank).not.toContain(line);
+    const issued = await raw('188/2026');
+    expect(issued).not.toContain('(S.R. Number:');
   });
 
   it('returns a non-empty PDF with at least one page when comparison data is present', async () => {

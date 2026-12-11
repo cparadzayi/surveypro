@@ -13,6 +13,25 @@
       </div>
     </div>
 
+    <!-- The survey(s) the original co-ordinates come from: printed as "Original Survey: S.R. ..." in the Beacon
+         Comparison and as "between S.R. ... and this survey" in the Report on Survey's found beacons. -->
+    <div class="bg-white shadow rounded-lg p-4">
+      <label for="original-sr" class="block text-sm font-medium text-gray-900">Original survey S.R. number(s)</label>
+      <p class="text-xs text-gray-500 mt-0.5">
+        The survey record the original co-ordinates were taken from; several are separated by commas.
+      </p>
+      <input
+        id="original-sr"
+        v-model="originalSr"
+        type="text"
+        class="mt-2 w-full max-w-md px-3 py-2 text-sm border border-gray-300 rounded-md"
+        placeholder="e.g. 10367, 70/94"
+      />
+      <p v-if="originalSr.trim()" class="text-xs text-gray-600 mt-1">
+        Prints as: Original Survey: {{ srReference(originalSr) }}
+      </p>
+    </div>
+
     <!-- Shared comparison engine, embedded (no lite scaffold chrome) -->
     <CompareView embedded :project-id="projectId" />
 
@@ -50,10 +69,13 @@ import {
 } from '../../../composables/useFoundBeaconsComparison'
 import CompareView from '../lite/compare/CompareView.vue'
 import { sampleRowsIn, sampleDataProblem } from '../../../utils/sampleBeacons'
+import { srReference } from '../../../utils/srNumber'
 
 interface Props {
   fixedPoints?: Array<{ id: string; original: { y: number; x: number }; description: string }>
   existingBeacons?: FoundBeacon[]
+  /** The original survey's S.R. number(s) saved with the comparison before (beaconComparison.originalSRNumber). */
+  existingOriginalSr?: string
   projectId?: number
 }
 const props = defineProps<Props>()
@@ -66,6 +88,7 @@ const store = useSurveyAdjustmentStore()
 const { points, result } = storeToRefs(store)
 
 const saving = ref(false)
+const originalSr = ref(props.existingOriginalSr ?? '')
 const saveError = ref<string | null>(null)
 const canSave = computed(() => !!result.value && points.value.length >= 3)
 
@@ -101,7 +124,7 @@ async function saveAssessment() {
     const pts = points.value as any
     const res = result.value as any
     const beacons = buildFoundBeacons(pts, res)
-    const comparisonConfig = buildComparisonConfig(pts, res)
+    const comparisonConfig = buildComparisonConfig(pts, res, { originalSRNumber: originalSr.value })
 
     if (props.projectId) {
       try {

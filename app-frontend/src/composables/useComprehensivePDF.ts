@@ -31,6 +31,8 @@ export interface NarrativeReportOptions {
   alignment?: import('../../../app-shared/beaconAlignment').AlignmentResult[]
   /** The Lo system (central meridian) the "Survey based on" line states. */
   loZone?: number | string | null
+  /** The survey's field data: the found beacons' sentence names only the kinds found (beacons, stations, RMs). */
+  fieldPoints?: import('../utils/beaconAcceptanceNarrative').FieldPoint[]
 }
 
 export interface ComprehensivePDFOptions {

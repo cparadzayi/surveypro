@@ -8576,6 +8576,7 @@ async function exportAreaConsistencyPDF() {
       instrumentBaseSerial: surveyorInfo.instrumentBaseSerial || '',
       instrumentRoverSerial: surveyorInfo.instrumentRoverSerial || '',
       loZone: workflowState?.projectInfo?.centralMeridian,
+      fieldPoints: surveyPoints,
     };
 
     // Adopted beacons: carried from a previous approved survey, persisted in

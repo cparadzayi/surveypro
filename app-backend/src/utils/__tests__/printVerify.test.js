@@ -135,10 +135,10 @@ ${calcs.replace('224 53 00', '224 53 07')}`, points: conPoints })
     })
   })
 
-  describe('SI 727 para (5) findings', () => {
+  describe('SI 727 Section 16(5) findings', () => {
     const r = (band) => ({ beacon: 'SD3', from: '86C', to: '87D', offset: 0.3, d: 67.08, nearest: '87D', limit: 0.077, moveLimit: 0.094, band })
     test('must be corrected is an error, need not be moved a warning, on line nothing', () => {
-      const text = 'Beacons on line (SI 727, para (5))'
+      const text = 'Beacons on line (SI 727, Section 16(5))'
       expect(alignmentFindings([r('correct')], text).map((f) => [f.level, f.code])).toEqual([['error', 'ALIGNMENT_CORRECT']])
       expect(alignmentFindings([r('may-stay')], text).map((f) => [f.level, f.code])).toEqual([['warning', 'ALIGNMENT_MAY_STAY']])
       expect(alignmentFindings([r('on-line')], text)).toEqual([])

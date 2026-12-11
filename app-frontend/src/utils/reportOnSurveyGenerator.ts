@@ -104,7 +104,7 @@ export class ReportOnSurveyGenerator {
     
     this.currentY += 10;
     this.doc.setFontSize(12);
-    this.doc.text('SI 727 of 1979 - Surveyor General\'s Regulations', this.pageWidth / 2, this.currentY, { align: 'center' });
+    this.doc.text('SI 727 of 1979 - Land Survey (General) Regulations', this.pageWidth / 2, this.currentY, { align: 'center' });
     
     this.currentY += 15;
   }

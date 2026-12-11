@@ -342,7 +342,7 @@ export interface BeaconComparisonConfig {
   };
   
   /** Conclusion statement */
-  conclusion?: string; // e.g., "From the above comparison, I adopt the positions of all found beacons."
+  conclusion?: string; // e.g., "From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey."
 }
 
 /**

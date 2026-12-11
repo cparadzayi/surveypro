@@ -60,7 +60,7 @@ export function buildFoundBeacons(
 export function buildComparisonConfig(
   points: StorePoint[],
   result: EngineResult | null,
-  opts: { method?: 'tabulation' | 'sketch' | 'both'; toleranceThreshold?: number } = {},
+  opts: { method?: 'tabulation' | 'sketch' | 'both'; toleranceThreshold?: number; originalSRNumber?: string } = {},
 ): BeaconComparisonConfig {
   const rejected = (result?.pts ?? []).filter((r) => r.finalStatus === 'REJECT').map((r) => r.name)
   const m = result?.method
@@ -77,7 +77,7 @@ export function buildComparisonConfig(
     conclusion = c67
       ? comparisonConclusion(c67)
       : rejected.length === 0
-        ? 'From the above comparison, I adopt the positions of all found beacons.'
+        ? 'From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.'
         : `From the above comparison, I adopt the positions of the found beacons, except ${rejected.join(', ')}.`
   } else if (m === 'edges') {
     // Every line between the beacons against Second Schedule para 7(5) along the line and, sideways after the
@@ -90,7 +90,7 @@ export function buildComparisonConfig(
     conclusion = c67
       ? comparisonConclusion(c67)
       : rejected.length === 0
-        ? 'From the above comparison, I adopt the positions of all found beacons.'
+        ? 'From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.'
         : `From the above comparison, I adopt the positions of the found beacons, except ${rejected.join(', ')}.`
   } else {
     // Helmert LSQ + W-test (explicit 'wtest' mode or legacy results without a method).
@@ -99,7 +99,7 @@ export function buildComparisonConfig(
       '4-parameter Helmert least-squares, W-test data snooping @ 99% confidence'
       + (typeof s0 === 'number' && Number.isFinite(s0) ? `, posteriori σ₀ = ${s0.toFixed(4)} m` : '')
     conclusion = rejected.length === 0
-      ? 'From the above comparison, I adopt the positions of all found beacons.'
+      ? 'From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.'
       : `From the above comparison, I adopt the positions of the found beacons, except ${rejected.join(', ')}, ${rejected.length === 1 ? 'flagged as an outlier' : 'flagged as outliers'} by the Section 67(5) W-test.`
   }
   return {
@@ -108,6 +108,8 @@ export function buildComparisonConfig(
     toleranceThreshold: opts.toleranceThreshold ?? 0.02,
     adjustmentSummary,
     conclusion,
+    // The original survey(s), as typed ("10367, 70/94"); srReference prefixes "S.R." where it is printed.
+    ...(opts.originalSRNumber?.trim() ? { originalSRNumber: opts.originalSRNumber.trim() } : {}),
     ...(result?.method ? { checkMethod: result.method } : {}),
     ...(result?.surveyClass ? { surveyClass: result.surveyClass } : {}),
     ...(result?.edges ? {

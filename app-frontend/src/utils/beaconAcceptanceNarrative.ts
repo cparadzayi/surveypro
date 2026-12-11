@@ -19,6 +19,7 @@ import type { FoundBeacon, ReportOnSurveyData } from '../types/cadastral';
 import { compareCoordinates67 } from '../../../app-shared/coordinateComparison67';
 import { isCoordinateComparison, comparisonClass, comparisonPoints, comparisonOptions } from './beaconComparisonSection';
 import { srReference } from './srNumber';
+import { parseBeaconStatus } from './beaconStatus';
 
 export { srReference };
 
@@ -46,6 +47,33 @@ export function isReferenceMark(beaconId: string): boolean {
   return REF_MARK_PATTERN.test(beaconId.trim());
 }
 
+/** A point of the field data, as the Report on Survey is given it: its name, status and description. */
+export interface FieldPoint { pointId?: string; id?: string; name?: string; status?: string; description?: string }
+
+/** What a found point is: a working station (WS/WSU, or described as one), a reference mark (RM, or so named or
+ * described), else a beacon. Read from the field data where the point is there, else from its name alone. */
+export function foundKindOf(name: string, field?: FieldPoint): 'beacon' | 'station' | 'rm' {
+  const { kind } = parseBeaconStatus(field?.status);
+  const desc = String(field?.description ?? '').toLowerCase();
+  if (kind === 'WS' || kind === 'WSU' || desc.includes('working station')) return 'station';
+  if (kind === 'RM' || isReferenceMark(name) || desc.includes('reference mark')) return 'rm';
+  return 'beacon';
+}
+
+/**
+ * "beacons/stations/reference marks", naming only the kinds the found points are (surveyor's instruction,
+ * Dec 2026): SR 236's six found beacons read "beacons", a survey with a working station found too
+ * "beacons/stations". Singular when there is one found point in all.
+ */
+export function foundKindsPhrase(names: string[], fieldPoints?: FieldPoint[]): string {
+  const byName = new Map((fieldPoints ?? []).map((p) => [String(p.pointId ?? p.id ?? p.name ?? '').trim().toUpperCase(), p]));
+  const kinds = new Set(names.map((n) => foundKindOf(n, byName.get(n.trim().toUpperCase()))));
+  const one = names.length === 1;
+  const words = ([['beacon', 'beacon', 'beacons'], ['station', 'station', 'stations'], ['rm', 'reference mark', 'reference marks']] as const)
+    .filter(([k]) => kinds.has(k)).map(([, s, p]) => (one ? s : p));
+  return words.length ? words.join('/') : one ? 'beacon' : 'beacons';
+}
+
 /** Natural-language list: ["A","B","C"] -> "A, B, and C" (serial comma, as the
  *  sample reports use: "… 87D, 88X2 and reference marks …"). */
 export function joinNatural(items: string[]): string {
@@ -71,7 +99,9 @@ export function isFoundBeaconRejected(beacon: FoundBeacon): boolean {
 
 /** Compose the full Found Beacons paragraph from comparison-derived data. */
 export function buildFoundBeaconsNarrative(
-  reportData: ReportOnSurveyData
+  reportData: ReportOnSurveyData,
+  /** The survey's field data: says which found points are stations or reference marks. */
+  fieldPoints?: FieldPoint[],
 ): FoundBeaconsNarrative {
   const found = (reportData.beacons ?? []).filter((b) => b.status === 'found');
   const rejectedFound = found.filter(isFoundBeaconRejected);
@@ -116,9 +146,19 @@ export function buildFoundBeaconsNarrative(
   const between = previousSurveySR ? ` between ${srReference(previousSurveySR)} and this survey` : '';
 
   const rejectedNames = rejectedFound.map((b) => b.beaconId.trim()).filter((n) => n.length > 0);
-  let comparisonSentence = rejectedNames.length
-    ? `After comparison of coordinates${between} all the found beacons/stations except ${joinNatural(rejectedNames)} were accepted.`
-    : `After comparison of coordinates${between} all the found beacons/stations were accepted.`;
+  // Only the kinds of the beacons the comparison compared ("all the found beacons", not "beacons/stations" when
+  // none is a station), so the sentence agrees with the Beacon Comparison's schedule; the field data only says
+  // what kind each one is. Without a comparison of co-ordinates, every found point.
+  const compared = isCoordinateComparison(reportData.beaconComparison)
+    ? comparisonPoints(reportData).map((p) => p.name.trim()).filter((n) => n.length > 0)
+    : [];
+  const judgedNames = compared.length ? compared : allNames;
+  const what = foundKindsPhrase(judgedNames, fieldPoints);
+  let comparisonSentence = judgedNames.length === 1
+    ? `After comparison of coordinates${between} the found ${what} ${rejectedNames.length ? 'was not' : 'was'} accepted.`
+    : rejectedNames.length
+    ? `After comparison of coordinates${between} all the found ${what} except ${joinNatural(rejectedNames)} were accepted.`
+    : `After comparison of coordinates${between} all the found ${what} were accepted.`;
 
   let adoptionSentence = rejectedNames.length
     ? 'The coordinates of all found and accepted beacons from this survey were adopted as final coordinates.'

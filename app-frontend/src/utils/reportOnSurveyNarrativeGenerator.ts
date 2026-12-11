@@ -370,17 +370,15 @@ export class NarrativeReportOnSurveyGenerator {
    * each. All on line: one sentence naming them and the largest displacement. A beacon off the true boundary
    * but within proviso (i) is stated on its own.
    */
+  /**
+   * Beacons on line: only a new beacon that is NOT on line (Section 16(5)'s proviso (i), need not be moved, or
+   * proviso (ii), must be corrected). Beacons on line are not stated here (surveyor's instruction, Dec 2026):
+   * the Calculations' "Beacons on line" table already lists each with its displacement and limits.
+   */
   private addAlignment(rows: AlignmentResult[] | undefined): void {
-    if (!rows || rows.length === 0) return;
-    const onLine = rows.filter((r) => r.band === 'on-line');
-    const parts: string[] = [];
-    if (onLine.length) {
-      const worst = Math.max(...onLine.map((r) => r.offset));
-      const names = naturalList(onLine.map((r) => r.beacon));
-      parts.push(`${names} ${onLine.length === 1 ? 'was' : 'were'} placed on the boundary between the parent property's beacons and ${onLine.length === 1 ? 'is' : 'are'} on line within SI 727, Section 16(5) (largest displacement ${(worst * 1000).toFixed(0)} mm).`);
-    }
-    for (const r of rows.filter((x) => x.band !== 'on-line')) parts.push(describeAlignment(r));
-    this.field('Beacons on line', parts.join(' '));
+    const off = (rows ?? []).filter((r) => r.band !== 'on-line');
+    if (off.length === 0) return;
+    this.field('Beacons on line', off.map(describeAlignment).join(' '));
   }
 
   /** The signature: a rule 80 mm long, the surveyor's name under it and "Land Surveyor" a size smaller. */

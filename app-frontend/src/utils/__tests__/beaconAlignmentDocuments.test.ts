@@ -43,15 +43,24 @@ describe('Report on Survey: Beacons on line', () => {
   } as any
   const opts = { surveyorName: 'C. Paradzayi', licenseNumber: '293', firm: '', address: '', surveyDate: '2026-07-01', surveyOf: 'x' }
 
-  it('names the beacons on line and the largest displacement, and states one that need not be moved', async () => {
+  it('states a beacon off line, but not the beacons on line (Dec 2026: the Calculations table lists those)', async () => {
     const { pdf } = await generateNarrativeReportOnSurveyPDF(reportData, {
       ...opts, alignment: [row('SD3', 'on-line', 0.008), row('SD4', 'on-line', 0.002), row('SD9', 'may-stay', 0.085)],
     })
     const text = (await raw(pdf)).replace(/\) Tj\s*[^(]*\(/g, ' ')
     expect(text).toContain('Beacons on line')
-    expect(text).toMatch(/SD3 and SD4 were placed on the boundary/)
-    expect(text).toMatch(/largest displacement 8 mm/)
+    expect(text).not.toMatch(/were placed on the boundary/)
+    expect(text).not.toMatch(/largest displacement/)
     expect(text).toMatch(/SD9 is 85 mm off the line 86C - 87D/)
+  })
+
+  it('has no Beacons on line entry when every new beacon is on line (SR 236: 1345A and REMA)', async () => {
+    const { pdf } = await generateNarrativeReportOnSurveyPDF(reportData, {
+      ...opts, alignment: [row('1345A', 'on-line', 0.004), row('REMA', 'on-line', 0.002)],
+    })
+    const text = (await raw(pdf)).replace(/\) Tj\s*[^(]*\(/g, ' ')
+    expect(text).not.toContain('Beacons on line')
+    expect(text).not.toContain('1345A')
   })
 
   it('says nothing when no new beacon stands on the parent boundary', async () => {

@@ -11,6 +11,7 @@
  */
 import { readVertex, type VertexPoint } from './vertexSnap'
 import { geoJsonToCapeLoPoint } from '../../../utils/coordinateTransform'
+import { bankersRound } from '../../../utils/dms'
 
 /** Same figure as repairParcelBeaconNames (:1685), the loader (:4273), diagram/beaconName.js:8. */
 export const RECONCILE_TOLERANCE_M = 0.5
@@ -191,14 +192,36 @@ function coincides(a: any, b: { y: number; x: number }): boolean {
 }
 
 /**
- * Decision 3: edges[i] runs points[i] → points[(i+1) % N], within 1 mm. This is what
- * makes a positional name patch safe. No residuals → vacuously true.
+ * Decimals the saved consistency edges carry their ends at: `computeAreaConsistency`
+ * (app-backend/src/utils/area-computation.js, LODGED_COORDINATE_DECIMALS) rounds every
+ * vertex to the lodged 2 dp, banker's, before deriving anything, so a freshly computed
+ * edge's ends are the 2 dp figures of a vertex the ring stores at 3 dp.
+ */
+const EDGE_END_DECIMALS = 2
+
+/**
+ * An edge end is the vertex if it lies within 1 mm of it as stored, or of the 2 dp figure
+ * the vertex rounds to. Comparing with the stored vertex alone failed every parcel whose
+ * vertices carry a third decimal (up to 7 mm apart; all 158 of maglas2283), which blocked
+ * the beacon-name repair everywhere. The 1 mm test itself is unchanged.
+ */
+function edgeEndIsVertex(end: any, p: { y: number; x: number }): boolean {
+  return coincides(end, p) || coincides(end, {
+    y: bankersRound(p.y, EDGE_END_DECIMALS),
+    x: bankersRound(p.x, EDGE_END_DECIMALS),
+  })
+}
+
+/**
+ * Decision 3: edges[i] runs points[i] → points[(i+1) % N], within 1 mm (of the vertex,
+ * or of its lodged 2 dp figure). This is what makes a positional name patch safe. No
+ * residuals → vacuously true.
  */
 export function edgesMatchRing(edges: unknown, points: VertexPoint[]): boolean {
   if (!Array.isArray(edges) || edges.length === 0) return true
   const n = points.length
   if (edges.length !== n) return false
-  return edges.every((edge: any, i: number) => coincides(edge?.from, points[i]) && coincides(edge?.to, points[(i + 1) % n]))
+  return edges.every((edge: any, i: number) => edgeEndIsVertex(edge?.from, points[i]) && edgeEndIsVertex(edge?.to, points[(i + 1) % n]))
 }
 
 function replaceAt<T>(list: T[], i: number, fn: (item: T) => T): T[] {

@@ -159,6 +159,28 @@ describe('guards', () => {
     expect(edgesMatchRing(edgesOf(SQUARE).slice(0, 3), SQUARE)).toBe(false)
     expect(edgesMatchRing(edgesOf([SQUARE[1], SQUARE[2], SQUARE[3], SQUARE[0]]), SQUARE)).toBe(false)
   })
+
+  it('edgesMatchRing: a ring stored at 3 dp matches edges computed at the lodged 2 dp', () => {
+    // maglas2283 stand 2336 as stored: ring at 3 dp, its saved edges' ends at 2 dp (2336A is
+    // 96 941,722 / 2 247 886,948 in the ring and 96 941,72 / 2 247 886,95 in the edges, 2,8 mm apart).
+    const ring = [v('2336A', 96941.722, 2247886.948), v('2337A', 96922.611, 2247887.929), v('2324A', 96923.851, 2247913.134), v('2325A', 96942.432, 2247911.732)]
+    const savedEnds = [v('2336A', 96941.72, 2247886.95), v('2337A', 96922.61, 2247887.93), v('2324A', 96923.85, 2247913.13), v('2325A', 96942.43, 2247911.73)]
+    expect(edgesMatchRing(edgesOf(savedEnds), ring)).toBe(true)
+    // Worst case: both axes half a centimetre off, 7.1 mm in all, and still the vertex's figure.
+    const corner = [v('A', 0.005, 0.015), v('B', 0.005, 10.015), v('C', 10.005, 10.015)]
+    expect(edgesMatchRing(edgesOf(corner.map(p => ({ ...p, y: p.y - 0.005, x: p.x + 0.005 }))), corner)).toBe(true)
+  })
+
+  it('edgesMatchRing: the 2 dp figure is the banker\'s one, and nothing else within 7 mm passes', () => {
+    const ring = [v('A', 0.125, 0), v('B', 0, 10), v('C', 10, 10)]
+    // 0,125 rounds half-to-even to 0,12: the edge the backend writes.
+    expect(edgesMatchRing(edgesOf([v('A', 0.12, 0), ring[1], ring[2]]), ring)).toBe(true)
+    // Half-up would give 0,13, 5 mm off: not what was computed from this vertex.
+    expect(edgesMatchRing(edgesOf([v('A', 0.13, 0), ring[1], ring[2]]), ring)).toBe(false)
+    // An edge end 3 mm from the vertex and from its 2 dp figure is a different point.
+    expect(edgesMatchRing(edgesOf([v('A', 0.128, 0.003), ring[1], ring[2]]), ring)).toBe(false)
+    expect(edgesMatchRing(edgesOf([v('A', 0.125, 0.004), ring[1], ring[2]]), ring)).toBe(false)
+  })
 })
 
 describe('patchParcelMetadata', () => {

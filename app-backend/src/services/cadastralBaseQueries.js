@@ -3,7 +3,7 @@
  * (docs/ABUTTING_BASE_LAYER_DESIGN.md §5, §6, §9 step 3). Every query runs on the
  * caller's own pool (request.db), so it only ever sees that surveyor's schema.
  */
-import { deriveAbutters, toSideAnnotations, abuttersAtBeacons, baseSidesOfSheet, baseOffshootsAtBeacons } from '../../../app-shared/abutters.js'
+import { deriveAbutters, toSideAnnotations, abuttersAtBeacons, baseSidesOfSheet, baseOffshootsAtBeacons, basePiecesOfSheet, baseDivisionsOnSheet } from '../../../app-shared/abutters.js'
 import { ringFromGeoJSON, describeProjectParcel, toAbuttersBase } from '../utils/cadastralBase.js'
 
 /** Base parcels that may abut: everything but superseded (§5.3), rings as [y, x]. */
@@ -120,12 +120,15 @@ export async function deriveForParcel(db, { projectId, parcelId }) {
  */
 export async function beaconAbuttersFromBase(db, { beacons, drawn = [], subjects = [], township }) {
   const rows = await loadBaseRows(db)
-  if (!rows.length) return { abutters: {}, sides: {}, offshoots: {} }
+  if (!rows.length) return { abutters: {}, sides: {}, offshoots: {}, pieces: [], divisions: [] }
   const base = rows.map((row) => ({ ...toAbuttersBase(row), id: `base:${row.id}` }))
   const options = { includeLodged: true, townshipOfSubject: township, labels: 'identifier' }
   return {
     abutters: abuttersAtBeacons({ beacons, drawn, base, options }),
     sides: baseSidesOfSheet({ subjects, drawn, base, options }),
     offshoots: baseOffshootsAtBeacons({ beacons, drawn, base, options }),
+    // a side several base parcels share: each one's stretch, and the points where they divide
+    pieces: basePiecesOfSheet({ subjects, drawn, base, options }),
+    divisions: baseDivisionsOnSheet({ beacons, drawn, base, options }),
   }
 }

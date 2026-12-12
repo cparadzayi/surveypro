@@ -63,6 +63,9 @@ export interface WorkingPlanNote {
   /** The side the name belongs to (ring order), so the renderer keeps it on that side of the stubs drawn from
    *  the side's corners: 1344 of SR 237 was set below the 1344/1345 offshoot, in 1345. */
   side?: { from: string; to: string }
+  /** The stretch of a side this neighbour holds when several share the side (from the cadastral base): the
+   *  name stands square off the middle of the stretch. Ends in Lo, X southing and Y westing. */
+  piece?: { a: { X: number; Y: number }; b: { X: number; Y: number } }
 }
 
 /**
@@ -207,6 +210,11 @@ export interface WorkingPlanSpec {
    * offshoot stub at that corner runs along the neighbour's own boundary instead of carrying the stand's side on.
    */
   baseOffshoots?: Record<string, Array<{ X: number; Y: number }>>
+  /**
+   * Where base parcels divide part-way along a drawn side at a point that is no beacon of the sheet (SR 236:
+   * 99B, 100B and 101B on stand 1694's side), with the points its base lines run toward: an offshoot stub each.
+   */
+  baseDivisions?: Array<{ X: number; Y: number; dirs: Array<{ X: number; Y: number }> }>
   /**
    * The survey's connections (a corner tied to a beacon off its boundary, SR 237's SLE -> DB), drawn as a dashed
    * line where both ends are drawn: on the figure, or in the inset that holds the far end. Both ends are beacons

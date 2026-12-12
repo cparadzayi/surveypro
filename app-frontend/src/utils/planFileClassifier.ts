@@ -51,6 +51,8 @@ export function classifyPlanFile(
   const name = file?.name || '';
 
   if (/\.dxf$/i.test(name)) return { role: 'cad', sheets: 0 };
+  // A plan's DXF is saved as a .zip beside its PDF (the DXF with its .prj, and a GeoPackage when GDAL is there).
+  if (/\.zip$/i.test(name)) return { role: 'cad', sheets: 0 };
   // Checked before the general .pdf case: the summary is a PDF, and is never lodged.
   if (/-summary\.pdf$/i.test(name)) return { role: 'summary', sheets: 0 };
   if (/\.pdf$/i.test(name)) {

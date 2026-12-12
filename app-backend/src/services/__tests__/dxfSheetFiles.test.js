@@ -76,9 +76,9 @@ describe('generateSheetedDXF', () => {
     expect(ownSheet2).toContain('1687')
     expect(ownSheet1).not.toContain('1687')
     expect(ownSheet2).not.toContain('1686')
-    // The sentence states this sheet's own stands, as the PDF's does.
-    expect(ownSheet1.join(' ')).toContain('numbered 1686')
-    expect(ownSheet2.join(' ')).toContain('numbered 1687')
+    // The sentence states the WHOLE plan's stands on every sheet (SI 727 Seventh Schedule, General Plans 1(b)).
+    expect(ownSheet1.join(' ')).toContain('comprising 2 stands numbered 1686 - 1687')
+    expect(ownSheet2.join(' ')).toContain('comprising 2 stands numbered 1686 - 1687')
   })
 
   test('each sheet is drawn at the scale and paper its PDF page was rendered at', () => {
@@ -144,8 +144,8 @@ describe('generateSheetedDXF', () => {
     })
     expect(dxfText(out[0].dxf).join(' ')).toContain('together with the figures on sheet 2')
     expect(dxfText(out[1].dxf).join(' ')).toContain('together with the figures on sheet 1')
-    // ...and the stand count of the sheet, as the PDF states it.
-    expect(dxfText(out[0].dxf).join(' ')).toContain('1 stands numbered 1686')
+    // ...and the whole plan's stand count, as the PDF states it.
+    expect(dxfText(out[0].dxf).join(' ')).toContain('2 stands numbered 1686 - 1687')
   })
 
   test('a single sheet states the plain single-sheet sentence', () => {

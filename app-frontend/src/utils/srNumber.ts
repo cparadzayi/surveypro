@@ -41,6 +41,13 @@ export function withIssuedSrNumber<T extends ReportOnSurveyData | null | undefin
  * number; a reference already naming its kind (SR, S.R., GP, Deed ...) is kept, with "SR" written "S.R.".
  */
 export function srReference(ref: string): string {
+  // A list of survey records names each one: "10367, 70/94" is "S.R. 10367, S.R. 70/94", not "S.R. 10367, 70/94".
+  const parts = ref.split(/\s*[,;]\s*/).filter(Boolean);
+  if (parts.length > 1) return parts.map(srReferenceOne).join(', ');
+  return srReferenceOne(ref);
+}
+
+function srReferenceOne(ref: string): string {
   const r = ref.trim().replace(/^s\.?\s*r\.?\s*(no\.?)?\s*(?=\d)/i, '');
   if (r !== ref.trim()) return `S.R. ${r}`;
   return /^\d/.test(r) ? `S.R. ${r}` : r;

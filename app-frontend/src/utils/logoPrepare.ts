@@ -72,6 +72,28 @@ function loadImage(file: File): Promise<HTMLImageElement> {
   });
 }
 
+/**
+ * The logo mirrored left to right, for the copy the cover letter draws at the right of its header: a logo with
+ * its device at one side (the firm's tripod) then faces outward at both ends.
+ */
+export function mirrorLogo(logo: PreparedLogo): Promise<PreparedLogo> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = logo.width; c.height = logo.height;
+      const ctx = c.getContext('2d');
+      if (!ctx) { reject(new Error('This browser cannot process images.')); return; }
+      ctx.translate(logo.width, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(img, 0, 0, logo.width, logo.height);
+      resolve({ dataUrl: c.toDataURL('image/png'), width: logo.width, height: logo.height });
+    };
+    img.onerror = () => reject(new Error('The logo could not be read.'));
+    img.src = logo.dataUrl;
+  });
+}
+
 /** Reads an image file, crops its empty margins, and returns a PNG data URL within the stored limits. */
 export async function prepareLogo(file: File): Promise<PreparedLogo> {
   if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error('Choose a PNG, JPEG, WebP or GIF image.');

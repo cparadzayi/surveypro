@@ -89,13 +89,13 @@ export default async function cadastralBaseRoutes(app) {
       return reply.code(400).send({ ok: false, error: 'subjects must be a list of { key, ring: [{ name, y, x }] }' })
     }
     const township = typeof body.township === 'string' ? body.township : undefined
-    const { abutters, sides, offshoots } = await beaconAbuttersFromBase(request.db, {
+    const { abutters, sides, offshoots, pieces, divisions } = await beaconAbuttersFromBase(request.db, {
       beacons: beacons.map((b) => ({ name: b.name, y: Number(b.y), x: Number(b.x) })),
       drawn: drawn.map((r) => r.map(([y, x]) => [Number(y), Number(x)])),
       subjects: subjects.map((s) => ({ key: String(s.key), ring: s.ring.map((p) => ({ name: p.name, y: Number(p.y), x: Number(p.x) })) })),
       township,
     })
-    return { ok: true, data: abutters, sides, offshoots }
+    return { ok: true, data: abutters, sides, offshoots, pieces, divisions }
   })
 
   app.get('/cadastral-base/:id', guard, async (request, reply) => {

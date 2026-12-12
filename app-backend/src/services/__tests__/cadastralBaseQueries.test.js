@@ -47,12 +47,12 @@ describe('deriveForParcel', () => {
       expect(a.role).toBe('contiguous')
       expect(a.source.baseId).toMatch(/^base:[1-4]$/)
       expect(a.source.derivedAt).toBe(d.derivedAt)
-      // The label is the base row's own: another township, so the full designation.
+      // The label is the base row's own: another township, so its number and that township.
       const row = baseRows.find((r) => `base:${r.id}` === a.source.baseId)
-      expect(a.label).toBe(row.designation)
+      expect(a.label).toBe(`${row.stand} ${row.township}`)
     }
     expect(new Set(d.annotations.map((a) => a.label))).toEqual(new Set([
-      'Stand 1345 Sebanga Park Township', 'Stand 1344 Sebanga Park Township', 'Stand 1694 Sebanga Park Township',
+      '1345 Sebanga Park Township', '1344 Sebanga Park Township', '1694 Sebanga Park Township',
     ]))
     expect(d.base.every((s) => s.from === 'base' && s.status === 'lodged')).toBe(true)
   })

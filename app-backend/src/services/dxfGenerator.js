@@ -223,7 +223,7 @@ export function formatFigureDescription(metadata, outsideFigureData, surveyedPar
     // Worded exactly as the PDF words it (pdfkitGeoPDF's figure description), so
     // the two files of one sheeted plan read the same: THIS sheet's own beacon
     // sequence as the figure label, the other sheets as lower-case "sheet N", and
-    // THIS sheet's stand count and range. (The payload's figureLabel, otherSheets,
+    // the WHOLE plan's stand count and range (planStands). (The payload's figureLabel, otherSheets,
     // totalStandCount and standRange are deliberately not consulted — the PDF
     // does not, and the lodged PDF is the reference.)
     const { sheetNumber, totalSheets } = sheetInfo;
@@ -234,12 +234,14 @@ export function formatFigureDescription(metadata, outsideFigureData, surveyedPar
         ? `sheet ${otherNums[0]}`
         : otherNums.slice(0, -1).map(n => `sheet ${n}`).join(', ') + ` and sheet ${otherNums[otherNums.length - 1]}`;
 
+    // SI 727 Seventh Schedule, General Plans 1(b): every sheet states the WHOLE township's stands (as the PDF).
+    const planStands = Array.isArray(sheetInfo?.planStands) && sheetInfo.planStands.length ? sheetInfo.planStands : standNames
     const sentence = template
       .replace('{figureLabel}',     beaconSequence)
       .replace('{otherSheets}',     otherSheets)
       .replace('{township}',        township)
-      .replace('{totalStandCount}', String(standNames.length))
-      .replace('{standRange}',      formatStandRanges(standNames))
+      .replace('{totalStandCount}', String(planStands.length))
+      .replace('{standRange}',      formatStandRanges(planStands))
       .replace('{wholePortion}',    wholePortion)
       .replace('{ofTarget}',        ofTarget)
       .replace('{district}',        district);
@@ -3168,7 +3170,7 @@ export function generateSheetedDXF(options, logger) {
         // A copy: `metadata` is shared by every sheet, and one sheet's servitude
         // rows written into it would leave the next sheet stating them.
         metadata: sheetMetadata(metadata, sheet, ordered),
-        sheetInfo: sheetSheetInfo({ ...sheet, totalSheets }),
+        sheetInfo: sheetSheetInfo({ ...sheet, totalSheets }, ordered),
       },
       log
     );

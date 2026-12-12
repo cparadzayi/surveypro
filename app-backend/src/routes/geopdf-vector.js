@@ -478,10 +478,13 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
 
       // Query Outside Figure parcel from database if projectId provided
       let outsideFigure = null
+      // The surveyor's own scale for a sheet of a multi-sheet General Plan, kept on the outside figure ({ "2": "1:750" }).
+      let figureSheetScales = null
       if (projectId) {
         const dbConnection = request.db
         const outsideFigureParcel = await LandParcel.findOutsideFigure(dbConnection, projectId)
         
+        figureSheetScales = outsideFigureParcel?.metadata?.sheetScales ?? null
         if (outsideFigureParcel && outsideFigureParcel.geom) {
           outsideFigure = {
             type: 'FeatureCollection',
@@ -724,10 +727,19 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
         // On a 265-stand, two-sheet plan that was about two thirds of the request: 244 s of which roughly 190 s
         // was this pass.
         const multiSheetRequest = Array.isArray(request.body.sheets) && request.body.sheets.length > 1
+        // The surveyor's cadastral base: parcels another survey holds, drawn dashed where they abut a stand.
+        const generalBaseParcels = await diagramBaseParcels(request.db, parcelsWithComputedData, fastify.log)
+        // One offshoot bound for the whole plan, from the whole outside figure, so every sheet draws the same.
+        const { planOffshootBound } = await import('../services/generalPlanBaseParcels.js')
+        const { isOutsideFigureFeature } = await import('../services/diagram/neighbourBuffer.js')
+        const wholeFigure = (parcelsWithComputedData?.features ?? []).find((f) => isOutsideFigureFeature(f))?.geometry?.coordinates?.[0] ?? null
+        const generalBaseOffshootM = generalBaseParcels.length ? planOffshootBound(generalBaseParcels, parcelsWithComputedData, wholeFigure) : null
         const firstPass = multiSheetRequest ? null : await generatePDFKitGeoPDF(
           {
             signal: clientGone.signal,
             parcels: parcelsWithComputedData,
+            baseParcels: generalBaseParcels,
+            baseOffshootM: generalBaseOffshootM,
             beacons,
             annotations,
             outsideFigure,
@@ -836,6 +848,9 @@ export default async function vectorGeoPDFRoutes(fastify, options) {
               beaconLabels,
               annotations,
               recordOps: request.body.dxf === true,
+              baseParcels: generalBaseParcels,
+              baseOffshootM: generalBaseOffshootM,
+              sheetScales: figureSheetScales,
             },
             fastify.log
           )

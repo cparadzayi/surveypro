@@ -325,6 +325,57 @@ describe('the base on the working plan: offshoots along its lines and no repeate
     expect(u[1]).toBeCloseTo(-nX, 6)
   })
 
+  // SR 236: 1312-1315 of BCG 407 divide stand 1694's long side at 99B, 100B and 101B, which are no beacons of SR 236.
+  const sideMid = () => {
+    const b87B = brackenhurstSpec.beacons.find((b) => b.name === '87B')
+    const ring = ['SD4', '86B', '87B', 'SD1', 'SD5'].map((n) => brackenhurstSpec.beacons.find((b) => b.name === n))
+    const cX = ring.reduce((t, b) => t + b.X, 0) / ring.length, cY = ring.reduce((t, b) => t + b.Y, 0) / ring.length
+    const mid = { X: (b86B.X + b87B.X) / 2, Y: (b86B.Y + b87B.Y) / 2 }
+    const sY = b87B.Y - b86B.Y, sX = b87B.X - b86B.X, l = Math.hypot(sY, sX)
+    let nY = -sX / l, nX = sY / l
+    if (nY * (mid.Y - cY) + nX * (mid.X - cX) < 0) { nY = -nY; nX = -nX }
+    return { mid, nY, nX, b87B }
+  }
+
+  test('a point where base parcels divide part-way along a side, at no beacon, gets the outward stub', () => {
+    const { mid, nY, nX } = sideMid()
+    const dirs = [{ X: mid.X + nX * 5, Y: mid.Y + nY * 5 }, { X: mid.X - nX * 5, Y: mid.Y - nY * 5 }]
+    expect(stubsAt(generateWorkingPlan(brackenhurstSpec).dxf, mid)).toHaveLength(0)
+    const [u, ...rest] = stubsAt(generateWorkingPlan({ ...brackenhurstSpec, baseDivisions: [{ ...mid, dirs }] }).dxf, mid)
+    expect(rest).toHaveLength(0)
+    expect(u[0]).toBeCloseTo(-nY, 6)
+    expect(u[1]).toBeCloseTo(-nX, 6)
+  })
+
+  test('a neighbour holding one stretch of a side is named outside the stand, off that stretch', () => {
+    const { mid, nY, nX, b87B } = sideMid()
+    const s0 = [-b86B.Y, -b86B.X], s1 = [-b87B.Y, -b87B.X], sl = Math.hypot(s1[0] - s0[0], s1[1] - s0[1])
+    const place = (a, b) => {
+      const out = generateWorkingPlan({ ...brackenhurstSpec,
+        notes: [...(brackenhurstSpec.notes ?? []), { text: '1313', X: (a.X + b.X) / 2, Y: (a.Y + b.Y) / 2, piece: { a, b } }] })
+      const L = out.dxf.split('\n').map((l) => l.trim())
+      let at = null
+      for (let i = 0; i < L.length - 1; i++) {
+        if (L[i] !== '0' || L[i + 1] !== 'TEXT') continue
+        const d = {}
+        for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+        if (d['1'] === '1313') at = d['11'] != null ? [+d['11'], +d['21']] : [+d['10'], +d['20']]
+      }
+      return at
+    }
+    const first = place({ X: b86B.X, Y: b86B.Y }, mid), second = place(mid, { X: b87B.X, Y: b87B.Y })
+    const along = (p) => ((p[0] - s0[0]) * (s1[0] - s0[0]) + (p[1] - s0[1]) * (s1[1] - s0[1])) / (sl * sl)
+    const outward = (p) => (p[0] - (s0[0] + s1[0]) / 2) * -nY + (p[1] - (s0[1] + s1[1]) / 2) * -nX
+    // Lettered, and outside the stand (ground easting -Y, northing -X). Where along the side it lands is not
+    // asserted here: this side is 10 mm on paper at 1:2000, narrower than the name, so the clear spot may be
+    // anywhere along it (SR 236's 215 m side at 1:2500 is checked on the plan itself).
+    expect(first).not.toBeNull()
+    expect(second).not.toBeNull()
+    expect(Number.isFinite(along(first))).toBe(true)
+    expect(outward(first)).toBeGreaterThan(0)
+    expect(outward(second)).toBeGreaterThan(0)
+  })
+
   test('a name the sheet already letters (86, from the notes) is not repeated from the base', () => {
     const t = names(textsOn(generateWorkingPlan({ ...twoFound, baseAbutters: { RM15: [{ label: '86', bearing: 200, distanceM: 10 }] } }).dxf, 'PARCEL-TEXT'))
     const plain = names(textsOn(generateWorkingPlan(twoFound).dxf, 'PARCEL-TEXT'))
@@ -339,5 +390,25 @@ describe('the base on the working plan: offshoots along its lines and no repeate
     } }).dxf, 'PARCEL-TEXT')).filter((x) => x === '1694')
     expect(at(20, 40)).toHaveLength(1)
     expect(at(40, 20)).toHaveLength(1)
+  })
+
+  // SR 236 stand 1694: State Land north-east of 97Z, 1311 north-west of 96C, meeting the figure at a corner only.
+  test('land typed at a corner with a compass point is named in that angle, and the beacon name goes across', () => {
+    const auto = { ...brackenhurstSpec, beacons: brackenhurstSpec.beacons.map((b) => ({ ...b, label: 'auto' })) }
+    const sd4 = auto.beacons.find((b) => b.name === 'SD4')
+    const out = generateWorkingPlan({ ...auto, beaconAbutters: { SD4: [{ label: 'State Land', toward: 'NE' }] } })
+    const L = out.dxf.split('\n').map((l) => l.trim())
+    const at = {}
+    for (let i = 0; i < L.length - 1; i++) {
+      if (L[i] !== '0' || L[i + 1] !== 'TEXT') continue
+      const d = {}
+      for (let j = i + 2; j < L.length - 1 && L[j] !== '0'; j += 2) d[L[j]] ??= L[j + 1]
+      if (d['1'] === 'State Land' || d['1'] === 'SD4') at[d['1']] = d['11'] != null ? [+d['11'], +d['21']] : [+d['10'], +d['20']]
+    }
+    const e = -sd4.Y, n = -sd4.X
+    expect(at['State Land']).toBeDefined()
+    expect(at['State Land'][0]).toBeGreaterThan(e)   // east of the corner
+    expect(at['State Land'][1]).toBeGreaterThan(n)   // north of it
+    expect(at.SD4[1]).toBeLessThan(n)                // the beacon's name below, across the offshoot
   })
 })

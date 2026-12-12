@@ -1,5 +1,5 @@
 import { describe, test, expect } from '@jest/globals'
-import { generateDiagramPDF, contiguousLabels, connectionReachExtent, beaconDescriptionHeight, stubAlongRay, roadOffshootSegments } from '../diagramPdf.js'
+import { generateDiagramPDF, contiguousLabels, cornerNeighbourPlacements, connectionReachExtent, beaconDescriptionHeight, stubAlongRay, roadOffshootSegments } from '../diagramPdf.js'
 import { touchesSubject } from '../diagram/neighbourBuffer.js'
 
 // Examiners' note (Scenic 1, SR 236/2026): the stand east of 1694 was lettered on the side it shares AND named
@@ -44,6 +44,12 @@ describe('a neighbour lettered on a contiguous side is named once', () => {
       { role: 'contiguous', label: ' Stand  973 ' }, { role: 'road', label: 'Garden Drive' }, { role: 'contiguous', label: '' },
     ])
     expect([...s]).toEqual(['STAND 973'])
+  })
+
+  test('a stand named with its township also names the stand number its outline letters', () => {
+    const s = contiguousLabels([{ role: 'contiguous', label: '973 Shurugwi Township' }])
+    expect(s.has('973')).toBe(true)
+    expect(s.has('973 SHURUGWI TOWNSHIP')).toBe(true)
   })
 })
 
@@ -143,4 +149,39 @@ describe('road offshoots', () => {
   test('none where the road turns onto another road side', () => {
     expect(roadOffshootSegments(a, b, 'both', { toIsRoadTurn: true })).toHaveLength(1)
   })
+})
+
+// SR 236 stand 1694: State Land meets the figure at A only, north-east of it; 1303 at C only, north-west.
+describe('land meeting the figure at a corner only', () => {
+  const vertices = [{ letter: 'A', y: 0, x: 0 }, { letter: 'B', y: 0, x: 100 }, { letter: 'C', y: 60, x: 0 }]
+  const subjPt = [{ px: 300, py: 100 }, { px: 300, py: 400 }, { px: 100, py: 100 }]
+  const opts = { beaconR: 2, labelH: 9, widthOf: (t) => t.length * 5 }
+
+  test('the name stands in its compass direction from the corner, clear of the beacon', () => {
+    const [ne] = cornerNeighbourPlacements(vertices, subjPt, [{ y: 0, x: 0, label: 'State Land', toward: 'NE' }], opts)
+    expect(ne.text).toBe('State Land')
+    expect(ne.box.x).toBeGreaterThan(300 + 2)          // east of A
+    expect(ne.box.y + ne.box.h).toBeLessThan(100 - 2)  // north of A (page y runs down)
+    const [nw] = cornerNeighbourPlacements(vertices, subjPt, [{ y: 60, x: 0, label: '1303', toward: 'nw' }], opts)
+    expect(nw.box.x + nw.box.w).toBeLessThan(100 - 2)
+    expect(nw.box.y + nw.box.h).toBeLessThan(100 - 2)
+  })
+
+  test('an entry with no compass point, or at no corner of the figure, is not placed', () => {
+    expect(cornerNeighbourPlacements(vertices, subjPt, [
+      { y: 0, x: 0, label: 'State Land' }, { y: 5, x: 5, label: '1303', toward: 'NW' },
+    ], opts)).toEqual([])
+  })
+})
+
+test('the corner letter is sent across the offshoot from a corner name: below it at a north corner', () => {
+  const vertices = [{ letter: 'A', y: 0, x: 0 }]
+  const subjPt = [{ px: 300, py: 100 }]
+  const opts = { beaconR: 2, labelH: 9, widthOf: (t) => t.length * 5 }
+  const [nw] = cornerNeighbourPlacements(vertices, subjPt, [{ y: 0, x: 0, label: '1311', toward: 'NW' }], opts)
+  expect(nw.vertex).toBe(0)
+  expect(Math.cos(nw.letterBearing)).toBeLessThan(0)   // west
+  expect(Math.sin(nw.letterBearing)).toBeGreaterThan(0) // south (page y down)
+  const [e] = cornerNeighbourPlacements(vertices, subjPt, [{ y: 0, x: 0, label: 'State Land', toward: 'E' }], opts)
+  expect(Math.cos(e.letterBearing)).toBeLessThan(-0.99) // west, across from the east name
 })

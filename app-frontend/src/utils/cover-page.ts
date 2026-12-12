@@ -26,6 +26,8 @@ export interface CoverPageInfo {
   address?: string;
   /** The firm's logo (a PNG data URL with its pixel size), drawn at the left of the header. */
   logo?: { dataUrl: string; width: number; height: number };
+  /** The same logo mirrored left to right, drawn at the right of the header so the two face outward. */
+  logoMirrored?: { dataUrl: string; width: number; height: number };
 
   // Letter Information
   date?: string;
@@ -78,13 +80,14 @@ export class CoverPageGenerator {
    * line. Returns the y of its bottom edge, or null when there is no logo (or it cannot be drawn: a bad
    * image must not stop the letter from being produced).
    */
-  private drawLogo(pdf: jsPDF, logo: CoverPageInfo['logo'], nameBaselineY: number): number | null {
+  private drawLogo(pdf: jsPDF, logo: CoverPageInfo['logo'], nameBaselineY: number, side: 'left' | 'right' = 'left'): number | null {
     if (!logo || !(logo.width > 0) || !(logo.height > 0)) return null;
     const scale = Math.min(this.logoMaxHeight / logo.height, this.logoMaxWidth / logo.width);
     const w = logo.width * scale, h = logo.height * scale;
     const top = nameBaselineY - 6; // the 16 pt name's cap height is about 4 mm, so this sits a touch above it
     try {
-      pdf.addImage(logo.dataUrl, 'PNG', this.marginLeft, top, w, h);
+      const x = side === 'right' ? pdf.internal.pageSize.getWidth() - this.marginRight - w : this.marginLeft;
+      pdf.addImage(logo.dataUrl, 'PNG', x, top, w, h);
     } catch (error) {
       console.warn('[CoverPage] could not draw the logo', error);
       return null;
@@ -102,7 +105,10 @@ export class CoverPageGenerator {
     // Firm Header (if provided)
     if (info.firmName) {
       // The logo stands at the left, level with the firm name; the contact lines start below it.
-      const logoBottom = this.drawLogo(pdf, info.logo, yPosition);
+      // Its mirrored copy stands at the right margin, level with it.
+      const leftBottom = this.drawLogo(pdf, info.logo, yPosition);
+      const rightBottom = this.drawLogo(pdf, info.logoMirrored, yPosition, 'right');
+      const logoBottom = leftBottom === null && rightBottom === null ? null : Math.max(leftBottom ?? -Infinity, rightBottom ?? -Infinity);
 
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(16);

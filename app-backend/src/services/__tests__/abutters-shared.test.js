@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url'
 import {
   deriveAbutters, toSideAnnotations, abutterLabel, groundBearing, normaliseRing, abuttersAtBeacons,
   parcelIdentifier, baseSidesOfSheet, baseOffshootsAtBeacons,
+  basePiecesOfSheet, baseDivisionsOnSheet,
 } from '../../../../app-shared/abutters.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -189,10 +190,11 @@ describe('synthetic cases (§10)', () => {
 })
 
 describe('labels and helpers', () => {
-  test('a stand of the subject\'s own township is its number; elsewhere its designation', () => {
+  test('a stand of the subject\'s own township is its number; of another, its number and township', () => {
     const p = { id: 9, kind: 'stand', stand: '12', township: 'Scenic', designation: 'Stand 12 Scenic' }
     expect(abutterLabel(p, 'scenic')).toBe('12')
-    expect(abutterLabel(p, 'Gweru')).toBe('Stand 12 Scenic')
+    expect(abutterLabel(p, 'Gweru')).toBe('12 Scenic')
+    expect(abutterLabel({ id: 5, kind: 'stand', stand: '973', township: 'Shurugwi Township', designation: 'Stand 973 Shurugwi Township' }, 'SEBANGA PARK TOWNSHIP')).toBe('973 Shurugwi Township')
     expect(abutterLabel({ id: 3, kind: 'farm', designation: 'Rem. of Farm X' }, 'Scenic')).toBe('Rem. of Farm X')
   })
 
@@ -269,6 +271,8 @@ describe('identifier labels and the base\'s sides on a sheet', () => {
 
   test('parcelIdentifier: the stand number, Rem., State Land, a road\'s name', () => {
     expect(parcelIdentifier({ kind: 'stand', stand: '1694', designation: 'Stand 1694 Sebanga Park Township' })).toBe('1694')
+    expect(parcelIdentifier({ kind: 'stand', stand: '1694', township: 'Sebanga Park Township' }, 'SEBANGA PARK TOWNSHIP')).toBe('1694')
+    expect(parcelIdentifier({ kind: 'stand', stand: '973', township: 'Shurugwi Township' }, 'SEBANGA PARK TOWNSHIP')).toBe('973 Shurugwi Township')
     expect(parcelIdentifier({ kind: 'remainder', designation: 'Remainder of Sebanga Park' })).toBe('Rem.')
     expect(parcelIdentifier({ kind: 'state_land' })).toBe('State Land')
     expect(parcelIdentifier({ kind: 'road', roadName: 'Main Road' })).toBe('Main Road')
@@ -335,5 +339,34 @@ describe('identifier labels and the base\'s sides on a sheet', () => {
     const ring = figure.map(([y, x], i) => ({ name: `F${i}`, y, x }))
     expect(baseSidesOfSheet({ subjects: [{ key: 'of', ring }], drawn: [figure], base: sr236 })).toEqual({})
     expect(baseOffshootsAtBeacons({ beacons: [...beacons, ...ring], drawn: [figure], base: sr236 })).toEqual({})
+  })
+})
+
+// SR 236: stand 1694's long side is shared by four stands of BCG 407, at corners SR 236 never occupied.
+describe('a side several base parcels share', () => {
+  const ring = [{ name: 'S', y: 0, x: 0 }, { name: 'T', y: 0, x: 100 }, { name: 'U', y: -40, x: 0 }]
+  const stand = (id, x0, x1) => ({ id, kind: 'stand', status: 'approved', stand: String(id), township: 'Sebanga Park Township',
+    ring: [[0, x0], [0, x1], [20, x1], [20, x0]] })
+  const base = [stand(1312, 0, 30), stand(1313, 30, 60), stand(1314, 60, 100)]
+  const args = { subjects: [{ key: '1694', ring }], drawn: [ring.map((p) => [p.y, p.x])], base,
+    options: { townshipOfSubject: 'Sebanga Park Township', labels: 'identifier' } }
+
+  test('basePiecesOfSheet names each stretch with its ends', () => {
+    const [side] = basePiecesOfSheet(args)
+    expect(side.side).toBe('AB')
+    expect(side.pieces.map((p) => p.label)).toEqual(['1312', '1313', '1314'])
+    expect(side.pieces[1].a.x).toBeCloseTo(30, 6)
+    expect(side.pieces[1].b.x).toBeCloseTo(60, 6)
+  })
+
+  test('baseDivisionsOnSheet gives the dividing points that are no beacon, with their lines outward', () => {
+    const div = baseDivisionsOnSheet({ ...args, beacons: ring })
+    expect(div.map((d) => d.x).sort((a, b) => a - b)).toEqual([30, 60])
+    for (const d of div) expect(d.dirs.every((t) => t.y > 0)).toBe(true)
+  })
+
+  test('a dividing point at a beacon of the sheet is left to baseOffshootsAtBeacons', () => {
+    const div = baseDivisionsOnSheet({ ...args, beacons: [...ring, { name: 'M', y: 0, x: 30 }] })
+    expect(div.map((d) => d.x)).toEqual([60])
   })
 })

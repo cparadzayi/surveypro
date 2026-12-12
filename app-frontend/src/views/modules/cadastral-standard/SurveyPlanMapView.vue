@@ -861,6 +861,15 @@ let savedOfficeNumbers: OfficeNumbers = officeNumbersFrom(null)
 const diagramSgNumbers = ref<Record<string, string>>({})
 // The working plan's abutting properties at beacons, as the surveyor typed them (parseBeaconAbutters reads it).
 const beaconAbuttersText = ref('')
+/** The typed beacon notes with a compass point, at their beacons' co-ordinates (y westing, x southing). */
+function cornerNeighboursFromNotes(): Array<{ y: number; x: number; label: string; toward: string }> {
+  const at = new Map(coordinatePoints.value.map((p: any) => [String(p.name ?? '').trim(), p]))
+  return Object.entries(parseBeaconAbutters(beaconAbuttersText.value)).flatMap(([name, list]) => {
+    const p: any = at.get(name.trim())
+    if (!p || !Number.isFinite(Number(p.y)) || !Number.isFinite(Number(p.x))) return []
+    return list.filter(e => e.toward).map(e => ({ y: Number(p.y), x: Number(p.x), label: e.label, toward: String(e.toward) }))
+  })
+}
 // Beacons the surveyor states are corners, which the SI 727 16(5) check then leaves alone (saved as a list).
 const alignmentCornersText = ref('')
 const alignmentCorners = (): string[] => alignmentCornersText.value.split(/[\s,;]+/).map(s => s.trim()).filter(Boolean)
@@ -4809,6 +4818,9 @@ async function gatherPlanContext(): Promise<PlanPayloadContext> {
     ...officeNumbersMetadata(officeNumbers.value, diagramSgNumbers.value, selectedDiagramParcelId.value),
     gpSheetNumbers: gpSheetNumbers.value,
     sideAnnotations: currentSideAnnotations.value,
+    // Land meeting a figure at a corner only, as named at the beacon with a compass point in the working plan's
+    // "properties at a beacon" notes ("97Z: NE State Land"): the diagram sets the name in that angle.
+    cornerNeighbours: cornerNeighboursFromNotes(),
     // Connecting data for the subject on THIS sheet only: a connection belongs
     // to one figure's beacon, and a sister diagram has its own.
     connections: currentConnections.value,
@@ -5189,7 +5201,7 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
     // the sheet is drawn as before.
     if (built.spec.beacons.length && built.spec.parcels.length) {
       try {
-        const { abutters: found, sides, offshoots } = await beaconAbuttersFromBase(
+        const { abutters: found, sides, offshoots, pieces, divisions } = await beaconAbuttersFromBase(
           baseAbutterRequest(built.spec, props.projectInfo?.township, built.sideSubjects))
         if (Object.keys(sides).length) {
           built = buildWorkingPlanSpec({ ...specContext, sideAnnotations: withBaseSides(specContext.sideAnnotations, sides) })
@@ -5197,6 +5209,29 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
         if (Object.keys(offshoots).length) {
           built.spec.baseOffshoots = Object.fromEntries(Object.entries(offshoots)
             .map(([name, list]) => [name, list.map(t => ({ X: t.x, Y: t.y }))]))
+        }
+        // A side several base neighbours share (SR 236's stand 1694: 1312-1315 along one side): each is named
+        // off its own stretch, unless the surveyor tagged that side, and the points where they divide get stubs.
+        const tagged = specContext.sideAnnotations ?? {}
+        // A stand the sheet already names on a tagged side meeting this stretch at a beacon (1315 on stand 1343's
+        // side 102C-102B, beside its stretch of 1694 at 102B) is named once, by the surveyor's tag.
+        const beaconAt = new Map(built.spec.beacons.map(b => [b.name, b]))
+        const meets = (q: { a: { y: number; x: number }; b: { y: number; x: number } }, name: string) => {
+          const b = beaconAt.get(name)
+          return !!b && [q.a, q.b].some(e => Math.hypot(e.y - b.Y, e.x - b.X) < 0.05)
+        }
+        const namedBeside = (q: { label: string; a: { y: number; x: number }; b: { y: number; x: number } }) =>
+          (built.spec.notes ?? []).some(n => n.text === q.label && n.side && (meets(q, n.side.from) || meets(q, n.side.to)))
+        const pieceNotes = pieces
+          .filter(p => !(tagged[p.key] ?? []).some(a => String(a?.side ?? '').toUpperCase() === p.side.toUpperCase() && String(a?.label ?? '').trim()))
+          .flatMap(p => p.pieces.filter(q => q.kind !== 'road' && !namedBeside(q)).map(q => ({
+            text: q.label,
+            X: (q.a.x + q.b.x) / 2, Y: (q.a.y + q.b.y) / 2,
+            piece: { a: { X: q.a.x, Y: q.a.y }, b: { X: q.b.x, Y: q.b.y } },
+          })))
+        if (pieceNotes.length) built.spec.notes = [...(built.spec.notes ?? []), ...pieceNotes]
+        if (divisions.length) {
+          built.spec.baseDivisions = divisions.map(dv => ({ X: dv.x, Y: dv.y, dirs: dv.dirs.map(t => ({ X: t.x, Y: t.y })) }))
         }
         if (Object.keys(found).length) {
           built.spec.baseAbutters = Object.fromEntries(Object.entries(found)

@@ -151,6 +151,11 @@ describe('generateSheetedGeoPDF', () => {
     for (const r of records) expect(dxfFromRecordedPlan(r).dxfBuffer.toString('utf8')).toContain('AC1015')
   })
 
+  test('a sheet given its own scale is drawn at it; the others keep the plan scale', async () => {
+    const { layouts } = await generateSheetedGeoPDF({ sheets: payloads(), metadata: {}, scale: '1:1000', sheetScales: { 2: '1:750' } })
+    expect(layouts.map((l) => [l.sheetNumber, l.scale])).toEqual([[1, '1:1000'], [2, '1:750']])
+  })
+
   test('a single-sheet plan gets no SHEET chrome and no key plan', async () => {
     const one = [{ ...payloads()[0], sheetNumber: 1, totalSheets: 1, figureLabel: 'Outside Figure', otherSheets: '' }]
     const { pageCount, pdf } = await generateSheetedGeoPDF({ sheets: one, metadata: {} })

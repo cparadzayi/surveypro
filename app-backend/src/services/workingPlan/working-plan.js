@@ -1198,10 +1198,41 @@ const crowded = crowdedClusters(
     return S.trigH * 0.38;                       // trig
   };
 
+  /**
+   * Land meeting the figure at a corner only, typed at that corner with a compass point (spec.beaconAbutters,
+   * "97Z: NE State Land"; SR 236, 1311 north-west of 96C). Its name stands in that angle, between the two sides
+   * carried on past the corner, and the beacon's own name goes across the offshoot from it (the user: "move label
+   * C below the left offshoot"), as on the diagram. Names the sheet letters already, the drawn stands' own and
+   * the side tags', are left out.
+   */
+  const CORNER_DIRS = { N: [0, 1], NE: [1, 1], E: [1, 0], SE: [1, -1], S: [0, -1], SW: [-1, -1], W: [-1, 0], NW: [-1, 1] };
+  const ringCorners = new Set([...spec.parcels.flatMap((p) => p.ring), ...(spec.remainderRing ?? [])]);
+  const namedOnSheet = new Set([
+    ...(spec.parcels ?? []).map((p) => p.label), ...(spec.notes ?? []).map((t) => t.text), spec.remainderLabel,
+  ].filter(Boolean).map((t) => String(t).trim().toLowerCase()));
+  const cornerTyped = new Map();
+  for (const [name, list] of Object.entries(spec.beaconAbutters ?? {})) {
+    if (!ringCorners.has(name) || !byName.has(name) || !Array.isArray(list)) continue;
+    const out = [];
+    for (const e of list) {
+      const label = String(typeof e === 'string' ? e : e?.label ?? '').trim();
+      const toward = String(typeof e === 'string' ? '' : e?.toward ?? '').trim().toUpperCase();
+      if (label && CORNER_DIRS[toward] && !namedOnSheet.has(label.toLowerCase())) out.push({ label, toward });
+    }
+    if (out.length) cornerTyped.set(name, out);
+  }
+  const acrossOffshoot = (toward) => {
+    const [x, y] = CORNER_DIRS[toward];
+    const lx = y !== 0 ? x : -x, ly = y !== 0 ? -y : y;
+    return Object.keys(CORNER_DIRS).find((k) => CORNER_DIRS[k][0] === lx && CORNER_DIRS[k][1] === ly);
+  };
+
   /** The side of a beacon its name prefers: outward from the figure. */
   const namePreferred = (b) => {
     const p = b.label ?? 'auto';
     if (p !== 'auto') return p;
+    const typed = cornerTyped.get(b.name);
+    if (typed) return acrossOffshoot(typed[0].toward);
     const ang = Math.atan2(b.n - figCy, b.e - figCx) * 180 / Math.PI;
     return ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE']
       [Math.round(((ang + 360) % 360) / 45) % 8];
@@ -1242,6 +1273,22 @@ const crowded = crowdedClusters(
     const sh = mm(L.text.scale);
     const sAt = S(L.title.cx, L.title.scaleBaseline);
     occupied.push(textRect(`Scale 1:${scale}`, sAt[0], sAt[1], sh, 'center'));
+  }
+
+  const cornerNameTexts = [];
+  for (const [name, list] of cornerTyped) {
+    const b = G(name), ah = mm(L.text.adjoining), gap = signReach(b) + mm(1.0);
+    for (const { label, toward } of list) {
+      const [x, y] = CORNER_DIRS[toward];
+      // Wholly in that angle: its near corner clear of the sign on each axis it points along.
+      const w = textRect(label, 0, 0, ah, 'left');
+      const tw = w[2] - w[0];
+      const px = b.e + (x > 0 ? gap : x < 0 ? -gap - tw : -tw / 2);
+      const py = b.n + (y > 0 ? gap : y < 0 ? -gap - ah : -ah / 2);
+      const rect = textRect(label, px, py, ah, 'left');
+      occupied.push(rect);
+      cornerNameTexts.push({ label, at: [px, py], h: ah });
+    }
   }
 
   const reservedName = new Map();
@@ -1577,8 +1624,23 @@ const crowded = crowdedClusters(
   // The neighbours' names are held where the spec set them while the grid is laid out, so a cross and its
   // figures do not take the room a name needs (SR 237: the Y figure west of the figure filled the gap between the
   // 1344 and 1345 offshoots). Released before the names are placed.
-  const noteHolds = (spec.notes ?? []).filter((t) => t.side).map((t) => {
-    const g = loToGround(t), th = mm(t.height ?? L.text.adjoining);
+  // A neighbour holding one stretch of a shared side (notes[].piece) is held at its own starting place: square
+  // off the stretch's middle, outward (SR 236: 1312 and 1313 were pushed out past the grid's Y figures).
+  const pieceRings = [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
+    .map((r) => r.filter((n) => byName.has(n)).map((n) => { const q = G(n); return [q.e, q.n]; }))
+    .filter((r) => r.length >= 3);
+  const pieceStart = (t, th) => {
+    const a = loToGround(t.piece.a), b = loToGround(t.piece.b);
+    const mx = (a.e + b.e) / 2, my = (a.n + b.n) / 2, pl = Math.hypot(b.e - a.e, b.n - a.n) || 1;
+    let nx = (b.n - a.n) / pl, ny = -(b.e - a.e) / pl;
+    const probe = mm(0.5);
+    if (pieceRings.some((r) => pointInPolygon([mx + nx * probe, my + ny * probe], r))) { nx = -nx; ny = -ny; }
+    const out = th * 0.8 + mm(1.5);
+    return { mid: [mx, my], g: { e: mx + nx * out, n: my + ny * out } };
+  };
+  const noteHolds = (spec.notes ?? []).filter((t) => t.side || t.piece).map((t) => {
+    const th = mm(t.height ?? L.text.adjoining);
+    const g = t.piece ? pieceStart(t, th).g : loToGround(t);
     return textRect(t.text, g.e, g.n, th, 'center');
   });
   occupied.push(...noteHolds);
@@ -1993,6 +2055,38 @@ const crowded = crowdedClusters(
     if (marks.stubTo) stub(B, alongBase(c.to, B, continuedStubTip(B, advB, st[2])), b.symbol);
   }
 
+  /* ---- a corner with land typed at it (cornerTyped): both its sides carried on past it, the lines that bound
+         that land, where no stub already leaves the corner that way */
+  {
+    const rings = [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
+      .map((r) => r.filter((n) => byName.has(n)));
+    const polys = rings.map((r) => r.map((n) => { const g = G(n); return [g.e, g.n]; })).filter((r) => r.length >= 3);
+    const len = mm(L.contiguousStub);
+    for (const name of cornerTyped.keys()) {
+      const b = G(name), P = [b.e, b.n], r = mm(symbolClearance(b.symbol));
+      for (const ring of rings) {
+        const i = ring.indexOf(name);
+        if (i < 0 || ring.length < 3) continue;
+        for (const other of [ring[(i - 1 + ring.length) % ring.length], ring[(i + 1) % ring.length]]) {
+          const o = G(other), dl = Math.hypot(b.e - o.e, b.n - o.n);
+          if (!(dl > 0)) continue;
+          const ux = (b.e - o.e) / dl, uy = (b.n - o.n) / dl;
+          const mid = [P[0] + ux * (r + len / 2), P[1] + uy * (r + len / 2)];
+          if (polys.some((pg) => pointInPolygon(mid, pg))) continue;
+          // A stub already leaving within 45 degrees is that line: at 96C the base's own 96C-96B boundary of 1310
+          // leaves 28 degrees off 1694's side carried on, and the two stubs side by side read as two boundaries.
+          if (stubsDrawn.some(([at, u]) => Math.hypot(at[0] - P[0], at[1] - P[1]) < 1e-6 && u[0] * ux + u[1] * uy > Math.SQRT1_2)) continue;
+          const s0 = [P[0] + ux * r, P[1] + uy * r], s1 = [P[0] + ux * (len + r), P[1] + uy * (len + r)];
+          d.line(s0, s1, { layer: 'ADJOINING' });
+          segments.push([s0, s1]);
+          stubsDrawn.push([P, [ux, uy]]);
+          stubSegs.push([s0, s1]);
+        }
+      }
+    }
+  }
+  for (const t of cornerNameTexts) d.text(t.label, t.at, t.h, { layer: 'PARCEL-TEXT', style: 'ARIAL', align: 'left' });
+
   /* ---- offshoots part-way along a side: a beacon standing on a drawn side without being one of its corners,
          where the cadastral base's boundaries leave (spec.baseOffshoots). SR 237: REMA and 1345A stand on stand
          973's straight side SLE-97Z and are not its corners, but 1694, 1344 and 1345 divide there. Each base line
@@ -2030,6 +2124,46 @@ const crowded = crowdedClusters(
           segments.push([s0, s1]);
           stubsDrawn.push([P, [ux, uy]]);
           stubSegs.push([s0, s1]);
+        }
+        break;
+      }
+    }
+  }
+
+  /* ---- offshoots where base parcels divide part-way along a drawn side at a point that is no beacon of the
+         sheet (spec.baseDivisions). SR 236: 1312, 1313, 1314 and 1315 meet stand 1694's long side at 99B, 100B
+         and 101B, corners of BCG 407 that SR 236 neither found nor placed. Drawn as the part-way stubs above,
+         from the point itself (no sign to clear). */
+  {
+    const drawnRings = [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]
+      .map((r) => r.filter((n) => byName.has(n)).map((n) => { const g = G(n); return [g.e, g.n]; }))
+      .filter((r) => r.length >= 3);
+    const ON_SIDE_M = 0.05;
+    for (const dv of spec.baseDivisions ?? []) {
+      const g0 = loToGround(dv), P = [g0.e, g0.n];
+      if (!Number.isFinite(P[0]) || !Number.isFinite(P[1])) continue;
+      for (const ring of drawnRings) {
+        let side = null;
+        for (let i = 0; i < ring.length && !side; i++) {
+          const A = ring[i], B = ring[(i + 1) % ring.length];
+          if (pointSegmentDistance(P, A, B) <= ON_SIDE_M) side = [A, B];
+        }
+        if (!side) continue;
+        const sl = Math.hypot(side[1][0] - side[0][0], side[1][1] - side[0][1]) || 1;
+        const sx = (side[1][0] - side[0][0]) / sl, sy = (side[1][1] - side[0][1]) / sl;
+        const len = mm(L.contiguousStub);
+        for (const t of dv.dirs ?? []) {
+          const g = loToGround(t);
+          const dl = Math.hypot(g.e - P[0], g.n - P[1]);
+          if (!(dl > 0)) continue;
+          const ux = (g.e - P[0]) / dl, uy = (g.n - P[1]) / dl;
+          if (Math.abs(ux * sx + uy * sy) > Math.cos((2 * Math.PI) / 180)) continue;   // along the side itself
+          if (pointInPolygon([P[0] + ux * len * 0.5, P[1] + uy * len * 0.5], ring)) continue;   // into the stand
+          const s1 = [P[0] + ux * len, P[1] + uy * len];
+          d.line(P, s1, { layer: 'ADJOINING' });
+          segments.push([P, s1]);
+          stubsDrawn.push([P, [ux, uy]]);
+          stubSegs.push([P, s1]);
         }
         break;
       }
@@ -2388,13 +2522,17 @@ const crowded = crowdedClusters(
   for (const r of noteHolds) { const i = occupied.indexOf(r); if (i >= 0) occupied.splice(i, 1); }
   // The shortest side chooses first: its name has the least room between the stubs at its corners, and a
   // longer neighbour placed before it took that room (SR 237: 1345 moved up into the 7 m gap 1344 needed).
-  const sideLen = (t) => (t.side && byName.has(t.side.from) && byName.has(t.side.to)
-    ? Math.hypot(G(t.side.from).e - G(t.side.to).e, G(t.side.from).n - G(t.side.to).n) : Infinity);
+  const sideLen = (t) => (t.piece ? Math.hypot(loToGround(t.piece.a).e - loToGround(t.piece.b).e, loToGround(t.piece.a).n - loToGround(t.piece.b).n)
+    : t.side && byName.has(t.side.from) && byName.has(t.side.to)
+      ? Math.hypot(G(t.side.from).e - G(t.side.to).e, G(t.side.from).n - G(t.side.to).n) : Infinity);
   const notesInOrder = (spec.notes ?? []).map((t, i) => ({ t, i, l: sideLen(t) }))
     .sort((p, q) => p.l - q.l || p.i - q.i).map((x) => x.t);
   for (const t of notesInOrder) {
-    const g = loToGround(t);
     const th = mm(t.height ?? L.text.adjoining);
+    // A neighbour holding one stretch of a side several share (spec.notes[].piece, from the base): it is named
+    // square off the middle of its own stretch, outward from the stand, not from the whole side's middle.
+    let g = loToGround(t), pieceMid = null;
+    if (t.piece) ({ mid: pieceMid, g } = pieceStart(t, th));
     // Step outward from the figure until the name is clear of the grid, the
     // beacons, their labels AND the boundaries. Drawn AFTER the grid
     // deliberately: the coordinate framework is the more important of the two,
@@ -2405,7 +2543,7 @@ const crowded = crowdedClusters(
     // figure, was stepped down past the 1344/1345 offshoot into 1345.
     const sa = t.side && byName.has(t.side.from) && byName.has(t.side.to) ? G(t.side.from) : null;
     const sb = sa ? G(t.side.to) : null;
-    const mid = sa ? [(sa.e + sb.e) / 2, (sa.n + sb.n) / 2] : null;
+    const mid = pieceMid ?? (sa ? [(sa.e + sb.e) / 2, (sa.n + sb.n) / 2] : null);
     let dx = g.e - figCx, dy = g.n - figCy;
     if (mid && Math.hypot(g.e - mid[0], g.n - mid[1]) > 0) { dx = g.e - mid[0]; dy = g.n - mid[1]; }
     const len = Math.hypot(dx, dy) || 1;

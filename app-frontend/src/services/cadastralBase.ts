@@ -100,9 +100,13 @@ export async function beaconAbuttersFromBase(request: {
   sides: Record<string, { side: string; role: string; label: string; end?: 'from' | 'to' | 'both' | 'mid'; widthM?: number }[]>
   /** Where the base's boundaries leave each corner of a drawn ring: a point on the line, y westing, x southing. */
   offshoots: Record<string, { y: number; x: number; bearing: number }[]>
+  /** A side several base parcels share: each one's stretch, its ends y westing, x southing. */
+  pieces: { key: string; side: string; from: string; to: string; pieces: { label: string; kind: string; a: { y: number; x: number }; b: { y: number; x: number } }[] }[]
+  /** Where base parcels divide part-way along a drawn side at no beacon of the sheet. */
+  divisions: { y: number; x: number; dirs: { y: number; x: number; bearing: number }[] }[]
 }> {
   const { data } = await api.post('/cadastral-base/beacon-abutters', request)
-  return { abutters: data.data ?? {}, sides: data.sides ?? {}, offshoots: data.offshoots ?? {} }
+  return { abutters: data.data ?? {}, sides: data.sides ?? {}, offshoots: data.offshoots ?? {}, pieces: data.pieces ?? [], divisions: data.divisions ?? [] }
 }
 
 /** A parcel from a data search, or a road / State Land by hand, as POST /cadastral-base takes it. */

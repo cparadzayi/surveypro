@@ -176,14 +176,21 @@ describe('formatFigureDescription', () => {
       expect(sentence).not.toContain('Outside Figure Sheet 1')
     })
 
-    test('states THIS sheet\'s own count and range, as the PDF does', () => {
-      // The payload's plan totals (2 stands, 1686 to 1687) are ignored: the PDF's
-      // sentence counts the stands on the sheet it is printed on.
+    test('states the WHOLE plan\'s count and range (SI 727 Seventh Schedule, General Plans 1(b))', () => {
+      // Widdicombe's sheet 1 holds stands 1-20 and states "comprising 60 stands numbered 1-60".
+      const oneStand = [{ stand: '123', area_m2: 10000 }]
+      const sentence = formatFigureDescription(fullMetadata, ofData, oneStand, 500,
+        { ...twoSheets, planStands: ['123', '124', '125', '130'] }).join(' ')
+      expect(sentence).toContain('comprising 4 stands numbered 123 - 125, 130')
+      // The payload's "first to last" range is not used: it hides the gaps.
+      expect(sentence).not.toContain('1686 to 1687')
+    })
+
+    test('states this sheet\'s own stands when the sheets carry no stand lists', () => {
       const oneStand = [{ stand: '123', area_m2: 10000 }]
       const sentence = formatFigureDescription(fullMetadata, ofData, oneStand, 500, twoSheets).join(' ')
       expect(sentence).toContain('1 stands')
       expect(sentence).toContain('numbered 123')
-      expect(sentence).not.toContain('1686 to 1687')
     })
 
     test('an EMPTY otherSheets uses the single-sheet template, never the multi one', () => {

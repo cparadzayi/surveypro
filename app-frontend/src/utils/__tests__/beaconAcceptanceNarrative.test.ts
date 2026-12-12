@@ -82,7 +82,7 @@ describe('buildFoundBeaconsNarrative', () => {
       beaconComparison: { method: 'tabulation', currentSRNumber: '', originalSRNumber: '10367, 70/94', toleranceThreshold: 0 },
     } as any));
     expect(narrative.fullText).toBe('Beacons 102B, 102C, 96C, 97Z, OF2, DB, were found in good order. After comparison of coordinates between '
-      + 'S.R. 10367, 70/94 and this survey all the found beacons were accepted. The coordinates of all found beacons '
+      + 'S.R. 10367, S.R. 70/94 and this survey all the found beacons were accepted. The coordinates of all found beacons '
       + 'from this survey were adopted as final coordinates.');
     // Not vouched for when a beacon's condition was not recorded as good.
     expect(buildFoundBeaconsNarrative(reportWith([good('1'), beacon('2')])).foundSentence).toBe('Beacons 1, 2, were found.');

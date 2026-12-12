@@ -184,7 +184,7 @@ describe('resolveLodgementDocuments — the Diagram rule', () => {
     const row = resolveLodgementDocuments(files).find(r => r.label === 'Diagram')!;
     expect(row.present).toBe(true);
     expect(row.displayLabel).toBe('Diagram');
-    expect(row.detail).toEqual(['1 diagram, 3 copies', 'PDF 1']);
+    expect(row.detail).toEqual(['1 diagram, 3 copies']);
   });
 
   it('does NOT tick Diagram for a diagram-named file in the wrong folder', () => {
@@ -205,14 +205,14 @@ describe('resolveLodgementDocuments — the Diagram rule', () => {
     ];
     const row = resolveLodgementDocuments(files).find(r => r.label === 'Diagram')!;
     expect(row.displayLabel).toBe('Diagrams');
-    expect(row.detail).toEqual(['3 diagrams, 9 copies', 'PDF 3']);
+    expect(row.detail).toEqual(['3 diagrams, 9 copies']);
   });
 
   it('keeps the singular noun for one diagram file, still counting its three copies', () => {
     const files = [f('diagram-STAND_207.pdf', 'output/diagrams')];
     const row = resolveLodgementDocuments(files).find(r => r.label === 'Diagram')!;
     expect(row.displayLabel).toBe('Diagram');
-    expect(row.detail).toEqual(['1 diagram, 3 copies', 'PDF 1']);
+    expect(row.detail).toEqual(['1 diagram, 3 copies']);
   });
 
   it('counts general plans one copy per file, with no multiplier', () => {
@@ -222,7 +222,7 @@ describe('resolveLodgementDocuments — the Diagram rule', () => {
     ];
     const row = resolveLodgementDocuments(files).find(r => r.label === 'General Plan')!;
     expect(row.displayLabel).toBe('General Plans');
-    expect(row.detail).toEqual(['2 general plans', 'PDF 2']);
+    expect(row.detail).toEqual(['2 general plans']);
   });
 
   it('leaves an absent row uncounted and unadorned', () => {
@@ -258,7 +258,7 @@ describe('resolveLodgementDocuments — only the lodgeable PDF sheet counts', ()
     ];
     const row = resolveLodgementDocuments(files).find(r => r.label === 'General Plan')!;
     expect(row.displayLabel).toBe('General Plan');
-    expect(row.detail).toEqual(['1 general plan', 'PDF 1 · DXF 1']);
+    expect(row.detail).toEqual(['1 general plan']);
   });
 
   it('counts one diagram as three lodged copies, not six, when a DXF sits beside it', () => {
@@ -268,7 +268,7 @@ describe('resolveLodgementDocuments — only the lodgeable PDF sheet counts', ()
     ];
     const row = resolveLodgementDocuments(files).find(r => r.label === 'Diagram')!;
     expect(row.displayLabel).toBe('Diagram');
-    expect(row.detail).toEqual(['1 diagram, 3 copies', 'PDF 1 · DXF 1']);
+    expect(row.detail).toEqual(['1 diagram, 3 copies']);
   });
 
   it('does NOT tick a plan row for a folder holding only a DXF', () => {
@@ -426,43 +426,43 @@ const dg = (name: string): ManifestFile => ({ name, relDir: 'output/diagrams' })
 
 describe('planRowDetail', () => {
   it('states diagrams and their copies, never their sheets', () => {
-    expect(planRowDetail('diagram', { plans: 3, sheets: 3, copies: 9, dxf: 3 })).toEqual([
+    expect(planRowDetail('diagram', { plans: 3, sheets: 3, copies: 9, dxf: 3 }, true)).toEqual([
       '3 diagrams, 9 copies',
       'PDF 3 · DXF 3',
     ]);
   });
 
   it('states general plans and their sheet total', () => {
-    expect(planRowDetail('general', { plans: 2, sheets: 4, copies: 2, dxf: 2 })).toEqual([
+    expect(planRowDetail('general', { plans: 2, sheets: 4, copies: 2, dxf: 2 }, true)).toEqual([
       '2 general plans, 4 sheets',
       'PDF 2 · DXF 2',
     ]);
   });
 
   it('drops the sheets clause entirely when the count is unknown', () => {
-    expect(planRowDetail('general', { plans: 2, sheets: null, copies: 2, dxf: 2 })).toEqual([
+    expect(planRowDetail('general', { plans: 2, sheets: null, copies: 2, dxf: 2 }, true)).toEqual([
       '2 general plans',
       'PDF 2 · DXF 2',
     ]);
   });
 
   it('uses singular nouns for one of each', () => {
-    expect(planRowDetail('general', { plans: 1, sheets: 1, copies: 1, dxf: 1 })).toEqual([
+    expect(planRowDetail('general', { plans: 1, sheets: 1, copies: 1, dxf: 1 }, true)).toEqual([
       '1 general plan, 1 sheet',
       'PDF 1 · DXF 1',
     ]);
-    expect(planRowDetail('diagram', { plans: 1, sheets: 1, copies: 3, dxf: 0 })).toEqual([
+    expect(planRowDetail('diagram', { plans: 1, sheets: 1, copies: 3, dxf: 0 }, true)).toEqual([
       '1 diagram, 3 copies',
       'PDF 1',
     ]);
   });
 
   it('omits the DXF term when there is no DXF', () => {
-    expect(planRowDetail('general', { plans: 1, sheets: 2, copies: 1, dxf: 0 })[1]).toBe('PDF 1');
+    expect(planRowDetail('general', { plans: 1, sheets: 2, copies: 1, dxf: 0 }, true)[1]).toBe('PDF 1');
   });
 
   it('returns no detail lines at all when nothing is enclosed', () => {
-    expect(planRowDetail('general', { plans: 0, sheets: 0, copies: 0, dxf: 1 })).toEqual([]);
+    expect(planRowDetail('general', { plans: 0, sheets: 0, copies: 0, dxf: 1 }, true)).toEqual([]);
   });
 });
 
@@ -476,8 +476,8 @@ describe('resolveLodgementDocuments — detail lines', () => {
     ];
     const rows = resolveLodgementDocuments(files);
     const byLabel = Object.fromEntries(rows.map(r => [r.label, r]));
-    expect(byLabel['General Plan'].detail).toEqual(['1 general plan, 3 sheets', 'PDF 1 · DXF 1']);
-    expect(byLabel['Diagram'].detail).toEqual(['1 diagram, 3 copies', 'PDF 1']);
+    expect(byLabel['General Plan'].detail).toEqual(['1 general plan, 3 sheets']);
+    expect(byLabel['Diagram'].detail).toEqual(['1 diagram, 3 copies']);
     expect(byLabel['Field book'].detail).toBeUndefined();
   });
 
@@ -542,3 +542,24 @@ describe('buildLodgementWarnings — unknown sheet counts', () => {
     expect(buildLodgementWarnings([], noVerification)).toEqual([]);
   });
 });
+
+describe('only plans directly in their folder are counted', () => {
+  it("leaves out superseded copies and unpacked CAD folders (SR 236: 4 diagrams, not 6)", () => {
+    const f = (relDir: string, name: string) => ({ name, relDir })
+    const files = [
+      ...['1343_1-750', '1344_1-750', '1345_1-1000', '1694_1-2000'].flatMap((s) => [f('output/diagrams', `diagram-STAND_${s}.pdf`), f('output/diagrams', `diagram-STAND_${s}.zip`)]),
+      f('output/diagrams/superseded', 'diagram-STAND_1694_1-3000.pdf'),
+      f('output/diagrams/superseded', 'diagram-STAND_975_1-3000.pdf'),
+      f('output/diagrams/superseded', 'diagram-STAND_975_1-3000.zip'),
+      f('output/diagrams/diagram-STAND_1345_1-750', 'diagram-1793409356134.dxf'),
+    ]
+    const row = resolveLodgementDocuments(files, null).find((r) => r.label === 'Diagram')!
+    expect(row.displayLabel).toBe('Diagrams')
+    expect(row.detail?.[0]).toMatch(/^4 diagrams,/)
+    expect(row.detail).toEqual(['4 diagrams, 12 copies']) // no PDF/DXF line while lodgement is on paper
+  })
+})
+
+it('a plan row lists no digital files while LIST_DIGITAL_FILES is off', () => {
+  expect(planRowDetail('diagram', { plans: 4, sheets: 4, copies: 12, dxf: 4 })).toEqual(['4 diagrams, 12 copies'])
+})

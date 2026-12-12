@@ -243,6 +243,38 @@ export function beaconDescriptionHeight(groups, width) {
   return 11 + groups.reduce((t, g) => t + beaconGroupStep(measuringDoc, beaconGroupText(g), width), 0)
 }
 
+const COMPASS = { N: [0, -1], NE: [1, -1], E: [1, 0], SE: [1, 1], S: [0, 1], SW: [-1, 1], W: [-1, 0], NW: [-1, -1] }
+
+/**
+ * Where the names of land meeting the figure at a corner only are set: each entry of `cornerNeighbours`
+ * ({ y, x, label, toward }, Lo y westing / x southing, toward a compass point) at the figure corner it names, its
+ * box set in that direction from the corner, clear of the beacon. Page y runs down, so north is -y.
+ *
+ * @returns {Array<{ text: string, box: { x: number, y: number, w: number, h: number } }>}
+ */
+export function cornerNeighbourPlacements(vertices, subjPt, cornerNeighbours, { beaconR, labelH, widthOf, gap = 2 }) {
+  const out = []
+  for (const cn of Array.isArray(cornerNeighbours) ? cornerNeighbours : []) {
+    const d = COMPASS[String(cn?.toward ?? '').trim().toUpperCase()]
+    const text = String(cn?.label ?? '').trim()
+    const y = Number(cn?.y), x = Number(cn?.x)
+    if (!d || !text || !Number.isFinite(y) || !Number.isFinite(x)) continue
+    const i = vertices.findIndex((v) => Math.hypot(v.y - y, v.x - x) <= 0.02)
+    if (i < 0 || !subjPt[i]) continue
+    // Wholly in that quadrant (or half-plane): its near edge clear of the beacon on each axis it points along,
+    // so a wide name north-east of a corner does not cross the line running north from it.
+    const w = widthOf(text), h = labelH, g = beaconR + gap, { px, py } = subjPt[i]
+    const bx = d[0] > 0 ? px + g : d[0] < 0 ? px - g - w : px - w / 2
+    const by = d[1] < 0 ? py - g - h : d[1] > 0 ? py + g : py - h / 2
+    // The corner's letter goes across the offshoot from the name, above or below it (the user, SR 236 stand 1694:
+    // "move label C below the left offshoot" with 1311 north-west of C): the name's north/south part turned over,
+    // or its east/west part where it has none.
+    const lx = d[1] !== 0 ? d[0] : -d[0], ly = d[1] !== 0 ? -d[1] : d[1]
+    out.push({ text, vertex: i, letterBearing: Math.atan2(ly, lx), box: { x: bx, y: by, w, h } })
+  }
+  return out
+}
+
 const normalisedName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
 
 /** The names lettered on contiguous sides of the subject (sideAnnotations), normalised for comparison. */
@@ -251,7 +283,12 @@ export function contiguousLabels(annotations) {
   const lists = Array.isArray(annotations) ? [annotations] : Object.values(annotations ?? {})
   for (const list of lists) {
     for (const a of Array.isArray(list) ? list : []) {
-      if (a?.role === 'contiguous' && normalisedName(a.label)) names.add(normalisedName(a.label))
+      if (a?.role === 'contiguous' && normalisedName(a.label)) {
+        names.add(normalisedName(a.label))
+        // "973 Shurugwi Township" names stand 973 too: its outline, lettered "973", is not named a second time.
+        const m = normalisedName(a.label).match(/^(\d+[A-Z]?)\s+\S/)
+        if (m) names.add(m[1])
+      }
     }
   }
   return names
@@ -776,7 +813,10 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         // side, like a road name: a rotated label's length lies out along the side, not across the sheet.
         const fits = !bounds || (pos.x >= bounds.x && pos.x + labelW <= bounds.x + bounds.width
           && pos.y >= bounds.y && pos.y + labelH <= bounds.y + bounds.height)
-        if (fits) {
+        // A name of more than one word ("973 Shurugwi Township", a neighbour of another township) is always set
+        // along its side: set across the sheet it stands far out from a short side and reads as a note.
+        const alongSide = /\s/.test(String(labelText).trim())
+        if (fits && !alongSide) {
           doc.text(labelText, pos.x, pos.y)
           labelObstacles.push(...boxToSegs({ x: pos.x, y: pos.y, w: labelW, h: labelH }))
         } else {
@@ -1474,11 +1514,31 @@ export async function generateDiagramPDF(options, logger) {
     subjPt, neighbours, tf, denom, geometry, subjSegs, neighbourSegs, labelObstacles, bounds: layout.figure,
   })
 
+  // Land meeting the figure at a corner only (State Land north-east of 1694's A, 1303 north-west of its C), as
+  // the surveyor names it at the beacon with a compass point (metadata.cornerNeighbours, from the "properties at
+  // a beacon" notes). Its name stands in that direction from the corner, in the angle between the offshoots, and
+  // is reserved before the corner letters are set, so a letter goes to the other side of its offshoot.
+  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label)
+  // Not a name the diagram letters already (a side's neighbour or road), nor the stand itself: the notes are
+  // the working plan's, where SLE's "NW 1345" names stand 1345, the subject of its own diagram.
+  const alreadyNamed = new Set([
+    ...Object.values(metadata.sideAnnotations ?? {}).flatMap((l) => (Array.isArray(l) ? l : [l])),
+    ...(Array.isArray(metadata.sideAnnotations) ? metadata.sideAnnotations : []),
+  ].map((a) => normalisedName(a?.label)).filter(Boolean))
+  for (const n of contiguousLabels(metadata.sideAnnotations)) alreadyNamed.add(n)
+  for (const own of [subject?.properties?.stand, subject?.properties?.designation]) if (own) alreadyNamed.add(normalisedName(own))
+  const cornerNames = cornerNeighbourPlacements(geometry.vertices, subjPt,
+    (metadata.cornerNeighbours ?? []).filter((c) => !alreadyNamed.has(normalisedName(c?.label))), {
+      beaconR, labelH: DIAGRAM_FONTS.label, widthOf: (t) => doc.widthOfString(t),
+    })
+  for (const c of cornerNames) labelObstacles.push(...boxToSegs(c.box))
+
   doc.layer('FIGURE_LABELS')
   geometry.vertices.forEach((v, i) => {
     const p = subjPt[i]
     const labelW = doc.widthOfString(v.letter)
-    const pos = placeVertexLabel(p, subjCentroid, {
+    const bearing = cornerNames.find((c) => c.vertex === i)?.letterBearing ?? null
+    const pos = placeVertexLabel(p, subjCentroid, { bearing,
       beaconR, labelW, labelH: DIAGRAM_FONTS.label, gap: 1.4, segments: subjSegs.concat(neighbourSegs, labelObstacles),
       figure: subjPt, others: subjPt.filter((_, j) => j !== i),
     })
@@ -1487,6 +1547,10 @@ export async function generateDiagramPDF(options, logger) {
   })
   // The neighbours' names on their sides, clear of the letters just set.
   for (const setName of neighbourNames) setName()
+  doc.layer('NEIGHBOURS')
+  doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
+  for (const c of cornerNames) doc.text(c.text, c.box.x, c.box.y, { lineBreak: false })
+  doc.layer('FIGURE_LABELS')
   doc.layer('FIGURE_LABELS')
 
   paintDetailInsets(doc, detailInsets.plans)

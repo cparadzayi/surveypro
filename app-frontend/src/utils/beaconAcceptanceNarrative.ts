@@ -142,7 +142,7 @@ export function buildFoundBeaconsNarrative(
     foundSentence += '.';
   }
 
-  // "between S.R. 10367, 70/94 and this survey": the original survey(s) the comparison was made against.
+  // "between S.R. 10367, S.R. 70/94 and this survey": the original survey(s) the comparison was made against.
   const between = previousSurveySR ? ` between ${srReference(previousSurveySR)} and this survey` : '';
 
   const rejectedNames = rejectedFound.map((b) => b.beaconId.trim()).filter((n) => n.length > 0);

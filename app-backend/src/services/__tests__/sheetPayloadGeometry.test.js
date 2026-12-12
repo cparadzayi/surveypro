@@ -17,6 +17,7 @@ import {
   sheetOutsideFigure,
   sheetSheetInfo,
   closeLoRing,
+  sheetBeacons,
 } from '../sheetPayloadGeometry.js'
 
 const P = (y, x) => ({ y, x })
@@ -96,6 +97,12 @@ describe('sheetSheetInfo', () => {
     })
     expect(info.sheetNumber).toBe(2)
     expect(info.totalSheets).toBe(3)
+    expect(info.planStands).toBeNull()
+  })
+
+  test('carries every stand of the plan, once each, for the statement every sheet makes', () => {
+    const sheets = [{ sheetNumber: 1, stands: ['1', '2', ' 3 '] }, { sheetNumber: 2, stands: ['3', '4', ''] }]
+    expect(sheetSheetInfo(sheets[1], sheets).planStands).toEqual(['1', '2', '3', '4'])
   })
 })
 
@@ -254,5 +261,35 @@ describe('sheetMetadata', () => {
     sheetMetadata(plan, { servitudeRows: rows })
     // Sheet 2 must not see sheet 1's rows written into the shared object.
     expect(plan.servitudeStatement.rows).toEqual([{ stands: '1686', width: 3 }])
+  })
+})
+
+describe('sheetBeacons', () => {
+  // Two stands side by side across a 10 m road; the cut runs down the road's west edge, so sheet 2's figure is the
+  // east stand and the road, and the west stand's corners on the road lie on sheet 2's figure edge.
+  const sq = (y, x, w, h) => [[y, x], [y + w, x], [y + w, x + h], [y, x + h], [y, x]].map(([a, b]) => [b, a]) // stored [X, Y]
+  const plan = { type: 'FeatureCollection', features: [
+    { type: 'Feature', properties: { stand: 'W' }, geometry: { type: 'Polygon', coordinates: [sq(96700, 2247900, 20, 20)] } },
+    { type: 'Feature', properties: { stand: 'E' }, geometry: { type: 'Polygon', coordinates: [sq(96670, 2247900, 20, 20)] } },
+  ] }
+  const beacon = (name, y, x) => ({ type: 'Feature', properties: { name }, geometry: { type: 'Point', coordinates: [y, x] } })
+  const beacons = { type: 'FeatureCollection', features: [
+    beacon('W-on-road', 96700, 2247900), beacon('E-corner', 96690, 2247900), beacon('trig', 96695, 2247950),
+  ] }
+  const s1 = { sheetNumber: 1, totalSheets: 2, stands: ['W'], ring: [{ y: 96700, x: 2247900 }, { y: 96720, x: 2247900 }, { y: 96720, x: 2247920 }, { y: 96700, x: 2247920 }] }
+  const s2 = { sheetNumber: 2, totalSheets: 2, stands: ['E'], ring: [{ y: 96670, x: 2247900 }, { y: 96699.5, x: 2247900 }, { y: 96699.5, x: 2247920 }, { y: 96670, x: 2247920 }] }
+
+  test("a corner of another sheet's stand is left off", () => {
+    expect(sheetBeacons(beacons, s2, [s1, s2], plan).features.map((f) => f.properties.name)).toEqual(['E-corner', 'trig'])
+  })
+  test("its own stands' corners and beacons of no stand stay", () => {
+    expect(sheetBeacons(beacons, s1, [s1, s2], plan).features.map((f) => f.properties.name)).toEqual(['W-on-road', 'trig'])
+  })
+  test('a corner shared with the other sheet stays on both', () => {
+    const shared = { ...s2, ring: [{ y: 96670, x: 2247900 }, { y: 96700, x: 2247900 }, { y: 96700, x: 2247920 }, { y: 96670, x: 2247920 }] }
+    expect(sheetBeacons(beacons, shared, [s1, shared], plan).features.map((f) => f.properties.name)).toContain('W-on-road')
+  })
+  test('a single-sheet plan is untouched', () => {
+    expect(sheetBeacons(beacons, s1, [s1], plan)).toBe(beacons)
   })
 })

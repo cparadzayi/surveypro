@@ -99,6 +99,23 @@ describe('the cover letter with a logo', () => {
     expect(calls[1][2]).toBeCloseTo(5.5, 9);
   });
 
+  it('draws the mirrored logo at the right margin, level with the left one', () => {
+    const gen = new CoverPageGenerator() as any;
+    const calls: number[][] = [];
+    const pdf = { internal: { pageSize: { getWidth: () => 210 } }, addImage: (_d: string, _f: string, x: number, y: number, w: number, h: number) => { calls.push([x, y, w, h]); } };
+    const logo = { dataUrl: TINY_PNG, width: 100, height: 100 };
+    gen.drawLogo(pdf, logo, 20);
+    gen.drawLogo(pdf, logo, 20, 'right');
+    expect(calls[0][0]).toBe(20);
+    expect(calls[1][0] + calls[1][2]).toBeCloseTo(190, 9); // its right edge on the 20 mm right margin
+    expect(calls[1][1]).toBe(calls[0][1]);
+  });
+
+  it('produces the letter with both logos', () => {
+    const blob = new CoverPageGenerator().generateCoverPage({ ...base, logo: { dataUrl: TINY_PNG, width: 10, height: 10 }, logoMirrored: { dataUrl: TINY_PNG, width: 10, height: 10 } });
+    expect(blob.size).toBeGreaterThan(0);
+  });
+
   it('still produces the letter when the logo cannot be drawn', () => {
     const blob = new CoverPageGenerator().generateCoverPage({ ...base, logo: { dataUrl: 'data:image/png;base64,AAAA', width: 10, height: 10 } });
     expect(blob.size).toBeGreaterThan(0);

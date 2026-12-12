@@ -273,7 +273,7 @@ function sheetServitudeMetadata(metadata, sheet, sheets = null) {
  * A general plan refers to the sheet, or the sheets it is read with; the
  * Seventh Schedule sentence already says how many.
  */
-export function sheetSheetInfo(sheet) {
+export function sheetSheetInfo(sheet, allSheets = null) {
   return {
     sheetNumber: sheet?.sheetNumber,
     totalSheets: sheet?.totalSheets,
@@ -281,7 +281,25 @@ export function sheetSheetInfo(sheet) {
     otherSheets: sheet?.otherSheets,
     standRange: sheet?.standRange,
     totalStandCount: sheet?.totalStandCount,
+    planStands: planStandsOf(allSheets),
   };
+}
+
+/**
+ * Every stand of the whole plan: the stands of all its sheets, once each. SI 727 Seventh Schedule, General
+ * Plans 1(b): sheet 1 of Widdicombe is headed "STANDS 1-20" but states that its figure, "together with the
+ * figures on sheets 2 and 3, represents Widdicombe Township comprising 60 stands numbered 1-60". So each
+ * sheet's statement counts and numbers the WHOLE township, while its heading names its own stands. Null when
+ * the sheets carry no stand lists (the renderer then falls back to the sheet's own stands).
+ */
+export function planStandsOf(allSheets) {
+  if (!Array.isArray(allSheets)) return null;
+  const seen = new Set();
+  for (const s of allSheets) for (const n of s?.stands ?? []) {
+    const t = String(n ?? '').trim();
+    if (t) seen.add(t);
+  }
+  return seen.size ? [...seen] : null;
 }
 
 /**
@@ -293,4 +311,40 @@ export function gpSheetNoFor(metadata, sheetNumber) {
   if (!map || typeof map !== 'object') return '';
   const v = map[String(sheetNumber ?? 1)];
   return v == null ? '' : String(v).trim();
+}
+
+/**
+ * The beacons a sheet draws: all of them except a corner of a stand on ANOTHER sheet that is neither a corner of
+ * one of this sheet's stands nor of this sheet's figure. A sheet's drawing area reaches a little past its figure
+ * (the renderer keeps beacons within 2 m of it), so where the cut runs along a road, the far side's stand corners
+ * (maglas2283's 2292C, a corner of a sheet 1 stand, 6,5 m from 2367A) were drawn on sheet 2 as lone circles.
+ * Beacons that are no stand's corner (control, adopted marks) are kept, as before. Matched by position, to 1 cm.
+ */
+export function sheetBeacons(beacons, sheet, allSheets, wholePlanParcels) {
+  const features = Array.isArray(beacons?.features) ? beacons.features : [];
+  if (!Array.isArray(allSheets) || allSheets.length < 2 || !features.length) return beacons;
+  const key = (a, b) => {
+    const [y, x] = Math.abs(a) > 1e6 && Math.abs(b) < 1e6 ? [b, a] : [a, b]; // [Y, X], the southing being the one in the millions
+    return `${Math.round(y * 100)},${Math.round(x * 100)}`;
+  };
+  const cornersOf = (fc) => {
+    const out = new Set();
+    for (const f of fc?.features ?? []) {
+      const g = f?.geometry;
+      const rings = g?.type === 'Polygon' ? g.coordinates : g?.type === 'MultiPolygon' ? g.coordinates.flat() : [];
+      for (const ring of rings) for (const c of ring ?? []) if (Array.isArray(c) && c.length >= 2) out.add(key(+c[0], +c[1]));
+    }
+    return out;
+  };
+  const own = cornersOf(selectSheetFeatures(wholePlanParcels, sheet));
+  for (const k of cornersOf(sheetOutsideFigure(sheet))) own.add(k);
+  const others = new Set();
+  for (const s of allSheets) if (s !== sheet && s?.sheetNumber !== sheet?.sheetNumber) for (const k of cornersOf(selectSheetFeatures(wholePlanParcels, s))) others.add(k);
+  const kept = features.filter((b) => {
+    const c = b?.geometry?.coordinates;
+    if (!Array.isArray(c)) return true;
+    const k = key(+c[0], +c[1]);
+    return own.has(k) || !others.has(k);
+  });
+  return kept.length === features.length ? beacons : { ...beacons, features: kept };
 }

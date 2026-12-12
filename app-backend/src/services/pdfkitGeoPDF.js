@@ -41,6 +41,7 @@ import { warningHints } from '../utils/planWarnings.js';
 import { planSheetLayout } from './sheetLayoutPlanner.js';
 import { findBlockPosition } from './dxfBlockPlacer.js';
 import { drawSubjectAdjoiningFeatures } from './adjoiningFeatures.js';
+import { drawAbuttingBaseParcels } from './generalPlanBaseParcels.js';
 import { buildPolygonForPlanner, buildPlannerObstacles, chooseFigureAlignX } from './polygonForPlanner.js';
 import { marginStackSlots } from './marginStack.js';
 import { measureFigureWhitespace, subdivideStripsForCap, levelScheduleTables, seatScheduleAsComposite, balanceScheduleTables } from './scheduleStrategy.js';
@@ -48,6 +49,7 @@ import {
   closeLoRing,
   sheetOutsideFigure,
   selectSheetFeatures,
+  sheetBeacons,
   sheetOutsideFigureData,
   sheetMetadata,
   sheetSheetInfo,
@@ -4985,13 +4987,15 @@ function _buildTitleBlockTexts(metadata, outsideFigureData, parcels, sheetInfo, 
       const otherSheets = otherNums.length === 1
         ? `sheet ${otherNums[0]}`
         : otherNums.slice(0, -1).map(n => `sheet ${n}`).join(', ') + ` and sheet ${otherNums[otherNums.length - 1]}`;
-      const projectStandRangeFormatted = formatStandRanges(standsInside.length > 0 ? standsInside : []) || projectStandRange;
+      // SI 727 Seventh Schedule, General Plans 1(b): every sheet states the WHOLE township's stands.
+      const planStands = Array.isArray(sheetInfo.planStands) && sheetInfo.planStands.length ? sheetInfo.planStands : standsInside;
+      const projectStandRangeFormatted = formatStandRanges(planStands.length > 0 ? planStands : []) || projectStandRange;
       const figureLabel = sheetInfo.fullFigureLabel || vertices.sequence;
       figureText = config.figureDescription.multiSheetTemplate
         .replace('{figureLabel}',     figureLabel)
         .replace('{otherSheets}',     otherSheets)
         .replace('{township}',        township)
-        .replace('{totalStandCount}', standsInside.length)
+        .replace('{totalStandCount}', planStands.length)
         .replace('{standRange}',      projectStandRangeFormatted)
         .replace('{wholePortion}',    wholePortion)
         .replace('{ofTarget}',        ofTarget)
@@ -5397,8 +5401,10 @@ function drawTitleBlock(
           : otherNums.slice(0, -1).map(n => `sheet ${n}`).join(', ') + ` and sheet ${otherNums[otherNums.length - 1]}`;
 
         // Use compressed range notation for multi-sheet stand range too
+        // SI 727 Seventh Schedule, General Plans 1(b): every sheet states the WHOLE township's stands.
+        const planStands = Array.isArray(sheetInfo.planStands) && sheetInfo.planStands.length ? sheetInfo.planStands : standsInside;
         const projectStandRangeFormatted = formatStandRanges(
-          standsInside.length > 0 ? standsInside : []
+          planStands.length > 0 ? planStands : []
         ) || projectStandRange;
 
         // Use the pre-computed full figure label (complete beacon sequence from unclipped
@@ -5410,7 +5416,7 @@ function drawTitleBlock(
           .replace('{figureLabel}',     figureLabel)
           .replace('{otherSheets}',     otherSheets)
           .replace('{township}',        township)
-          .replace('{totalStandCount}', standsInside.length)
+          .replace('{totalStandCount}', planStands.length)
           .replace('{standRange}',      projectStandRangeFormatted)
           .replace('{wholePortion}',    wholePortion)
           .replace('{ofTarget}',        ofTarget)
@@ -11550,6 +11556,15 @@ async function _generateGeoPDFInner(options, logger) {
     aspectRatio: _aspectRatio.toFixed(1),
   });
 
+  // The figure's real outline, kept before outsideFigureBoundary becomes a rectangle below: the abutting base
+  // parcels are judged against the outline's own sides (a sheet's outline, on a multi-sheet plan).
+  const _figureOutline = (() => {
+    let ring = outsideFigure?.features?.[0]?.geometry?.coordinates?.[0];
+    if (Array.isArray(ring) && ring.length === 1 && Array.isArray(ring[0]?.[0])) ring = ring[0];
+    if (Array.isArray(ring) && ring.length >= 4) return ring.map((c) => (Array.isArray(c) ? normalizeCapeLoYX(Number(c[0]), Number(c[1])) : normalizeCapeLoYX(Number(c?.y), Number(c?.x))));
+    return Array.isArray(outsideFigureBoundary) ? outsideFigureBoundary.map((c) => [...c]) : null;
+  })();
+
   // Rebuild outsideFigureBoundary as the bounding-box rectangle of ALL parcel geometry.
   // The 4 OFD edge endpoints form a sparse polygon that doesn't cover the full drawn
   // parcel area — blocks placed "outside" those 4 points still land on top of parcel lines.
@@ -12304,6 +12319,23 @@ async function _generateGeoPDFInner(options, logger) {
       _drawn++;
     }
     logger.info(`[PDFKit] 🛣️  Rendered adjoining features for ${_drawn} subject(s)`);
+  }
+
+  // Step 2c: Parcels of the surveyor's cadastral base (another survey's stands) that share a side with a stand
+  // on this sheet, as dashed outlines with their numbers. Before the beacons, so beacon circles knock them out.
+  if (Array.isArray(options.baseParcels) && options.baseParcels.length && (filteredParcels ?? parcels)?.features?.length) {
+    doc.layer('ADJOINING');
+    const _base = drawAbuttingBaseParcels(doc, {
+      baseParcels: options.baseParcels,
+      parcels: filteredParcels ?? parcels,
+      figure: _figureOutline,
+      offshootM: options.baseOffshootM ?? null,
+      scaleDenominator: optimalScale?.value ?? null,
+      toPage: (y, x) => transformCoords(y, x, calculatedExtent, figureBounds),
+      collisionDetector,
+      logger,
+    });
+    for (const r of _base.labelRects) _standLabelRects.push(r);
   }
 
   // Step 3: Render beacons with labels (collision detection enabled)
@@ -13925,6 +13957,9 @@ export async function generateSheetedGeoPDF(options, logger) {
     outputPath = null,
     returnPages = false,
     recordOps = false, // Also return each sheet's drawing as page-space operations (for the DXF)
+    baseParcels = [], // Cadastral base features; those abutting a sheet's stands are drawn dashed
+    baseOffshootM = null, // The whole plan's offshoot bound (generalPlanBaseParcels.planOffshootBound), the same on every sheet
+    sheetScales = null, // The surveyor's own scale for a sheet, by sheet number ({ 2: '1:750' }): that sheet is drawn at it
   } = options || {};
 
   if (!Array.isArray(sheets) || sheets.length === 0) {
@@ -13959,6 +13994,12 @@ export async function generateSheetedGeoPDF(options, logger) {
   // `only` (a Set of positions in orderedSheets) limits a pass to those sheets; the rest keep what `previous`
   // rendered. A sheet already drawn at the scale the set is being unified to is not drawn again: the same
   // request, the same page, and on a plan of a few hundred stands a whole render (tens of seconds) for nothing.
+  // A sheet the surveyor gave its own scale to (a small part of the figure drawn larger so it fills its sheet)
+  // is drawn at that scale and is left out of the unifying below.
+  const pinnedScale = (sheet) => {
+    const s = sheet?.scale ?? sheetScales?.[sheet?.sheetNumber] ?? sheetScales?.[String(sheet?.sheetNumber)]
+    return typeof s === 'string' && /^1:\d+$/.test(s.trim()) ? s.trim() : null
+  }
   const renderSheets = async (scaleArg, only = null, previous = null) => {
     const pages = [];
     const sheetLayouts = [];
@@ -13989,22 +14030,25 @@ export async function generateSheetedGeoPDF(options, logger) {
     const result = await _generateGeoPDFInner({
       signal: options?.signal,
       parcels,
-      beacons: beaconsFC,
+      // Not the beacons of stands on the other sheets that happen to lie just past this sheet's figure.
+      beacons: sheetBeacons(beaconsFC, sheet, orderedSheets, planParcels),
       annotations: annotationsFC,
       outsideFigure,
       projection,
       metadata: perSheetMetadata,
       outsideFigureData,
       beaconLabels,
-      scale: scaleArg,
+      scale: pinnedScale(sheet) ?? scaleArg,
       sheetSize,
       planType,
       // No fullFigureLabel: unlike a rectangular tile (a slice of ONE shared
       // master figure), each sheet here has its OWN distinct outside figure,
       // so the title block's beacon sequence must come from THIS sheet's own
       // vertices, which is what omitting fullFigureLabel already falls back to.
-      sheetInfo: sheetSheetInfo(sheet),
+      sheetInfo: sheetSheetInfo(sheet, orderedSheets),
       recordOps,
+      baseParcels,
+      baseOffshootM,
     }, log);
 
     pages.push(result.pdfBuffer);
@@ -14023,14 +14067,16 @@ export async function generateSheetedGeoPDF(options, logger) {
   // pulls the others with it: re-render all sheets at the coarsest scale any of
   // them needed, so the sheets read as a set and the DXF -- which is handed
   // these layouts -- matches the PDF sheet for sheet.
+  // A sheet at its own (pinned) scale neither sets nor follows the scale the others are unified to.
   let rendered = await renderSheets(scale);
+  const free = orderedSheets.map((s) => pinnedScale(s) === null);
   for (let pass = 0; pass < 3; pass++) {
-    const denoms = rendered.sheetLayouts.map((l) => parseInt(String(l.scale).split(':')[1], 10)).filter(Number.isFinite);
+    const denoms = rendered.sheetLayouts.map((l, i) => (free[i] ? parseInt(String(l.scale).split(':')[1], 10) : NaN)).filter(Number.isFinite);
     const coarsest = Math.max(...denoms);
     if (denoms.length < 2 || denoms.every((d) => d === coarsest)) break;
     // Only the sheets NOT already at the coarsest scale: those at it would come out identical.
     const redo = new Set();
-    rendered.sheetLayouts.forEach((l, i) => { if (parseInt(String(l.scale).split(':')[1], 10) !== coarsest) redo.add(i); });
+    rendered.sheetLayouts.forEach((l, i) => { if (free[i] && parseInt(String(l.scale).split(':')[1], 10) !== coarsest) redo.add(i); });
     log.info(`[SheetedPDF] Sheets resolved to different scales (${rendered.sheetLayouts.map((l) => l.scale).join(', ')}) — re-rendering ${redo.size === orderedSheets.length ? 'every sheet' : 'the ' + redo.size + ' not at it'} at 1:${coarsest}`);
     rendered = await renderSheets(`1:${coarsest}`, redo, rendered);
   }

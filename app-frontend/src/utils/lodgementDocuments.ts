@@ -87,6 +87,19 @@ function planRowLabel(label: string, plans: number): string {
   return label === 'Diagram' ? 'Diagrams' : 'General Plans';
 }
 
+/**
+ * A lodged plan is a file directly in its family's folder (output/diagrams, output/general-plans). Its subfolders
+ * hold what is not lodged: copies set aside when a diagram was redrawn (`superseded`), CAD archives unpacked
+ * beside the plan, error reports. Counting them made SR 236's letter say 6 diagrams and 11 DXF for its 4.
+ */
+const directlyIn = (file: ManifestFile, folder: string): boolean => {
+  const segments = (file.relDir || '').split('/').filter(Boolean);
+  return segments[segments.length - 1] === folder;
+};
+
+/** Whether a counted plan row also lists its digital files ("PDF 4 · DXF 4"). Off while lodgement is on paper. */
+export const LIST_DIGITAL_FILES = false;
+
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /**
@@ -96,7 +109,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * state sheets, and DROP the clause when the count is unknown rather than guessing, because an
  * under-reported sheet total on a document lodged with the Surveyor-General is worse than none.
  */
-export function planRowDetail(family: PlanFileFamily, tally: PlanFamilyTally): string[] {
+export function planRowDetail(family: PlanFileFamily, tally: PlanFamilyTally, listDigitalFiles = LIST_DIGITAL_FILES): string[] {
   if (tally.plans === 0) return [];
 
   const first = family === 'diagram'
@@ -104,6 +117,9 @@ export function planRowDetail(family: PlanFileFamily, tally: PlanFamilyTally): s
     : `${plural(tally.plans, 'general plan', 'general plans')}` +
       (tally.sheets === null ? '' : `, ${plural(tally.sheets, 'sheet', 'sheets')}`);
 
+  // The Surveyor-General takes hard copies for now, so the letter does not list the digital files (PDF n, DXF n).
+  // Set LIST_DIGITAL_FILES to true to print that line again.
+  if (!listDigitalFiles) return [first];
   const types = [`PDF ${tally.plans}`];
   if (tally.dxf > 0) types.push(`DXF ${tally.dxf}`);
 
@@ -142,6 +158,9 @@ export function resolveLodgementDocuments(
       if (!rule || !rule.keyword.test(file.name)) return false;
       const segments = (file.relDir || '').split('/').filter(Boolean);
       if (rule.kind === 'external') return segments[0] === 'input';
+      // A counted plan row takes only the files directly in its folder; other rows keep their subfolders
+      // (the Report on Survey and certificates are saved under output/reports/<S.R. number>).
+      if (ROW_FAMILY[label]) return rule.folders.some((folder) => directlyIn(file, folder));
       return segments.some((seg) => rule.folders.includes(seg));
     });
 
@@ -205,9 +224,7 @@ export function verifyAgainstManifest(
   const list = files || [];
   for (const { family, folder } of FAMILY_FOLDERS) {
     const declared = family === 'diagram' ? composition.includesDiagrams : composition.includesGeneralPlans;
-    const found = list.filter((file) =>
-      (file.relDir || '').split('/').filter(Boolean).includes(folder)
-    );
+    const found = list.filter((file) => directlyIn(file, folder));
     // "Declared but never generated" must look only at lodged plan sheets: a folder holding
     // nothing but a stray .dxf (or a -summary.pdf) encloses no plan at all. The opposite
     // direction deliberately keeps ALL files — a leftover DXF in a family this record does
@@ -233,8 +250,7 @@ export function verifyAgainstManifest(
 export function countUnknownSheetPlans(files: ManifestFile[]): number {
   const keyword = DOCUMENT_RULES['General Plan'].keyword;
   return (files || []).filter((file) => {
-    const segments = (file.relDir || '').split('/').filter(Boolean);
-    if (!segments.includes('general-plans')) return false;
+    if (!directlyIn(file, 'general-plans')) return false;
     if (!keyword.test(file.name)) return false;
     const classified = classifyPlanFile(file, 'general');
     return classified?.role === 'sheet' && classified.sheets === null;

@@ -76,7 +76,7 @@ export function abuttersAtBeacons(args: {
   base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
   options?: { includeLodged?: boolean; townshipOfSubject?: string; precisionM?: number; labels?: 'printed' | 'identifier' }
 }): Record<string, { baseId: any; label: string; kind: string; bearing: number; distanceM: number }[]>
-export function parcelIdentifier(parcel: { id?: any; kind?: string; stand?: string | null; designation?: string; roadName?: string }): string
+export function parcelIdentifier(parcel: { id?: any; kind?: string; stand?: string | null; designation?: string; roadName?: string; township?: string | null }, townshipOfSubject?: string): string
 export function baseSidesOfSheet(args: {
   subjects: Array<{ key: string; ring: Array<{ name: string; y: number; x: number }> }>
   drawn?: Array<Array<[number, number] | { y: number; x: number }>>
@@ -90,3 +90,17 @@ export function baseOffshootsAtBeacons(args: {
   base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
   options?: { includeLodged?: boolean; precisionM?: number }
 }): Record<string, Array<{ y: number; x: number; bearing: number }>>
+
+export function basePiecesOfSheet(args: {
+  subjects: Array<{ key: string; ring: Array<{ name: string; y: number; x: number }> }>
+  drawn?: Array<Array<[number, number] | { y: number; x: number }>>
+  base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
+  options?: { includeLodged?: boolean; precisionM?: number; townshipOfSubject?: string; labels?: 'printed' | 'identifier' }
+}): Array<{ key: string; side: string; from: string; to: string; pieces: Array<{ label: string; kind: string; a: { y: number; x: number }; b: { y: number; x: number } }> }>
+
+export function baseDivisionsOnSheet(args: {
+  beacons: { name: string; y: number; x: number }[]
+  drawn?: Array<Array<[number, number] | { y: number; x: number }>>
+  base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
+  options?: { includeLodged?: boolean; precisionM?: number }
+}): Array<{ y: number; x: number; dirs: Array<{ y: number; x: number; bearing: number }> }>

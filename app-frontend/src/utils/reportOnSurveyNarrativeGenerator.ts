@@ -16,7 +16,7 @@
  *   Found beacons      : Beacons 102B, ..., were found in good order. After comparison of coordinates
  *                        between S.R. 10367, 70/94 and this survey all the found beacons/stations were accepted. ...
  *   Placed beacons     : ...
- *   Comment            : ...
+ *   Unusual Circumstances : ...
  *
  *   ________________________
  *   Charles Paradzayi
@@ -197,7 +197,7 @@ export class NarrativeReportOnSurveyGenerator {
     this.field('Placed beacons', this.placedBeaconsText(reportData));
     // New beacons on the parent boundary (SI 727 para (5)); verify:print looks for this entry.
     this.addAlignment(options.alignment);
-    this.field('Comment', reportData.unusualOccurrences || 'Survey was straightforward.', this.L.commentGap);
+    this.field('Unusual Circumstances', reportData.unusualOccurrences || 'Survey was straightforward.', this.L.commentGap);
 
     this.addSignatureSection(options);
 

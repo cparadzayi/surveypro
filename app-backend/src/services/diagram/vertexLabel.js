@@ -62,16 +62,18 @@ function pointInPolygon(p, poly) {
  *   is set inside that neighbour's own parcel. A box reaching out of it is taken only when no box wholly inside it
  *   exists (Scenic 1 stand 1344: 1694 is a thin wedge beside side A-B, and its name was set across 973's boundary,
  *   in 973).
+ * @param {number} [options.bearing]  the bearing (page radians, y down) to try first instead of straight out from the
+ *   centre: a corner whose outward angle holds a corner neighbour's name sets its letter across the offshoot from it.
  */
 export function placeVertexLabel(vertex, centroid, {
   beaconR = 2.5, labelW = 6, labelH = 8, gap = 2, step = 3, maxSteps = 8, segments = [],
-  fanDeg = 18, fanCount = 5, clearance = 2.2, figure = null, others = null, within = null,
+  fanDeg = 18, fanCount = 5, clearance = 2.2, figure = null, others = null, within = null, bearing = null,
 } = {}) {
   // Outward bearing: away from the figure centre.
   const ux = vertex.px - centroid.px
   const uy = vertex.py - centroid.py
   const len = Math.hypot(ux, uy) || 1
-  const base = Math.atan2(uy / len, ux / len)
+  const base = Number.isFinite(bearing) ? bearing : Math.atan2(uy / len, ux / len)
 
   const rectAt = (angle, ring) => {
     const dx = Math.cos(angle), dy = Math.sin(angle)

@@ -2,9 +2,10 @@ import type { CoverPageInfo } from './cover-page';
 import type { Letterhead } from '../services/letterhead';
 import { useLetterheadStore } from '../stores/letterhead';
 import { useAuthStore } from '../stores/auth';
+import { mirrorLogo } from './logoPrepare';
 
 /** The cover letter's firm fields. */
-export type CoverLetterhead = Pick<CoverPageInfo, 'firmName' | 'firmSubtitle' | 'phone' | 'email' | 'website' | 'address' | 'logo'>;
+export type CoverLetterhead = Pick<CoverPageInfo, 'firmName' | 'firmSubtitle' | 'phone' | 'email' | 'website' | 'address' | 'logo' | 'logoMirrored'>;
 
 const text = (s: string | null | undefined) => (s ?? '').trim() || undefined;
 
@@ -34,7 +35,12 @@ export function coverFieldsFromLetterhead(lh: Letterhead | null, accountEmail = 
 export async function loadCoverLetterhead(): Promise<CoverLetterhead> {
   const auth = useAuthStore();
   try {
-    return coverFieldsFromLetterhead(await useLetterheadStore().ensureLoaded(), auth.surveyorEmail);
+    const fields = coverFieldsFromLetterhead(await useLetterheadStore().ensureLoaded(), auth.surveyorEmail);
+    // The mirrored copy for the right of the header. Without it the letter keeps its one logo at the left.
+    if (fields.logo) {
+      try { fields.logoMirrored = await mirrorLogo(fields.logo); } catch (error) { console.warn('[letterhead] could not mirror the logo', error); }
+    }
+    return fields;
   } catch (error) {
     console.warn('[letterhead] could not load the letterhead, using the profile held in the browser', error);
     const p = auth.currentSurveyor;

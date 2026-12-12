@@ -129,7 +129,7 @@ export function planRowDetail(family: PlanFileFamily, tally: PlanFamilyTally, li
 /** Per-item matching rule. Generated items are folder-scoped; external items live under input/. */
 const DOCUMENT_RULES: Record<string, DocRule> = {
   'Field book': { kind: 'generated', folders: ['field-book'], keyword: /field.?book/i },
-  'Coordinate List and Calculations': { kind: 'generated', folders: ['coordinate-list', 'calculations'], keyword: /coordinate|calc|comprehensive/i },
+  'Coordinate List and Calculations': { kind: 'generated', folders: ['coordinate-list', 'calculations'], keyword: /coordinate|calc|comprehensive|survey.?record/i },
   // Diagrams are saved as `diagram-<designation>.pdf` into output/diagrams. Folder-gated,
   // so a general plan that names its parent diagram number cannot tick this row.
   'Diagram': { kind: 'generated', folders: ['diagrams'], keyword: /diagram/i },

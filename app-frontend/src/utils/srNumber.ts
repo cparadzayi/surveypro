@@ -62,3 +62,14 @@ export function srFileStem(sr: string | null | undefined, fallback: string): str
   const s = String(sr ?? '').trim().replace(/\s*[\\/]+\s*/g, '-').replace(/[<>:"|?*]/g, '').replace(/\s+/g, '_');
   return s || fallback;
 }
+
+/**
+ * The Complete Survey Record's file name, tagged with the issued S.R. number: "236-2026_Complete_Survey_Record.pdf".
+ * Until the office issues a number (the record prints ".... / 2026"), the project's name tags it instead.
+ * It was "Comprehensive_Latest.pdf" for every survey.
+ */
+export function completeSurveyRecordFileName(sr: string | null | undefined, projectName?: string | null): string {
+  const issued = /\d\s*\//.test(String(sr ?? '')) || /^\s*\d+\s*$/.test(String(sr ?? ''));
+  const tag = issued ? srFileStem(sr, 'Survey') : srFileStem(projectName, 'Survey');
+  return `${tag}_Complete_Survey_Record.pdf`;
+}

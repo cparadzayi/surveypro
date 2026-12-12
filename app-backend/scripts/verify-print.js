@@ -1,5 +1,5 @@
 /**
- * Verify a generated Comprehensive_Latest.pdf against the project's data before it is printed or lodged.
+ * Verify a generated Complete Survey Record (<S.R.>_Complete_Survey_Record.pdf) against the project's data before it is printed or lodged.
  *
  *   cd app-backend
  *   node scripts/verify-print.js "brackenhurst" [--pdf path/to/Comprehensive_Latest.pdf] [--schema surveyor_xxx]
@@ -65,9 +65,14 @@ try {
     [found.id],
   ).catch(() => ({ rows: [] }))).rows
 
-  const pdf = flag('--pdf') ?? path.join(
-    os.homedir(), found.working_directory ?? '', 'output', 'calculations', 'Comprehensive_Latest.pdf',
-  )
+  // The Complete Survey Record is saved as <S.R. number>_Complete_Survey_Record.pdf (Comprehensive_Latest.pdf
+  // before Dec 2026): the newest of those in output/calculations, else the old name.
+  const calcDir = path.join(os.homedir(), found.working_directory ?? '', 'output', 'calculations')
+  const records = existsSync(calcDir)
+    ? readdirSync(calcDir).filter((n) => /_Complete_Survey_Record\.pdf$/i.test(n))
+      .map((n) => ({ n, t: statSync(path.join(calcDir, n)).mtimeMs })).sort((x, y) => y.t - x.t)
+    : []
+  const pdf = flag('--pdf') ?? path.join(calcDir, records[0]?.n ?? 'Comprehensive_Latest.pdf')
   if (!existsSync(pdf)) { console.error(`document not found: ${pdf}`); process.exit(2) }
 
   const text = await extractPdfText(pdf)

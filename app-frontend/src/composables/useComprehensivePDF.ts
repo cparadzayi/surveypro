@@ -14,6 +14,7 @@ import type { Parcel } from './useAreaCompliance'
 import { PDFDocument } from 'pdf-lib'
 import { generateNarrativeReportOnSurveyPDF } from '@/utils/reportOnSurveyNarrativeGenerator'
 import { isReportDataEmpty } from '@/utils/reportDataFromWorkflow'
+import { completeSurveyRecordFileName } from '@/utils/srNumber'
 import type { ReportOnSurveyData } from '@/types/cadastral'
 import { buildDispensationCertificateBlob, type DispensationInput } from './useDispensationCertificate'
 import { buildDSGCertificateBlob, type DSGCertificateData } from './useDSGCertificate'
@@ -75,6 +76,8 @@ export interface ComprehensivePDFResult {
   /** True when the user cancelled before anything was saved. */
   cancelled?: boolean
   filePath?: string
+  /** The name it was saved under: <S.R. number>_Complete_Survey_Record.pdf. */
+  fileName?: string
   error?: string
   pdfBlob?: Blob
   areasOnlyBlob?: Blob
@@ -293,7 +296,7 @@ export async function generateComprehensiveLatestPDF(
 
     // Create blob
     const blob = new Blob([finalMergedBytes as any], { type: 'application/pdf' })
-    const filename = 'Comprehensive_Latest.pdf'
+    const filename = completeSurveyRecordFileName(reportData?.srNumber, projectName)
 
     // Save to project folder if working directory provided
     if (workingDirectory) {
@@ -304,7 +307,7 @@ export async function generateComprehensiveLatestPDF(
         documentType: 'calculations-part1',
         fileName: filename,
         pdfBlob: blob,
-        // Comprehensive_Latest.pdf is a rolling snapshot — regenerating must
+        // The Complete Survey Record is a rolling snapshot — regenerating must
         // replace the previous one rather than 409 on the overwrite gate.
         overwrite: true
       })
@@ -324,7 +327,8 @@ export async function generateComprehensiveLatestPDF(
           areasOnlyBlob,
           narrativeBlob,
           dispensationBlob,
-          dsgBlob
+          dsgBlob,
+          fileName: filename
         }
       } else {
         console.error('[ComprehensivePDF] ❌ Failed to save PDF:', saveResult.error)
@@ -338,7 +342,8 @@ export async function generateComprehensiveLatestPDF(
           pdfBlob: blob,
           narrativeBlob,
           dispensationBlob,
-          dsgBlob
+          dsgBlob,
+          fileName: filename
         }
       }
     } else {
@@ -351,7 +356,8 @@ export async function generateComprehensiveLatestPDF(
         areasOnlyBlob,
         narrativeBlob,
         dispensationBlob,
-        dsgBlob
+        dsgBlob,
+        fileName: filename
       }
     }
   } catch (error: any) {

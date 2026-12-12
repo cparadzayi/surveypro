@@ -40,6 +40,12 @@ describe('resolveLodgementDocuments — generated docs (folder + keyword)', () =
     expect(by['Working Plan']).toBe(false);
   });
 
+  it('ticks the Calculations row for the Complete Survey Record named by its S.R. number', () => {
+    const by = Object.fromEntries(resolveLodgementDocuments([f('236-2026_Complete_Survey_Record.pdf', 'output/calculations')])
+      .map(r => [r.label, r.present]));
+    expect(by['Coordinate List and Calculations']).toBe(true);
+  });
+
   it('ticks General Plan for the real plan-type-slug filenames (developed/undeveloped)', () => {
     // Plans are saved as `<planType>-<designation>.pdf`; the general-plans folder
     // receives general-developed / general-undeveloped / general-plan slugs, all

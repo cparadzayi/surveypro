@@ -8761,7 +8761,7 @@ async function generateComprehensivePDF(
     // Handle success
     if (result.filePath) {
       console.log('[MapLibre] ✅ Saved to:', result.filePath);
-      notifySuccess(`Saved as Comprehensive_Latest.pdf in ${result.filePath}. It contains all parcels and replaces the previous version.`, {
+      notifySuccess(`Saved as ${result.fileName ?? 'the Complete Survey Record'} in ${result.filePath}. It contains all parcels and replaces the previous version.`, {
         title: 'Comprehensive PDF generated',
         details: [
           `Total parcels in PDF: ${computedParcels.length}`,
@@ -8775,7 +8775,7 @@ async function generateComprehensivePDF(
     } else if (result.pdfBlob) {
       // Download fallback
       console.warn('[MapLibre] ⚠️ Downloading PDF instead');
-      downloadPdfBlob(result.pdfBlob, 'Comprehensive_Latest.pdf');
+      downloadPdfBlob(result.pdfBlob, result.fileName ?? 'Complete_Survey_Record.pdf');
       
       if (result.error) {
         notifyWarning('The PDF has been downloaded instead.', {
@@ -8817,7 +8817,7 @@ async function generateComprehensivePDF(
     }
 
     console.log('[MapLibre] ✅ Comprehensive PDF generated successfully');
-    console.log('[MapLibre] 📄 Filename: Comprehensive_Latest.pdf');
+    console.log('[MapLibre] 📄 Saved as the Complete Survey Record');
     
   } catch (error: any) {
     console.error('[MapLibre] ❌ Error generating comprehensive PDF:', error);

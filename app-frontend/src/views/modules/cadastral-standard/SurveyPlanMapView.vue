@@ -5523,7 +5523,7 @@ async function adoptedBeaconsForPlan(): Promise<any[]> {
 }
 
 /**
- * Generate Complete Survey Record (Comprehensive_Latest PDF)
+ * Generate Complete Survey Record (<S.R. number>_Complete_Survey_Record.pdf)
  * Includes: Field Book, Coordinate List, Calculations Part 1, and Area & Consistency
  */
 async function generateComprehensivePDF() {
@@ -5971,7 +5971,7 @@ async function generateComprehensivePDF() {
     
     // Show success message
     if (finalResult.filePath) {
-      console.log('[ComprehensivePDF] ✅ Comprehensive_Latest.pdf saved to:', finalResult.filePath)
+      console.log('[ComprehensivePDF] ✅ Complete Survey Record saved to:', finalResult.filePath)
       const contentsLines = [
         `• Cover Letter (professional letterhead)`,
         `• CALCULATIONS PART 1 Title Page`,
@@ -5998,7 +5998,7 @@ async function generateComprehensivePDF() {
       if (comparisonAnnexure) contentsLines.push('• Annexure A: method of the Beacon Comparison')
       for (const w of planSet.warnings) contentsLines.push(`• ⚠ ${w}`)
       for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727, Section 16(5): ${w}`)
-      notifySuccess(`Saved as Comprehensive_Latest.pdf in ${finalResult.filePath}`, {
+      notifySuccess(`Saved as ${finalResult.fileName ?? 'the Complete Survey Record'} in ${finalResult.filePath}`, {
         title: 'Complete survey record generated',
         details: contentsLines.map((l: string) => l.replace(/^•\s*/, '')),
         sticky: true,
@@ -6008,7 +6008,7 @@ async function generateComprehensivePDF() {
       const url = URL.createObjectURL(finalResult.pdfBlob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'Comprehensive_Latest.pdf'
+      a.download = finalResult.fileName ?? 'Complete_Survey_Record.pdf'
       a.click()
       URL.revokeObjectURL(url)
     }

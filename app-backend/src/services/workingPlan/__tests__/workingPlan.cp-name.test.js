@@ -10,7 +10,7 @@
  */
 
 import { describe, test, expect } from '@jest/globals'
-import { generateWorkingPlan, LAYOUT } from '../working-plan.js'
+import { generateWorkingPlan, LAYOUT, bracketedCpName } from '../working-plan.js'
 import { brackenhurstSpec } from './fixtures/brackenhurstSpec.js'
 
 /** TEXT entities parsed from the DXF, as { text, layer, x, y, h, align }. */
@@ -47,7 +47,7 @@ function withFigureTrig(symbol = 'trig') {
 describe('control point names — the figure', () => {
   test('letters the monument name centred below the trig triangle', () => {
     const out = generateWorkingPlan(withFigureTrig())
-    const t = texts(out.dxf).find((e) => e.layer === 'BEACON-TEXT' && e.text === 'MNYAMI')
+    const t = texts(out.dxf).find((e) => e.layer === 'BEACON-TEXT' && e.text === '(MNYAMI)')
 
     expect(t).toBeDefined()
     expect(t.align).toBe('1')                      // centred
@@ -71,7 +71,7 @@ describe('control point names — the figure', () => {
     const ocp = generateWorkingPlan(withFigureTrig('ocp'))
     const fromDoubles = (dxf, text) => texts(dxf).find((e) => e.layer === 'BEACON-TEXT' && e.text === text)
 
-    const trigName = fromDoubles(trig.dxf, 'MNYAMI')
+    const trigName = fromDoubles(trig.dxf, '(MNYAMI)')
     const ocpName = fromDoubles(ocp.dxf, 'MNYAMI')
     expect(ocpName.y).toBeLessThan(trigName.y)
     expect(trigName.x).toBe(ocpName.x)
@@ -144,7 +144,7 @@ describe('control point names — the locality inset', () => {
     const insetTexts = texts(out.dxf).filter((e) => e.layer === 'INSET')
 
     const designation = insetTexts.find((e) => e.text === '170/T')
-    const name = insetTexts.find((e) => e.text === 'MNYAMI')
+    const name = insetTexts.find((e) => e.text === '(MNYAMI)')
     expect(designation).toBeDefined()
     expect(name).toBeDefined()
     expect(name.x).toBe(designation.x)          // both centred on the mark
@@ -218,4 +218,9 @@ describe('control point names — the locality inset', () => {
     const insetTexts = texts(out.dxf).filter((e) => e.layer === 'INSET')
     expect(insetTexts.some((e) => e.text === 'MNYAMI')).toBe(false)
   })
+})
+test('a trig name is bracketed once; an official control point keeps "O.C.P" as it is', () => {
+  expect(bracketedCpName({ symbol: 'trig', cpName: 'Mont Dor' }).cpName).toBe('(Mont Dor)')
+  expect(bracketedCpName({ symbol: 'trig', cpName: '(Mont Dor)' }).cpName).toBe('(Mont Dor)')
+  expect(bracketedCpName({ symbol: 'ocp', cpName: 'O.C.P' }).cpName).toBe('O.C.P')
 })

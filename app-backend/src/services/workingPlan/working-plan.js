@@ -27,7 +27,8 @@ import { layoutMeasured } from './localityLayout.js';
 import { placeInsetTicks } from './insetTicks.js';
 import { clipSegmentToCircle, pointInPolygon, pointSegmentDistance } from '../diagram/detailInset.js';
 import { MEASURED_INSET_SCALES, DETAIL_INSET_SCALES } from '../../../../app-shared/insetScales.js';
-import { isReferenceMarkName } from '../../../../app-shared/beaconName.js';
+import { isReferenceMarkName, labelParts } from '../../../../app-shared/beaconName.js';
+import { fitSuffixLabel } from '../diagram/suffixLabelFit.js';
 import { textWidthInHeights } from './textWidth.js';
 import { bankersRound } from '../../utils/zim-geo.js';
 import { CONNECTION_ARROW_MM, CONNECTION_ARROW_HALF_MM } from '../diagram/connectionMark.js';
@@ -1209,6 +1210,8 @@ const crowded = crowdedClusters(
   const ringCorners = new Set([...spec.parcels.flatMap((p) => p.ring), ...(spec.remainderRing ?? [])]);
   const namedOnSheet = new Set([
     ...(spec.parcels ?? []).map((p) => p.label), ...(spec.notes ?? []).map((t) => t.text), spec.remainderLabel,
+    // A road the sheet names along its side (SR 236: SLE's typed "S Road" was set straight across the SLE -> DB ray).
+    ...(spec.roads ?? []).map((r) => String(r.name ?? '').replace(/\s+[\d.]+\s*m$/i, '')),
   ].filter(Boolean).map((t) => String(t).trim().toLowerCase()));
   const cornerTyped = new Map();
   for (const [name, list] of Object.entries(spec.beaconAbutters ?? {})) {
@@ -1291,10 +1294,55 @@ const crowded = crowdedClusters(
     }
   }
 
+  /** The General Plan's naming convention, where the stands themselves are drawn: a beacon named after a stand on
+   *  this sheet (1345C, prefix 1345) is lettered with its suffix alone (C), inside that stand, by the same fit the
+   *  General Plan and its DXF use (diagram/suffixLabelFit.js: the whole letter clear of the stand's lines, as near
+   *  its beacon as the corner allows, smaller before farther, a small tilt only where a level letter cannot clear).
+   *  The fit works in paper points, y down; the sheet is ground metres, y up. Off on a General Plan's working plan,
+   *  which draws the outside figure and not its stands. */
+  const suffixStand = (b) => {
+    if (general) return null;
+    const parts = labelParts(b.name);
+    if (!parts) return null;
+    const parcel = spec.parcels.find((p) => String(p.label ?? '').trim() === parts.prefix && p.ring.includes(b.name));
+    if (!parcel) return null;
+    const ring = parcel.ring.map((n) => byName.get(n)).filter(Boolean);
+    return ring.length >= 3 ? { text: parts.suffix, ring } : null;
+  };
+  const PT_PER_M = (1000 / scale) * (72 / 25.4);
+  const CAP_PER_FONT = 0.71;
+  const fitSuffix = (b, sfx) => {
+    const k = PT_PER_M;
+    const toPt = (p) => ({ x: p.e * k, y: -p.n * k });
+    const per = textWidthInHeights(sfx.text);
+    const fit = fitSuffixLabel({
+      beaconPos: toPt(b),
+      polygon: sfx.ring.map(toPt),
+      widthAt: (fs) => fs * CAP_PER_FONT * per,
+      fontSize: (h * k) / CAP_PER_FONT,
+      beaconRadius: signReach(b) * k,
+      neighbours: figureNames.filter((o) => o.name !== b.name && Math.hypot(o.e - b.e, o.n - b.n) * k < 45).map(toPt),
+      ink: true,
+      // Never smaller: the sheet's letters are already at the ISO minimum of 2,5 mm.
+      minScale: 1,
+      collides: (r) => hits([r.x / k, -(r.y + r.h) / k, (r.x + r.w) / k, -r.y / k]),
+    });
+    const cap = (fit.fontSize * CAP_PER_FONT) / k;
+    const width = cap * per;
+    const rot = fit.rotation ? -fit.rotation : 0;
+    const th = (rot * Math.PI) / 180;
+    const cx = fit.inkCx / k, cy = -fit.inkCy / k;
+    const x = cx - Math.cos(th) * (width / 2) + Math.sin(th) * (cap / 2);
+    const y = cy - Math.sin(th) * (width / 2) - Math.cos(th) * (cap / 2);
+    const corners = [[0, 0], [width, 0], [width, cap], [0, cap]].map(([u, v]) => [x + u * Math.cos(th) - v * Math.sin(th), y + u * Math.sin(th) + v * Math.cos(th)]);
+    const rect = [Math.min(...corners.map((p) => p[0])), Math.min(...corners.map((p) => p[1])), Math.max(...corners.map((p) => p[0])), Math.max(...corners.map((p) => p[1]))];
+    return { x, y, cap, rot, rect, fitted: fit.fitted };
+  };
+
   const reservedName = new Map();
   for (const b of figureBeacons()) {
     const p = namePreferred(b);
-    if (p === 'none') continue;
+    if (p === 'none' || suffixStand(b)) continue;
     const c = namePlace(b, p);
     const rect = textRect(b.name, b.e + c[0], b.n + c[1], h, c[2]);
     reservedName.set(b.name, rect);
@@ -2480,7 +2528,20 @@ const crowded = crowdedClusters(
         rect = [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy];
       }
     }
-    occupied.push(rect);
+    // A slanted name is held as the strip its letters occupy, in upright slices, not as its upright box: the box of
+    // "Garden Drive" along a steep road covered the ground beside the road, and the beacon names there (SR 236:
+    // 1343C) found no room and were set far off, or across a line.
+    if (Math.abs(Math.sin(ang)) > 0.2 && Math.abs(Math.cos(ang)) > 0.2) {
+      const w = rhUsed * wf * textWidthInHeights(rd.name);
+      const n = Math.max(4, Math.ceil(w / rhUsed));
+      const at = (u, v) => [ax + u * Math.cos(ang) - v * Math.sin(ang), ay + u * Math.sin(ang) + v * Math.cos(ang)];
+      for (let k = 0; k < n; k++) {
+        const pts = [[k * w / n, -0.15 * rhUsed], [(k + 1) * w / n, -0.15 * rhUsed], [(k + 1) * w / n, rhUsed], [k * w / n, rhUsed]].map(([u, v]) => at(u, v));
+        occupied.push([Math.min(...pts.map((p) => p[0])), Math.min(...pts.map((p) => p[1])), Math.max(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[1]))]);
+      }
+    } else {
+      occupied.push(rect);
+    }
     // Drawn unstretched, centred where the 1.2-wide name was placed.
     const shift = (rhUsed * textWidthInHeights(rd.name) * (wf - wfDrawn)) / 2;
     d.text(rd.name, [ax + Math.cos(ang) * shift, ay + Math.sin(ang) * shift], rhUsed,
@@ -2762,14 +2823,21 @@ const crowded = crowdedClusters(
       const at = occupied.indexOf(held);
       if (at >= 0) occupied.splice(at, 1);
     }
+    const sfx = suffixStand(b);
+    const tries = [pos, ...COMPASS.slice(COMPASS.indexOf(pos) + 1),
+      ...COMPASS.slice(0, COMPASS.indexOf(pos))];
     const place = (p, k = 1) => namePlace(b, p, k);
+    if (sfx) {
+      const f = fitSuffix(b, sfx);
+      occupied.push(f.rect);
+      d.text(sfx.text, [f.x, f.y], f.cap, { layer: 'BEACON-TEXT', style: 'ARIAL', align: 'left', ...(f.rot ? { rotation: f.rot } : {}) });
+    } else {
 
     // Preferred position first, then the rest of the compass at the SAME
     // distance -- a label must stay near its beacon, so the whole ring is tried
     // before the distance grows at all. Only when all eight are blocked does it
     // step out, and by as little as possible.
-    const tries = [pos, ...COMPASS.slice(COMPASS.indexOf(pos) + 1),
-      ...COMPASS.slice(0, COMPASS.indexOf(pos))];
+
     // The whole compass at one distance, then further out. The last two steps
     // are for a name boxed in by a road label or a crowded corner: without them
     // it had nowhere left and fell back onto whatever was there.
@@ -2803,7 +2871,17 @@ const crowded = crowdedClusters(
       const r = textRect(b.name, b.e + c[0], b.n + c[1], h, c[2]);
       return insidePanel(r) && hits(r);
     });
-    if (!chosen.clear && boxedByLabels) {
+    // A spot beside the beacon that crosses only a line, and no other name, is kept before going further out: a
+    // name stepped out 10-16 mm stands by itself and reads as a neighbour's (SR 236: 1343C, boxed by its three
+    // boundaries and Garden Drive, was set across the road, where the diagrams name nothing).
+    const lineOnly = cands.map((c) => ({ c, r: textRect(b.name, b.e + c[0], b.n + c[1], h, c[2]) }))
+      .filter(({ r }) => insidePanel(r) && !hits(r))
+      .map((o) => ({ ...o, n: segments.filter((sg) => segCrossesRect(sg[0], sg[1], o.r)).length }));
+    if (!chosen.clear && lineOnly.length) {
+      const best = lineOnly.reduce((m, o) => (o.n < m.n ? o : m));
+      chosen = { choice: best.c, rect: best.r, clear: false };
+      P = best.c;
+    } else if (!chosen.clear && boxedByLabels) {
       const far = [];
       for (const k of [6, 8.6, 12, 17, 24]) for (const t of tries) far.push(place(t, k));
       const farOwned = far.filter(ownedBy);
@@ -2814,6 +2892,7 @@ const crowded = crowdedClusters(
     occupied.push(chosen.rect);
     d.text(b.name, [b.e + P[0], b.n + P[1]], h,
       { layer: 'BEACON-TEXT', style: 'ARIAL', align: P[2] });
+    }
 
     // A found or placed beacon off every drawn ring has no neighbours lettered around it, so its
     // abutting property is lettered beside it, as a stand number is.
@@ -3127,7 +3206,7 @@ const crowded = crowdedClusters(
     // `ties` are the directions (radians, sheet frame) of the connection lines at this mark: the name keeps off them.
     // `taken` (optional, shared by the marks of one inset) holds the rectangles already lettered or signed there:
     // the name takes the first side clear of them too, and this mark's own lettering is added to it.
-    const letter = (at, b, { plain = false, ties = [], taken = null } = {}) => {
+    const letter = (at, b, { plain = false, ties = [], taken = null, lines = [] } = {}) => {
       const h = mm(L.text.insetLabel);
       const k = (iRing * 2) / mm(L.symbol.foundOuterDia);
       const up = (() => {
@@ -3175,10 +3254,30 @@ const crowded = crowdedClusters(
       // arrives from above (DB of SR 237, tied from SLE to its north), when it goes to the clearest side instead.
       const nameRise = wedges.length ? R : up;
       const sideReach = wedges.length ? R : iRing;
-      const cpAt = b.cpName ? [at[0], at[1] - down - mm(0.5) - h] : null;
-      const cpRect = cpAt ? textRect(b.cpName, cpAt[0], cpAt[1], h, 'center') : null;
-      const meets = (r) => (taken ?? []).some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
-      const nameAt = (() => {
+      // Its own sign is not in the way: the box held for the sign is wider than the inset draws it, and lettering
+      // set close round it would always meet that box.
+      const meets = (r) => (taken ?? []).some((o) => !(o[0] <= at[0] && at[0] <= o[2] && o[1] <= at[1] && at[1] <= o[3])
+        && r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])
+        || lines.some((sg) => segCrossesRect(sg[0], sg[1], r));
+      // A control's designation and monument name go together: above and below the sign, or else stacked beside
+      // it, whichever is clear of what this inset has set and of its tie lines (SR 236: 332/S, set above its
+      // sign, stood on the O.C.P of 6091/V, and "(Aberfoyle)" below it across the SLE -> DB tie).
+      const cpPlace = (() => {
+        if (!b.cpName) return null;
+        const gap = mm(0.8), lift = mm(0.3);
+        const opts = [
+          { name: { x: at[0], y: at[1] + up + mm(0.5), align: 'center' }, cp: [at[0], at[1] - down - mm(0.5) - h], cpAlign: 'center' },
+          { name: { x: at[0] + iRing + gap, y: at[1] + lift, align: 'left' }, cp: [at[0] + iRing + gap, at[1] - h - lift], cpAlign: 'left' },
+          { name: { x: at[0] - iRing - gap, y: at[1] + lift, align: 'right' }, cp: [at[0] - iRing - gap, at[1] - h - lift], cpAlign: 'right' },
+          { name: { x: at[0], y: at[1] + up + mm(0.5) + h + lift, align: 'center' }, cp: [at[0], at[1] + up + mm(0.5)], cpAlign: 'center' },
+          { name: { x: at[0], y: at[1] - down - mm(0.5) - h, align: 'center' }, cp: [at[0], at[1] - down - mm(0.5) - 2 * h - lift], cpAlign: 'center' },
+        ];
+        const rects = (o) => [textRect(b.name, o.name.x, o.name.y, h, o.name.align), textRect(b.cpName, o.cp[0], o.cp[1], h, o.cpAlign)];
+        return opts.find((o) => rects(o).every((r) => !meets(r))) ?? opts[0];
+      })();
+      const cpAt = cpPlace ? cpPlace.cp : null;
+      const cpRect = cpAt ? textRect(b.cpName, cpAt[0], cpAt[1], h, cpPlace.cpAlign) : null;
+      const nameAt = cpPlace ? cpPlace.name : (() => {
         const clearOf = (dir) => ties.every((t) => Math.cos(t - dir) < Math.cos(Math.PI / 3.6));
         const options = [
           { dir: Math.PI / 2, x: at[0], y: at[1] + nameRise + mm(0.5), align: 'center' },
@@ -3196,7 +3295,7 @@ const crowded = crowdedClusters(
       // Monument name BELOW the symbol (control points only).
       if (b.cpName) {
         d.text(b.cpName, cpAt, h,
-          { layer: 'INSET', style: 'ARIAL', align: 'center' });
+          { layer: 'INSET', style: 'ARIAL', align: cpPlace.cpAlign });
       }
       if (taken) {
         taken.push(textRect(b.name, nameAt.x, nameAt.y, h, nameAt.align));
@@ -3221,8 +3320,9 @@ const crowded = crowdedClusters(
         const roomFor = (str, x, y, align) => textRect(`${str}W`, x, y, h, align);
         // What else this inset has lettered or signed (`taken`) is avoided too, other marks' names included.
         const near = [...(taken ?? []), roomFor(b.name, nameAt.x, nameAt.y, nameAt.align)];
-        if (b.cpName) near.push(roomFor(b.cpName, at[0], at[1] - down - mm(0.5) - h, 'center'));
-        const clear = (r) => !near.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1]);
+        if (b.cpName) near.push(roomFor(b.cpName, cpAt[0], cpAt[1], cpPlace.cpAlign));
+        const clear = (r) => !near.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])
+          && !lines.some((sg) => segCrossesRect(sg[0], sg[1], r));
         const reach = (wedges.length ? R : iRing) + mm(1.1);
         const turns = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6];
         const radii = [1, 1.8, 2.6];   // the nearest ring first, a wider one when every side of it is taken
@@ -3557,8 +3657,12 @@ const crowded = crowdedClusters(
         const r = mm(symbolClearance(b.symbol));
         lettered.push([at[0] - r, at[1] - r, at[0] + r, at[1] + r]);
       }
+      // The tie lines this map draws, so no lettering is set across them.
+      const ibNames = new Set(ib.map((b) => b.name));
+      const tieLines = connections.filter((c) => byName.has(c.from) && byName.has(c.to) && (ibNames.has(c.from) || ibNames.has(c.to)))
+        .map((c) => [c.from, c.to].map((n) => { const o = byName.get(n); return I(o.e, o.n); }));
       for (const b of [...ib.filter((x) => x.cpName), ...ib.filter((x) => !x.cpName)]) {
-        letter(I(b.e, b.n), b, { plain: true, ties: b.name && byName.has(b.name) ? tieAngles(I, b) : [], taken: lettered });
+        letter(I(b.e, b.n), b, { plain: true, ties: b.name && byName.has(b.name) ? tieAngles(I, b) : [], taken: lettered, lines: tieLines });
       }
       // A far mark promoted here keeps its tie to the survey, which this map shows as its site marker.
       connectionLines(I, ib, ins.beacons.filter((b) => extensionNames.has(b.name)));
@@ -3778,7 +3882,23 @@ function renderWorkingPlan(spec) {
   return out;
 }
 
+/**
+ * A trig station's monument name is lettered in brackets under its designation, "(Mont Dor)" under 334/S, as the
+ * Surveyor-General's plans write it (the user, SR 236). An official control point's "O.C.P" is its kind, not a
+ * name, and is left as it is; a name already in brackets is not bracketed again.
+ */
+export function bracketedCpName(b) {
+  const n = String(b?.cpName ?? '').trim();
+  if (!n || b?.symbol !== 'trig' || /^\(.*\)$/.test(n)) return b;
+  return { ...b, cpName: `(${n})` };
+}
+
 export function generateWorkingPlan(spec) {
+  spec = {
+    ...spec,
+    ...(Array.isArray(spec.beacons) ? { beacons: spec.beacons.map(bracketedCpName) } : {}),
+    ...(spec.inset && Array.isArray(spec.inset.beacons) ? { inset: { ...spec.inset, beacons: spec.inset.beacons.map(bracketedCpName) } } : {}),
+  };
   const named = spec.sheetSize === 'A3' || spec.sheetSize === 'A4';
   const fixedScale = spec.scale != null && spec.scale !== 'auto';
   if (named) return renderWorkingPlan(spec);

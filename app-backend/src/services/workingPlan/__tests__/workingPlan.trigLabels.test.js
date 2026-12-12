@@ -42,11 +42,36 @@ describe('the trig map letters each station clear of the others', () => {
       },
     }
     const rects = insetTextRects(generateWorkingPlan(spec).dxf)
-    for (const name of ['SLB', 'O.C.P', '6091/V', '333/S', 'Sebanga']) expect(rects.map((t) => t.text)).toContain(name)
+    for (const name of ['SLB', 'O.C.P', '6091/V', '333/S', '(Sebanga)']) expect(rects.map((t) => t.text)).toContain(name)
     const clashes = []
     for (let i = 0; i < rects.length; i++) {
       for (let j = i + 1; j < rects.length; j++) if (meet(rects[i].r, rects[j].r)) clashes.push(`${rects[i].text} / ${rects[j].text}`)
     }
     expect(clashes).toEqual([])
   })
+})
+
+// SR 236's trig map: 332/S stands 430 m east and 780 m south of 6091/V, so at 1:125000 its designation, set
+// above its sign, fell on 6091/V's "O.C.P", and "(Aberfoyle)" below it on the SLE -> DB tie.
+test('two controls close together are lettered clear of each other and of the tie', () => {
+  const site = brackenhurstSpec.beacons.find((b) => b.name === 'SD5')
+  const at = (dX, dY) => ({ X: site.X + dX, Y: site.Y + dY })
+  const spec = {
+    ...brackenhurstSpec,
+    inset: {
+      beacons: [
+        { name: '333/S', ...at(-3318, -303), symbol: 'trig', cpName: 'Sebanga' },
+        { name: '332/S', ...at(-2, -838), symbol: 'trig', cpName: 'Aberfoyle' },
+        { name: '334/S', ...at(3847, 3346), symbol: 'trig', cpName: 'Mont Dor' },
+        { name: '6091/V', ...at(-782, -408), symbol: 'ocp', cpName: 'O.C.P' },
+        { name: 'SLB', ...at(0, 0), symbol: 'placed' },
+      ],
+    },
+  }
+  const rects = insetTextRects(generateWorkingPlan(spec).dxf)
+  const clashes = []
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) if (meet(rects[i].r, rects[j].r)) clashes.push(`${rects[i].text} / ${rects[j].text}`)
+  }
+  expect(clashes).toEqual([])
 })

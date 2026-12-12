@@ -412,3 +412,12 @@ describe('the base on the working plan: offshoots along its lines and no repeate
     expect(at.SD4[1]).toBeLessThan(n)                // the beacon's name below, across the offshoot
   })
 })
+
+test('a corner name the sheet already letters as a road is not set again at the corner', () => {
+  const auto = { ...brackenhurstSpec, beacons: brackenhurstSpec.beacons.map((b) => ({ ...b, label: 'auto' })) }
+  const road = (auto.roads ?? [])[0]
+  expect(road).toBeDefined()
+  const name = String(road.name).replace(/\s+[\d.]+\s*m$/i, '').trim()
+  const count = (spec) => textsOn(generateWorkingPlan(spec).dxf, 'PARCEL-TEXT').filter((t) => t === name).length
+  expect(count({ ...auto, beaconAbutters: { [road.from]: [{ label: name, toward: 'S' }] } })).toBe(count(auto))
+})

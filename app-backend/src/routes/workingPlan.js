@@ -113,6 +113,14 @@ export default async function workingPlanRoutes(fastify) {
 
   fastify.post('/dxf', { preHandler: [fastify.authenticate] }, async (request, reply) => {
     const spec = request.body
+    // Opt-in, as GEOPDF_DUMP_DIR: the exact spec, so a sheet can be replayed under plain node. Off by default.
+    if (process.env.WORKING_PLAN_DUMP_DIR) {
+      try {
+        const { mkdirSync, writeFileSync } = await import('node:fs')
+        mkdirSync(process.env.WORKING_PLAN_DUMP_DIR, { recursive: true })
+        writeFileSync(`${process.env.WORKING_PLAN_DUMP_DIR}/working-plan-${Date.now()}.json`, JSON.stringify(spec))
+      } catch (e) { fastify.log.warn(`[WorkingPlan] could not dump the spec: ${e?.message}`) }
+    }
 
     const problem = validateWorkingPlanSpec(spec)
     if (problem) {

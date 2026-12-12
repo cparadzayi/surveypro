@@ -1404,6 +1404,10 @@ export async function generateDiagramPDF(options, logger) {
             neighbourSegs.push([cs.from, cs.tip])
             continue
           }
+          // A piece that leaves the figure nowhere and is shorter than a stub is a sliver the 10 m strip cut off a
+          // boundary beyond the figure (Scenic 1 stand 1345: 1344's REMA-102B, starting 1,9 m past A, printed
+          // as a 1 mm tick at the end of A's offshoot).
+          if (Math.hypot(pb.px - pa.px, pb.py - pa.py) < CONTIG_STUB_PT) continue
           doc.moveTo(pa.px, pa.py).lineTo(pb.px, pb.py)
           neighbourSegs.push([pa, pb])
         }

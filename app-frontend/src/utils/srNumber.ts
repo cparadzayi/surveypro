@@ -53,3 +53,12 @@ function srReferenceOne(ref: string): string {
   return /^\d/.test(r) ? `S.R. ${r}` : r;
 }
 
+
+/**
+ * An S.R. number as part of a file name: "236/2026" -> "236-2026". The slash used to be read as a folder break, so
+ * the Report on Survey was saved as reports/236/2026_ReportOnSurvey.pdf, beside an older reports/ReportOnSurvey.pdf.
+ */
+export function srFileStem(sr: string | null | undefined, fallback: string): string {
+  const s = String(sr ?? '').trim().replace(/\s*[\\/]+\s*/g, '-').replace(/[<>:"|?*]/g, '').replace(/\s+/g, '_');
+  return s || fallback;
+}

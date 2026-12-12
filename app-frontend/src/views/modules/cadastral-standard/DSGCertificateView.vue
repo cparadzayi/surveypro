@@ -287,6 +287,7 @@
 </template>
 
 <script setup lang="ts">
+import { srFileStem } from '@/utils/srNumber'
 import { notifyFailure, notifySuccess } from '@/composables/useNotifications'
 import { ref, computed, onMounted, watch } from 'vue'
 import { toDateInputFormat } from '@/utils/dateFormat'
@@ -599,7 +600,7 @@ async function generateCertificate() {
       try {
         const { saveDocument } = await import('../../../services/documentStorage')
         const srNumber = workflowState.reportOnSurvey?.srNumber || workflowState.projectInfo.name || 'Project'
-        const fileName = `${srNumber}_DSG_Certificate.pdf`
+        const fileName = `${srFileStem(srNumber, 'Project')}_DSG_Certificate.pdf`
         
         const result = await saveDocument({
           workingDirectory: workflowState.projectInfo.workingDirectory,

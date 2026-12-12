@@ -506,7 +506,7 @@ import { purposeReferenceFieldLabel } from '../../../utils/reportPurpose'
 import { localControlFrom } from '../../../utils/siteCalibration'
 import { officialControlKindByName } from '../../../utils/beaconStatus'
 import { mergeControlNames, type ControlName } from '../../../utils/reportControl'
-import { issuedSrNumber, withIssuedSrNumber } from '../../../utils/srNumber'
+import { issuedSrNumber, withIssuedSrNumber, srFileStem } from '../../../utils/srNumber'
 
 /** The S.R. number saved with the project (office numbers), read fresh; '' when none or unreadable. */
 async function savedProjectSrNumber(): Promise<string> {
@@ -864,7 +864,7 @@ const generateReport = async () => {
     if (workflowState.projectInfo.workingDirectory) {
       try {
         const { saveDocument } = await import('../../../services/documentStorage')
-        const fileName = `${reportData.value.srNumber || 'Report'}_ReportOnSurvey.pdf`
+        const fileName = `${srFileStem(reportData.value.srNumber, 'Report')}_ReportOnSurvey.pdf`
         
         const result = await saveDocument({
           workingDirectory: workflowState.projectInfo.workingDirectory,
@@ -890,7 +890,7 @@ const generateReport = async () => {
     // Preview the generated report so the user sees the Report on Survey
     // itself — not the DSG Certificate that follows this step. The preview
     // modal is owned by CadastralStandardView.
-    const previewFileName = `${reportData.value.srNumber || 'Report'}_ReportOnSurvey.pdf`
+    const previewFileName = `${srFileStem(reportData.value.srNumber, 'Report')}_ReportOnSurvey.pdf`
     emit('preview-report', { blob: pdf, pageCount, fileName: previewFileName })
     
     notifySuccess(`Report on Survey generated successfully! (${pageCount} pages)`)
@@ -963,7 +963,7 @@ const previewReport = async () => {
     isGenerating.value = true
     
     const { pdf, pageCount } = await buildReportPdf()
-    const fileName = `${reportData.value.srNumber || 'Report'}_ReportOnSurvey_Preview.pdf`
+    const fileName = `${srFileStem(reportData.value.srNumber, 'Report')}_ReportOnSurvey_Preview.pdf`
     
     emit('preview-report', { blob: pdf, pageCount, fileName })
   } catch (error) {

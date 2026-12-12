@@ -15,6 +15,8 @@ import path from 'node:path'
 import { existsSync, readdirSync, statSync } from 'node:fs'
 import { verifyPrinted, extractPdfText, printedConnections, alignmentFindings, srNumberFindings } from '../src/utils/printVerify.js'
 import { beaconAlignment } from '../../app-shared/beaconAlignment.js'
+import { recordFreshness } from '../../app-shared/recordFreshness.js'
+import { bankersRound } from '../src/utils/zim-geo.js'
 
 const args = process.argv.slice(2)
 const flag = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : null }
@@ -103,6 +105,19 @@ try {
   findings.push(...alignmentFindings(alignment, text))
   // The S.R. number, once issued, in place of the ".... / year" left for it.
   findings.push(...srNumberFindings(found.sr_no, text))
+
+  // What the record copies from earlier steps (the Report on Survey's beacons, the servitudes) must still be true of
+  // the survey (app-shared/recordFreshness.js, the check the app runs before it makes the record). The DSG
+  // Certificate's stands are checked by the app only: its line is composed in the browser.
+  const parcelIds = (await client.query(`select id, stand from ${found.sc}.land_parcels where project_id = $1`, [found.id]))
+    .rows.flatMap((r) => [r.id, r.stand].filter((v) => v != null))
+  const fresh = recordFreshness({
+    points: points,
+    reportBeacons: stepData['report-on-survey']?.report_data?.beacons ?? null,
+    servitudes: stepData.servitudes?.servitudes ?? null,
+    parcelIds,
+  }, { round2: (v) => bankersRound(v, 2) })
+  findings.push(...fresh.problems.map((message) => ({ level: 'error', code: 'stale-copy', message })))
 
   console.log(`Project: ${found.name} (${found.sc}, id ${found.id})`)
   console.log(`Document: ${pdf}`)

@@ -487,7 +487,9 @@ import type { SheetPayload } from '@/utils/sheetPayloads'
 import { generateCalibrationReportPDF } from '@/utils/calibration-pdf'
 import type { CoverPageInfo } from '@/utils/cover-page'
 import { loadCoverLetterhead } from '@/utils/letterheadInfo'
-import { listCoordinatePoints, updateLandParcel } from '@/services/spatial'
+import { listCoordinatePoints, updateLandParcel, loadSurveyStandNames } from '@/services/spatial'
+import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
+import { recordFreshness } from '@/utils/recordFreshness'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
 import { adoptedPointRef } from '@/utils/adoptedBasis'
@@ -5859,6 +5861,35 @@ async function generateComprehensivePDF() {
     console.log(
       `[ComprehensivePDF] 📌 Adopted beacons: projectId=${adoptedProjectId ?? 'NONE'}, rows=${adoptedBeacons.length}`,
     );
+
+    // What the record copies from earlier steps (the Report on Survey's beacons, the servitudes, the DSG
+    // Certificate's stands) must still be true of the survey: a stale copy stops the record (utils/recordFreshness.ts).
+    {
+      const info = props.projectInfo as any
+      const standNames = props.projectId ? await loadSurveyStandNames(Number(props.projectId)) : []
+      const dsgSaved = workflowState?.step_data?.['dsg-certificate']?.certificate_data?.surveyOf
+      const fresh = recordFreshness({
+        points: [
+          ...surveyPoints.map((p) => ({ name: String(p.pointId), status: p.status, y: p.y, x: p.x })),
+          ...adoptedBeacons.map((b: any) => ({ name: String(b.point_name), status: 'F', y: Number(b.y), x: Number(b.x) })),
+        ],
+        reportBeacons: reportData?.beacons ?? null,
+        servitudes: workflowState?.step_data?.servitudes?.servitudes ?? null,
+        parcelIds: (dbParcels as any[]).flatMap((p: any) => [p.id, p.stand].filter((v) => v != null)),
+        dsgSurveyOf: dsgSaved,
+        dsgSurveyOfNow: dsgSaved && standNames.length
+          ? composeCertificateSurveyOf({
+              standNames,
+              township: info?.township,
+              parentProperty: info?.parentProperty,
+              wholePortion: info?.wholePortion || '',
+              district: info?.district || surveyorInfo.district || '',
+              fallbackSurveyOf: '',
+            })
+          : null,
+      })
+      if (fresh.problems.length) throw new Error(`Not made: part of the record is out of date. ${fresh.problems.join(' ')}`)
+    }
 
     stopIfCancelled()
     const result = await generator.generateWithTwoPass({

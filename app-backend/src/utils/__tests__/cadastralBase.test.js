@@ -78,6 +78,11 @@ describe('describeProjectParcel', () => {
     expect(describeProjectParcel({ id: 3, stand: 'REM', designation: 'REM' }, brack)).toMatchObject({
       kind: 'remainder', designation: 'Remainder of Stand 87 Brackenhurst Township', review: null,
     })
+    // Land that is not a township is itself the land cut: its remainder keeps its own name.
+    const herts = { township: 'Hertfordshire', designation: 'Hertfordshire of Fife Scott Block' }
+    expect(describeProjectParcel({ id: 6, stand: 'REMAINDER', designation: 'REMAINDER' }, herts)).toMatchObject({
+      kind: 'remainder', designation: 'Remainder of Hertfordshire of Fife Scott Block', review: null,
+    })
     expect(parentOf('Shurugwi Township')).toBeNull()
     expect(describeProjectParcel({ id: 4, stand: 'REM' }, { township: 'Shurugwi Township', designation: 'Shurugwi Township' }).review).toMatch(/parent/)
   })

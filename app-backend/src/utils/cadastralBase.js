@@ -126,7 +126,14 @@ export function describeProjectParcel(parcel, project) {
   }
   const township = project.township ? placeCase(project.township) : null
   if (isRemainder(label)) {
-    const parent = parentOf(project.designation)
+    // A township laid out on a parent leaves a remainder of that parent ("Brackenhurst Township of Stand 87
+    // Brackenhurst Township" -> "Remainder of Stand 87 Brackenhurst Township"). A designation that leads with
+    // land that is not a township names the land being cut itself: "Hertfordshire of Fife Scott Block" leaves
+    // "Remainder of Hertfordshire of Fife Scott Block", as the remainder's own diagram names it.
+    const lead = String(project.designation ?? '').trim().replace(/\s+of\s+.+$/i, '')
+    const parent = parentOf(project.designation) && !/\btownship\b/i.test(lead)
+      ? placeCase(String(project.designation).trim())
+      : parentOf(project.designation)
     return {
       kind: 'remainder', stand: null, township,
       designation: parent ? `Remainder of ${parent}` : `Remainder (${label})`,

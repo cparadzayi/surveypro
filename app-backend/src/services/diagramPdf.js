@@ -29,6 +29,7 @@ import {
   COINCIDENT_TOL_MM,
 } from './diagram/connectionMark.js'
 import { roadBandRibbon } from './diagram/roadBandRibbon.js'
+import { offsetPolyline, layoutAlongPath } from './diagram/textAlongPath.js'
 import { buildBeaconDescription } from './diagram/beaconDescription.js'
 import { formatSI } from './diagram/numberFormat.js'
 import { resolveLoSystem } from '../../../app-shared/block-definitions.js'
@@ -530,6 +531,26 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
   for (let k = 0; k < n; k++) {
     if (roadSides.has(geometry.vertices[k].letter + geometry.vertices[(k + 1) % n].letter)) roadIdx.add(k)
   }
+  // The name a road side is lettered with, by edge index: consecutive sides with the same name are one road.
+  const roadNameAt = new Map()
+  for (const x of annotations) {
+    if (!x || x.role !== 'road' || !x.side || !x.label) continue
+    for (let k = 0; k < n; k++) {
+      if (geometry.vertices[k].letter + geometry.vertices[(k + 1) % n].letter === x.side) {
+        roadNameAt.set(k, `${String(x.label).trim().toLowerCase()}|${x.widthM > 0 ? Number(x.widthM) : ''}`)
+      }
+    }
+  }
+  /** The edge indices of the road named the same as side i, in order round the figure. */
+  const roadRunOf = (i) => {
+    const name = roadNameAt.get(i)
+    if (name == null || roadNameAt.size >= n) return [i]
+    let start = i
+    while (roadNameAt.get((start - 1 + n) % n) === name && (start - 1 + n) % n !== i) start = (start - 1 + n) % n
+    const run = [start]
+    while (roadNameAt.get((run[run.length - 1] + 1) % n) === name && run.length < n) run.push((run[run.length - 1] + 1) % n)
+    return run
+  }
 
   for (const ann of annotations) {
     if (!ann || !ann.side || !ann.role) continue
@@ -723,22 +744,44 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         doc.fontSize(nameFs)
         const nameW = doc.widthOfString(labelText)
         const off = stripPt + VERTEX_CLEARANCE_PT + DIAGRAM_FONTS.label + VERTEX_CLEARANCE_PT + nameFs / 2
-        const lx = mid.px + perpX * off, ly = mid.py + perpY * off
-        doc.rotate(angleDeg, { origin: [lx, ly] })
-        doc.text(labelText, lx - nameW / 2, ly - nameFs / 2, { lineBreak: false })
         // The rotated box as obstacle segments (edges and both diagonals), so the vertex letters set later
         // keep clear of the road's name as they do of every other label.
-        {
-          const th = angleDeg * Math.PI / 180, c = Math.cos(th), sn = Math.sin(th)
-          const hh = nameFs
-          const corner = (dx, dy) => ({ px: lx + dx * c - dy * sn, py: ly + dx * sn + dy * c })
-          const q = [corner(-nameW / 2, -hh / 2), corner(nameW / 2, -hh / 2), corner(nameW / 2, hh / 2), corner(-nameW / 2, hh / 2)]
+        const boxObstacle = (cx, cy, w, h, deg) => {
+          const th = deg * Math.PI / 180, c = Math.cos(th), sn = Math.sin(th)
+          const corner = (dx, dy) => ({ px: cx + dx * c - dy * sn, py: cy + dx * sn + dy * c })
+          const q = [corner(-w / 2, -h / 2), corner(w / 2, -h / 2), corner(w / 2, h / 2), corner(-w / 2, h / 2)]
           for (let k = 0; k < 4; k++) labelObstacles.push([q[k], q[(k + 1) % 4]])
           labelObstacles.push([q[0], q[2]], [q[1], q[3]])
         }
+        // A run of road sides carrying the same name (and width) is ONE road: it is named once, the lettering
+        // following the road round its bends. Named side by side, a road of short sides stacked its copies over
+        // each other (Hertfordshire 525 Lot B: four "Road 31,49m" between B and E).
+        const run = ann.role === 'road' ? roadRunOf(i) : [i]
+        if (run.length > 1) {
+          if (i === run[0]) {
+            const pts = run.map((k) => [subjPt[k].px, subjPt[k].py])
+            const lastK = run[run.length - 1]
+            pts.push([subjPt[(lastK + 1) % n].px, subjPt[(lastK + 1) % n].py])
+            // The outward side of the run, as seen walking it: left of travel on the page is (dy, -dx).
+            const side = (ey * perpX - ex * perpY) > 0 ? 1 : -1
+            const glyphs = [...labelText]
+            const lay = layoutAlongPath(offsetPolyline(pts, off, side), glyphs.map((ch) => doc.widthOfString(ch)))
+            lay.glyphs.forEach((g, k) => {
+              doc.rotate(g.angleDeg, { origin: [g.x, g.y] })
+              doc.text(glyphs[k], g.x - g.w / 2, g.y - nameFs / 2, { lineBreak: false })
+              doc.rotate(-g.angleDeg, { origin: [g.x, g.y] })
+              boxObstacle(g.x, g.y, g.w, nameFs, g.angleDeg)
+            })
+          }
+        } else {
+          const lx = mid.px + perpX * off, ly = mid.py + perpY * off
+          doc.rotate(angleDeg, { origin: [lx, ly] })
+          doc.text(labelText, lx - nameW / 2, ly - nameFs / 2, { lineBreak: false })
+          doc.rotate(-angleDeg, { origin: [lx, ly] })
+          boxObstacle(lx, ly, nameW, nameFs, angleDeg)
+        }
         // The road's name along each of its offshoots too, on the road's own bank, as the working plan letters
         // it (SR 237: Road before D, along CD, after C). Same size and stand-off as the side's own name.
-        doc.rotate(-angleDeg, { origin: [lx, ly] })
         if (ann.role === 'road') {
           // Lines the name must not sit on: the figure, the neighbours' lines, the colour bands and names already
           // set, and the connection rays (drawn later, so taken from the marks: SR 237's D -> DB runs straight

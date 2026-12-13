@@ -69,7 +69,7 @@ export function pointAt(pts, s) {
  * the direction of the path at its own centre, so the word turns with the road.
  * Returns { glyphs: [{ x, y, angleDeg, w }], length, fits }: (x, y) is the glyph's centre.
  */
-export function layoutAlongPath(path, widths) {
+export function layoutAlongPath(path, widths, shift = 0) {
   let pts = path.map((p) => [...p])
   if (pts.length < 2) return { glyphs: [], length: 0, fits: false }
   // Upright: the run's overall direction must read left to right (on a vertical run, top to bottom, as a
@@ -79,7 +79,9 @@ export function layoutAlongPath(path, widths) {
   if (ang > 90 || ang <= -90) pts = pts.reverse()
   const length = polylineLength(pts)
   const total = widths.reduce((s, w) => s + w, 0)
-  let s = (length - total) / 2
+  // Centred, then moved along the path by `shift` (kept on the path when the lettering fits it).
+  let s = (length - total) / 2 + shift
+  if (total <= length) s = Math.min(Math.max(s, 0), length - total)
   const glyphs = []
   for (const w of widths) {
     const at = pointAt(pts, s + w / 2)
@@ -87,4 +89,45 @@ export function layoutAlongPath(path, widths) {
     s += w
   }
   return { glyphs, length, fits: total <= length }
+}
+
+/**
+ * Whether a glyph (centre, width, height, angle) or the clearance `pad` round it touches any of `segs`
+ * ([{ px, py }, { px, py }] pairs): the segment is clipped to the box in the glyph's own frame.
+ */
+export function glyphHits(g, h, segs, pad = 0) {
+  const th = g.angleDeg * Math.PI / 180, ca = Math.cos(th), sa = Math.sin(th)
+  const hx = g.w / 2 + pad, hy = h / 2 + pad
+  const tx = (x, y) => [(x - g.x) * ca + (y - g.y) * sa, -(x - g.x) * sa + (y - g.y) * ca]
+  return segs.some(([p, q]) => {
+    const [x0, y0] = tx(p.px, p.py), [x1, y1] = tx(q.px, q.py)
+    let t0 = 0, t1 = 1
+    const dx = x1 - x0, dy = y1 - y0
+    for (const [pp, qq] of [[-dx, x0 + hx], [dx, hx - x0], [-dy, y0 + hy], [dy, hy - y0]]) {
+      if (pp === 0) { if (qq < 0) return false; continue }
+      const r = qq / pp
+      if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r } else { if (r < t0) return false; if (r < t1) t1 = r }
+    }
+    return t0 <= t1
+  })
+}
+
+/**
+ * The layout along `path` whose glyphs touch the fewest of the `blockers` (each { segs, pad }): tried from the
+ * middle outward in steps of `step`, the first clear one taken; with none clear, the one touching least.
+ */
+export function clearLayoutAlongPath(path, widths, h, blockers, step) {
+  const length = polylineLength(path)
+  const total = widths.reduce((s, w) => s + w, 0)
+  const reach = Math.max(0, (length - total) / 2)
+  let best = null
+  for (let k = 0; k * step <= reach + 1e-9; k++) {
+    for (const sh of k === 0 ? [0] : [k * step, -k * step]) {
+      const lay = layoutAlongPath(path, widths, sh)
+      const hits = lay.glyphs.filter((g) => blockers.some((b) => glyphHits(g, h, b.segs, b.pad))).length
+      if (hits === 0) return { ...lay, hits, shift: sh }
+      if (!best || hits < best.hits) best = { ...lay, hits, shift: sh }
+    }
+  }
+  return best ?? { ...layoutAlongPath(path, widths), hits: 0, shift: 0 }
 }

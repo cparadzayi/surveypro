@@ -54,3 +54,13 @@ describe('a road along consecutive sides', () => {
     expect(all.filter((t) => t === 'Harare Road 31,49m')).toHaveLength(1)
   })
 })
+
+describe('a neighbour name longer than its side', () => {
+  test('is set on two lines, the longer line as short as it can be', async () => {
+    const { wrapToSide } = await import('../diagramPdf.js')
+    const widthOf = (t) => t.length * 5
+    expect(wrapToSide('Railway Strip of Hertfordshire', 200, widthOf)).toEqual(['Railway Strip of Hertfordshire'])
+    expect(wrapToSide('Railway Strip of Hertfordshire', 100, widthOf)).toEqual(['Railway Strip', 'of Hertfordshire'])
+    expect(wrapToSide('Hertfordshire', 10, widthOf)).toEqual(['Hertfordshire'])
+  })
+})

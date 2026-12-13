@@ -29,7 +29,7 @@ import {
   COINCIDENT_TOL_MM,
 } from './diagram/connectionMark.js'
 import { roadBandRibbon } from './diagram/roadBandRibbon.js'
-import { offsetPolyline, layoutAlongPath } from './diagram/textAlongPath.js'
+import { offsetPolyline, clearLayoutAlongPath, glyphHits } from './diagram/textAlongPath.js'
 import { buildBeaconDescription } from './diagram/beaconDescription.js'
 import { formatSI } from './diagram/numberFormat.js'
 import { resolveLoSystem } from '../../../app-shared/block-definitions.js'
@@ -362,7 +362,7 @@ export function connectionReachExtent(extent, marks, denom) {
  */
 function drawConnections(doc, ctx) {
   doc.layer('ADJOINING')
-  const { marks, tf, labelObstacles, boxToSegs, remainderPt, denom } = ctx
+  const { marks, tf, labelObstacles, boxToSegs, remainderPt, denom, avoid = [], corners = [] } = ctx
   if (!marks?.length) return
   const ptPerMm = PT_PER_MM
   const head = CONNECTION_ARROW_MM * ptPerMm
@@ -371,8 +371,71 @@ function drawConnections(doc, ctx) {
   for (const m of marks) {
     const from = tf(m.fromYX)
     const to = tf(m.toYX)
-    const g = connectionMark([from.px, from.py], [to.px, to.py], connectionRayLength(doc, m, from, to, denom), head, half)
+    const baseLen = connectionRayLength(doc, m, from, to, denom)
+    let g = connectionMark([from.px, from.py], [to.px, to.py], baseLen, head, half)
     if (!g) continue
+
+    // Where the distance goes, decided before the shaft is drawn, because a distance moved along the ray takes
+    // the ray (and its arrowhead) with it. Upright, the same convention the side labels use.
+    let angleDeg = Math.atan2(g.dir[1], g.dir[0]) * 180 / Math.PI
+    if (angleDeg > 90 || angleDeg < -90) angleDeg += 180
+    const th = (angleDeg * Math.PI) / 180
+    // `perp` is the direction the text's own "up" points once the frame is rotated, so offsetting along it is
+    // offsetting to one side of the line.
+    const perp = [Math.sin(th), -Math.cos(th)]
+    const fs = DIAGRAM_FONTS.label
+    const text = `${formatSI(m.distanceM, 2)}m`
+    doc.save().font('Helvetica').fontSize(fs)
+    const tw = doc.widthOfString(text)
+    doc.restore()
+    // Placed by its NEAR EDGE, padded clear of the corner: a connection leaves a beacon where two boundaries meet
+    // under a beacon circle, and text centred on the shaft ran back across all three. The box is symmetric about
+    // the ray, so this holds whichever way the text had to be flipped to stay upright.
+    const pad = beaconRadiusPt(denom) + CONNECTION_LABEL_PAD_MM * PT_PER_MM
+    // The distance belongs to the remaining extent's side of the line: that is the land the connection is
+    // measured across. Absent a remainder, the side it always used.
+    const mid0 = g.along(pad + tw / 2)
+    const sgn = remainderPt
+      && ((remainderPt.px - mid0[0]) * perp[0]
+        + (remainderPt.py - mid0[1]) * perp[1]) < 0 ? -1 : 1
+    const placeAt = (side, slide) => {
+      const md = g.along(pad + slide + tw / 2)
+      const o = side * (fs / 2 + CONNECTION_LABEL_STANDOFF_MM * PT_PER_MM)
+      return [md[0] + perp[0] * o, md[1] + perp[1] * o]
+    }
+    // That place first; if the text there touches the figure, another corner and the room its letter takes, or
+    // a label already set (Lot B: E's 2 303,81m lay over D and the road band past it), the other side of the
+    // ray, then further out along it, the ray growing to match (up to three letter heights, never past 90% of
+    // the connection).
+    const reach = Math.hypot(to.px - from.px, to.py - from.py)
+    const maxSlide = Math.max(0, Math.min(3 * fs, reach * 0.9 - baseLen))
+    const r = beaconRadiusPt(denom) + VERTEX_CLEARANCE_PT + fs
+    const cornerSegs = corners
+      .filter((p) => Math.hypot(p.px - from.px, p.py - from.py) > pad + 1)
+      .flatMap((p) => {
+        const q = [{ px: p.px - r, py: p.py - r }, { px: p.px + r, py: p.py - r },
+          { px: p.px + r, py: p.py + r }, { px: p.px - r, py: p.py + r }]
+        return q.map((a, k) => [a, q[(k + 1) % 4]])
+      })
+    // The sides through the ray's own beacon are left out: the near-edge padding already keeps the text off
+    // that corner, and the side the text stands toward always passes within a letter of it.
+    const throughOwn = ([p, q]) => {
+      const vx = q.px - p.px, vy = q.py - p.py, l2 = vx * vx + vy * vy || 1
+      const t = Math.max(0, Math.min(1, ((from.px - p.px) * vx + (from.py - p.py) * vy) / l2))
+      return Math.hypot(from.px - (p.px + t * vx), from.py - (p.py + t * vy)) <= pad + 1
+    }
+    const hazards = avoid.filter((sg) => !throughOwn(sg)).concat(cornerSegs, labelObstacles)
+    let [cx, cy] = placeAt(sgn, 0)
+    let slid = 0
+    if (hazards.length) {
+      search: for (let slide = 0; slide <= maxSlide + 1e-9; slide += fs / 2) {
+        for (const side of [sgn, -sgn]) {
+          const [x, y] = placeAt(side, slide)
+          if (!glyphHits({ x, y, angleDeg, w: tw }, fs, hazards, 0.5)) { cx = x; cy = y; slid = slide; break search }
+        }
+      }
+    }
+    if (slid > 0) g = connectionMark([from.px, from.py], [to.px, to.py], baseLen + slid, head, half)
 
     // The shaft stops at the head's base, so it cannot show through the fill,
     // and is dashed: a connection replaces the abutment stub at a beacon that
@@ -390,35 +453,7 @@ function drawConnections(doc, ctx) {
       .closePath().fill()
     doc.restore()
 
-    // Distance along the shaft, upright -- the same convention the side labels
-    // use, so a connection on a diagonal reads like everything else.
-    let angleDeg = Math.atan2(g.dir[1], g.dir[0]) * 180 / Math.PI
-    if (angleDeg > 90 || angleDeg < -90) angleDeg += 180
-    const th = (angleDeg * Math.PI) / 180
-    // Which side of the shaft the text sits on. `perp` is the direction the
-    // text's own "up" points once the frame is rotated, so offsetting along it
-    // is offsetting to one side of the line.
-    const perp = [Math.sin(th), -Math.cos(th)]
-    // The distance belongs to the remaining extent's side of the line: that is
-    // the land the connection is measured across, and a figure of the sheet's
-    // own is not what the reader should find there. Absent a remainder, the
-    // side it always used.
-    const fs = DIAGRAM_FONTS.label
-    const text = `${formatSI(m.distanceM, 2)}m`
     doc.save().font('Helvetica').fontSize(fs).fillColor('#000000')
-    const tw = doc.widthOfString(text)
-    // Placed by its NEAR EDGE, padded clear of the corner: a connection leaves
-    // a beacon where two boundaries meet under a beacon circle, and text
-    // centred on the shaft ran back across all three. The box is symmetric
-    // about the ray, so this holds whichever way the text had to be flipped to
-    // stay upright.
-    const pad = beaconRadiusPt(denom) + CONNECTION_LABEL_PAD_MM * PT_PER_MM
-    const mid = g.along(pad + tw / 2)
-    const sgn = remainderPt
-      && ((remainderPt.px - mid[0]) * perp[0]
-        + (remainderPt.py - mid[1]) * perp[1]) < 0 ? -1 : 1
-    const off = sgn * (fs / 2 + CONNECTION_LABEL_STANDOFF_MM * PT_PER_MM)
-    const cx = mid[0] + perp[0] * off, cy = mid[1] + perp[1] * off
     doc.rotate(angleDeg, { origin: [cx, cy] })
     doc.text(text, cx - tw / 2, cy - fs / 2, { lineBreak: false })
     doc.restore()
@@ -502,6 +537,24 @@ function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbour
 }
 
 /**
+ * A name set along a side: one line when it fits the side's length, else two, broken at the space that makes the
+ * longer line shortest. A single word, or a name that fits, stays whole.
+ */
+export function wrapToSide(text, sideLen, widthOf) {
+  const t = String(text).trim()
+  if (widthOf(t) <= sideLen) return [t]
+  const words = t.split(/\s+/)
+  if (words.length < 2) return [t]
+  let best = null
+  for (let k = 1; k < words.length; k++) {
+    const pair = [words.slice(0, k).join(' '), words.slice(k).join(' ')]
+    const w = Math.max(widthOf(pair[0]), widthOf(pair[1]))
+    if (!best || w < best.w) best = { pair, w }
+  }
+  return best.pair
+}
+
+/**
  * Draw adjoining features from metadata.sideAnnotations: burnt-sienna road strips,
  * blue servitude strips (of a defined ground width), and dashed contiguous stubs,
  * each labelled outside the edge. Strips sit OUTSIDE the subject edge (via edgeStrip).
@@ -509,7 +562,7 @@ function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbour
 function drawAdjoiningFeatures(doc, ctx, logger) {
   const {
     annotations, geometry, subjPt, subjCentroid, subjSegs, neighbourSegs,
-    denom, labelObstacles, boxToSegs, connMarks = [], tf, bounds, cornerLeaves = null,
+    denom, labelObstacles, boxToSegs, connMarks = [], connRays = [], tf, bounds, cornerLeaves = null,
   } = ctx
   if (!Array.isArray(annotations) || annotations.length === 0) return []
   const n = geometry.vertices.length
@@ -765,7 +818,16 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
             // The outward side of the run, as seen walking it: left of travel on the page is (dy, -dx).
             const side = (ey * perpX - ex * perpY) > 0 ? 1 : -1
             const glyphs = [...labelText]
-            const lay = layoutAlongPath(offsetPolyline(pts, off, side), glyphs.map((ch) => doc.widthOfString(ch)))
+            // Slid along the road, from its middle outward, until no glyph touches a line or a name already set,
+            // nor a connection ray with its distance lettered beside it (Lot B: E's ray to FSB and its 2 303,81m
+            // ran through the name when it was centred).
+            const P = (p) => ({ px: p[0], py: p[1] })
+            const blockers = [
+              { segs: subjSegs.concat(neighbourSegs, labelObstacles), pad: VERTEX_CLEARANCE_PT },
+              { segs: connRays.map((r) => [P(r.tail), P(r.tip)]), pad: DIAGRAM_FONTS.label * 1.6 },
+            ]
+            const lay = clearLayoutAlongPath(offsetPolyline(pts, off, side), glyphs.map((ch) => doc.widthOfString(ch)),
+              nameFs, blockers, nameFs / 2)
             lay.glyphs.forEach((g, k) => {
               doc.rotate(g.angleDeg, { origin: [g.x, g.y] })
               doc.text(glyphs[k], g.x - g.w / 2, g.y - nameFs / 2, { lineBreak: false })
@@ -873,16 +935,26 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           if (perpX * (subjCentroid.px - anchor.px) + perpY * (subjCentroid.py - anchor.py) > 0) { perpX = -perpX; perpY = -perpY }
           let angleDeg = Math.atan2(ey, ex) * 180 / Math.PI
           if (angleDeg > 90 || angleDeg < -90) angleDeg += 180
-          const off = vertexBandPt + labelH / 2
-          const lx = anchor.px + perpX * off, ly = anchor.py + perpY * off
-          doc.rotate(angleDeg, { origin: [lx, ly] })
-          doc.text(labelText, lx - labelW / 2, ly - labelH / 2, { lineBreak: false })
-          // The rotated box as obstacle segments, so vertex letters keep clear of it.
+          // A name longer than its side runs past the side's ends, over the offshoot stubs there (Lot B: Railway
+          // Strip of Hertfordshire across H's and G's stubs). It is then set on two lines, broken at the space that
+          // makes the longer line shortest, the first line nearer the side.
+          const lines = wrapToSide(labelText, len, (t) => doc.widthOfString(t))
+          const lineH = labelH * 1.15
           const th = angleDeg * Math.PI / 180, c = Math.cos(th), s = Math.sin(th)
-          const corner = (dx, dy) => ({ px: lx + dx * c - dy * s, py: ly + dx * s + dy * c })
-          const q = [corner(-labelW / 2, -labelH / 2), corner(labelW / 2, -labelH / 2),
-            corner(labelW / 2, labelH / 2), corner(-labelW / 2, labelH / 2)]
-          for (let k = 0; k < 4; k++) labelObstacles.push([q[k], q[(k + 1) % 4]])
+          // Lines read top to bottom in the text's own frame: when outward is up that frame, the first line is the
+          // farther one, so the pair still reads in order.
+          const outwardIsDown = (-s * perpX + c * perpY) >= 0
+          lines.forEach((line, k) => {
+            const w = doc.widthOfString(line)
+            const off = vertexBandPt + labelH / 2 + (outwardIsDown ? k : lines.length - 1 - k) * lineH
+            const lx = anchor.px + perpX * off, ly = anchor.py + perpY * off
+            doc.rotate(angleDeg, { origin: [lx, ly] })
+            doc.text(line, lx - w / 2, ly - labelH / 2, { lineBreak: false })
+            doc.rotate(-angleDeg, { origin: [lx, ly] })
+            const corner = (dx, dy) => ({ px: lx + dx * c - dy * s, py: ly + dx * s + dy * c })
+            const q = [corner(-w / 2, -labelH / 2), corner(w / 2, -labelH / 2), corner(w / 2, labelH / 2), corner(-w / 2, labelH / 2)]
+            for (let j = 0; j < 4; j++) labelObstacles.push([q[j], q[(j + 1) % 4]])
+          })
         }
         doc.restore()
       })
@@ -1531,7 +1603,7 @@ export async function generateDiagramPDF(options, logger) {
   const neighbourNames = drawAdjoiningFeatures(doc, {
     annotations: metadata.sideAnnotations,
     geometry, subjPt, subjCentroid, subjSegs, neighbourSegs, denom, labelObstacles, boxToSegs,
-    connMarks, tf, bounds: layout.figure, cornerLeaves,
+    connMarks, connRays, tf, bounds: layout.figure, cornerLeaves,
   }, logger)
 
   // Continuous, well-defined black boundary on top of the band and of the road / servitude colour, so every side
@@ -1542,6 +1614,8 @@ export async function generateDiagramPDF(options, logger) {
   drawConnections(doc, {
     marks: connMarks, tf, labelObstacles, boxToSegs, denom,
     remainderPt: remainderCentroidPt(neighbours, tf),
+    // The figure's sides, and round each corner the room its letter takes.
+    avoid: subjSegs, corners: subjPt,
   })
 
   // Beacon circles drawn ON TOP of the boundary AND the adjoining features: the white

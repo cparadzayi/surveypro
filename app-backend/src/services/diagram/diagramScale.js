@@ -1,13 +1,12 @@
 import { normalizeCapeLoYX } from '../pdfkitGeoPDF/geometry.js'
+import { SI727_SCALE_LADDER } from '../../../../app-shared/si727Scales.js'
 
 const PT_PER_MM = 72 / 25.4
 
-// SI 727 prescribed base ladder (denominators), ascending.
-const SCALE_LADDER = [
-  100, 125, 150, 200, 250, 300, 400, 500, 600, 750,
-  1000, 1250, 1500, 2000, 2500, 3000, 4000, 5000, 6000, 7500,
-  10000, 12500, 15000, 20000, 25000,
-]
+// SI 727 Reg 32(2) prescribed scales (denominators), ascending, from the one shared list. The diagram kept its own
+// copy that stopped at 1:25000, so a figure needing a coarser scale (Hertfordshire 525, 4.3 x 4.8 km: 1:50000) was
+// drawn at 1:25000 and ran off its box, over the tables and the scale bar.
+const SCALE_LADDER = SI727_SCALE_LADDER
 
 /**
  * Beacon-circle radius in POINTS (page-relative), so vertices stay visible at

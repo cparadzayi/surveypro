@@ -92,7 +92,11 @@ function drawTable(doc, layout, table, loLabel, diagramSgNo = '') {
   // Fixed column x-offsets from R.x. The beacon "Const." names live in the
   // rightmost DIAGRAM S.G. No. column (matches the SG diagram samples), so there
   // is no separate Const. column.
-  const cSide = 0, cDir = 76, cLetter = 158, cY = 198, cX = 260
+  const cSide = 0, cY = 198, cX = 260
+  // METRES is widened by MW (and DIRECTIONS moved right by it) out of the vertex-letter column, which holds only
+  // a letter or two: at 38 pt a distance of 1 000 m or more ("5 059,87", Hertfordshire 525) wrapped onto a
+  // second line and ran over the next row.
+  const MW = 16
   const cSg = layout.sgNoBox.x + 2 // absolute x of the rightmost (SG No.) column
   const rows = Math.max(coordinateRows.length, sideRows.length)
   // Y / X sub-column widths, used to centre the coordinate figures in their cells.
@@ -104,29 +108,29 @@ function drawTable(doc, layout, table, loLabel, diagramSgNo = '') {
   // Whole CO-ORDINATES group width (spans the Y and X sub-columns).
   const coordGroupW = (layout.sgNoBox.x - 4) - (R.x + cY)
   const ctrCoord = { width: coordGroupW, align: 'center' }
-  // DIRECTIONS column spans the dividers at R.x+70 .. R.x+150. Each data row shows the
+  // DIRECTIONS column spans the dividers at R.x+70+MW .. R.x+150+MW. Each data row shows the
   // side (AB/BC…, centred, no header) at the left, then the direction value right-
   // justified; the "° ' \"" units are right-justified too.
-  const cDirX = R.x + 70
+  const cDirX = R.x + 70 + MW
   const ctrDir = { width: 80, align: 'center' }
   // A divider (dirSplitX) separates the side labels (left) from the direction values.
   const dirSplitX = cDirX + 24
   const dirSide = { width: 22, align: 'center' }    // side label at the left of DIRECTIONS (no header)
   // Degree/minute/second sub-columns: each unit symbol (° ' ") sits directly over its
-  // value column. Boxes span R.x+97 .. R.x+147 (3pt clear of both DIRECTIONS dividers).
-  const oDeg = { width: 22, align: 'center' }, xDeg = R.x + 97
-  const oMin = { width: 14, align: 'center' }, xMin = R.x + 119
-  const oSec = { width: 14, align: 'center' }, xSec = R.x + 133
-  // Vertex-letter column spans the dividers at R.x+150 .. R.x+193; centre its letters.
-  const cLetX = R.x + 150
-  const ctrLet = { width: 43, align: 'center' }
+  // value column. Boxes span R.x+97+MW .. R.x+147+MW (3pt clear of both DIRECTIONS dividers).
+  const oDeg = { width: 22, align: 'center' }, xDeg = R.x + 97 + MW
+  const oMin = { width: 14, align: 'center' }, xMin = R.x + 119 + MW
+  const oSec = { width: 14, align: 'center' }, xSec = R.x + 133 + MW
+  // Vertex-letter column spans the dividers at R.x+150+MW .. R.x+193; centre its letters.
+  const cLetX = R.x + 150 + MW
+  const ctrLet = { width: 43 - MW, align: 'center' }
   // SIDES side-label sub-column: centre AB/BC/CD/DA in a fixed narrow band (kept
   // independent of cMetres so the divider can sit clear of the "SIDES" label).
   const ctrSide = { width: 30, align: 'center' }
-  // METRES (distances) sub-column spans the dividers at R.x+32 .. R.x+70; it is a
+  // METRES (distances) sub-column spans the dividers at R.x+32 .. R.x+70+MW; it is a
   // top-row header (peer of SIDES/DIRECTIONS), centred, with centred values.
   const cMetresX = R.x + 32
-  const ctrMetres = { width: 38, align: 'center' }
+  const ctrMetres = { width: 38 + MW, align: 'center' }
 
   doc.save().font('Helvetica-Bold').fontSize(DIAGRAM_FONTS.tableHead).fillColor('#000')
   doc.text('SIDES', R.x + cSide, R.y, ctrSide)
@@ -186,7 +190,7 @@ function drawTable(doc, layout, table, loLabel, diagramSgNo = '') {
   const boxB = tableBottomY(R.y, rows)
   const hSep = R.y + TABLE_GEOM.sep // header/data separator (below the three header rows)
   // Group dividers, full height (the SIDES|METRES split is data-rows-only, below).
-  const verticals = [R.x + 70, R.x + 150, R.x + 193, layout.sgNoBox.x - 4]
+  const verticals = [R.x + 70 + MW, R.x + 150 + MW, R.x + 193, layout.sgNoBox.x - 4]
   doc.lineWidth(0.5).strokeColor('#000')
   for (const vx of verticals) doc.moveTo(vx, B.y).lineTo(vx, boxB).stroke()
   // Y|X divider — only through the value rows: the "Metres" coords sub-header

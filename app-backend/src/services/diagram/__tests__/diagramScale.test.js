@@ -54,7 +54,17 @@ describe('pickDiagramScale', () => {
     // 40 km is unplottable on a diagram; return the coarsest rung, not the
     // requested 1:500, which would run clean off the page.
     const huge = { widthM: 40000, heightM: 40000, minX: 0, maxX: 40000, minY: 0, maxY: 40000 }
-    expect(pickDiagramScale(huge, figure, '1:500').denom).toBe(25000)
+    expect(pickDiagramScale(huge, figure, '1:500').denom).toBe(75000)
+  })
+
+  test('goes past 1:25000 to the SI 727 scale that fits (Hertfordshire 525)', () => {
+    // 4.33 x 4.77 km in a 390 x 311 pt box: 491 x 543 pt at 1:25000, which ran off the sheet. SI 727 Reg 32(2)
+    // goes on to 1:30000 ... 1:75000; 1:40000 is still 347 pt tall, 1:50000 fits.
+    const herts = { widthM: 4325, heightM: 4767, minX: 0, maxX: 4767, minY: 0, maxY: 4325 }
+    const box = { x: 0, y: 0, width: 390, height: 311 }
+    const r = pickDiagramScale(herts, box, 'auto')
+    expect(r.denom).toBe(50000)
+    expect(makeTransform(herts, box, r.denom).overflows).toBe(false)
   })
 
   test('the figure never overruns the scale bar, whatever is requested', () => {

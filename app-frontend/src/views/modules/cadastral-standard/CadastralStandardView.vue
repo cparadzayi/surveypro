@@ -211,7 +211,7 @@
                     </div>
                     <div>
                       <div class="text-xs font-medium text-gray-600 mb-1">Survey Type</div>
-                      <div class="text-sm font-semibold text-gray-900">{{ workflowState.projectInfo.surveyType || 'Not set' }}</div>
+                      <div class="text-sm font-semibold text-gray-900">{{ surveyTypeLabel(workflowState.projectInfo.surveyType) || 'Not set' }}</div>
                     </div>
                   </div>
                   <div class="mt-4 pt-4 border-t border-blue-200">
@@ -1416,6 +1416,7 @@ import { ref, computed, reactive, provide, toRaw, markRaw, watch } from 'vue';
 import { confirmDiscardUnsaved, markSaved } from '@/composables/useUnsavedWork';
 import api from '../../../services/api';
 import { issuedSrNumber } from '../../../utils/srNumber';
+import { surveyTypeLabel } from '../../../utils/surveyTypes';
 // import CadastralCSVImport from '../../../components/cadastral/CadastralCSVImport.vue';
 import type { CadastralWorkflowState, CadastralPoint } from '../../../types/cadastral';
 import { validateAndParseCSV } from '../../../utils/cadastral-csv';

@@ -125,22 +125,28 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               Survey Type <span class="text-red-500">*</span>
             </label>
-            <select 
+            <!-- Chosen in Project Setup and stated here as it is there (utils/surveyTypes.ts). Only a
+                 project whose setup has no type of the list may choose one here. -->
+            <div
+              v-if="projectSurveyTypeSet"
+              class="w-full px-3 py-2 border border-gray-200 bg-gray-50 rounded-md text-gray-900"
+            >
+              {{ surveyTypeLabel(reportData.purpose.type) }}
+            </div>
+            <select
+              v-else
               v-model="reportData.purpose.type"
               @change="onSurveyTypeChange"
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
             >
               <option value="">Select survey type...</option>
-              <option value="mining-lease">Mining Lease</option>
-              <option value="subdivision">Subdivision (General)</option>
-              <option value="state-land">Subdivision of State Land</option>
-              <option value="municipal-land">Subdivision of Municipal Land</option>
-              <option value="private-land">Subdivision of Private Land</option>
-              <option value="amended-title">Amended Title</option>
-              <option value="servitude">Servitude</option>
-              <option value="replacement">Replacement of Beacons</option>
-              <option value="other">Others</option>
+              <option v-for="t in SURVEY_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
             </select>
+            <p class="mt-1 text-xs text-gray-500">
+              {{ projectSurveyTypeSet
+                ? 'From Project Setup. To change it, change the survey type there.'
+                : 'Project Setup has no survey type for this project: set it there so every document states the same.' }}
+            </p>
           </div>
           
           <div>
@@ -507,6 +513,7 @@ import { localControlFrom } from '../../../utils/siteCalibration'
 import { officialControlKindByName } from '../../../utils/beaconStatus'
 import { mergeControlNames, type ControlName } from '../../../utils/reportControl'
 import { issuedSrNumber, withIssuedSrNumber, srFileStem } from '../../../utils/srNumber'
+import { SURVEY_TYPES, surveyTypeLabel, isSurveyType, reportSurveyType } from '../../../utils/surveyTypes'
 
 /** The S.R. number saved with the project (office numbers), read fresh; '' when none or unreadable. */
 async function savedProjectSrNumber(): Promise<string> {
@@ -617,6 +624,16 @@ const beaconCount = computed(() => reportData.value.beacons?.length || 0)
 // (letter of instruction reference, planning authority approval reference).
 const referenceLabel = computed(() => purposeReferenceFieldLabel(reportData.value.purpose.type))
 
+// The survey type is Project Setup's: the report states it and does not keep its own choice (utils/surveyTypes.ts).
+const projectSurveyTypeSet = computed(() => isSurveyType(workflowState.projectInfo?.surveyType))
+function takeProjectSurveyType() {
+  const type = reportSurveyType(workflowState.projectInfo?.surveyType, reportData.value.purpose?.type)
+  if (!reportData.value.purpose) reportData.value.purpose = { type, reference: '' }
+  else reportData.value.purpose.type = type
+}
+// The project's details may arrive after the screen opens.
+watch(() => workflowState.projectInfo?.surveyType, takeProjectSurveyType)
+
 const isFormValid = computed(() => {
   return (
     reportData.value.purpose.type !== '' &&
@@ -646,6 +663,7 @@ onMounted(async () => {
       controlPointNamesInput.value = reportData.value.surveyBasis.controlPointNames.join(', ')
     }
   }
+  takeProjectSurveyType()
 
   // Merge the selected control into "Survey Based On" (trig stations and official control points), keeping
   // what is already written: "Trigonometrical beacons 176/P (Kenyani) ..." without retyping the numbers.

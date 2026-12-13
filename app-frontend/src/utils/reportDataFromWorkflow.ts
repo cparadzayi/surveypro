@@ -10,18 +10,22 @@
  */
 
 import type { ReportOnSurveyData } from '../types/cadastral';
+import { withProjectSurveyType } from './surveyTypes';
 
-/** Pull the report data out of whichever workflow shape was passed in. */
+/**
+ * Pull the report data out of whichever workflow shape was passed in. The purpose's survey type is
+ * Project Setup's (`projectSurveyType`) when that is one of the list, whatever the report saved
+ * (utils/surveyTypes.ts), so the record states the type the project was set up with.
+ */
 export function buildReportDataFromWorkflow(
-  workflowState: any
+  workflowState: any,
+  projectSurveyType?: string | null
 ): ReportOnSurveyData | null {
   if (!workflowState) return null;
 
-  const inMemory = workflowState.reportOnSurvey;
-  if (inMemory) return inMemory as ReportOnSurveyData;
-
-  const persisted = workflowState.step_data?.['report-on-survey']?.report_data;
-  if (persisted) return persisted as ReportOnSurveyData;
+  const report = workflowState.reportOnSurvey
+    ?? workflowState.step_data?.['report-on-survey']?.report_data;
+  if (report) return withProjectSurveyType(report as ReportOnSurveyData, projectSurveyType);
 
   return null;
 }

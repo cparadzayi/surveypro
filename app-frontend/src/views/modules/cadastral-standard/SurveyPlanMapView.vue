@@ -5754,7 +5754,7 @@ async function generateComprehensivePDF() {
     // Rebuilt from the persisted workflow state (step_data['report-on-survey']).
     // The issued S.R. number goes into the Report on Survey and the Beacon Comparison as into the Co-ordinate List
     // (a number typed into the report itself still counts when the project has none).
-    const savedReport = buildReportDataFromWorkflow(workflowState)
+    const savedReport = buildReportDataFromWorkflow(workflowState, props.projectInfo?.surveyType)
     recordSrNumber = issuedSrNumber(recordSrNumber, savedReport?.srNumber)
     surveyorInfo.srNumber = recordSrNumber
     const reportData = withIssuedSrNumber(savedReport, recordSrNumber)

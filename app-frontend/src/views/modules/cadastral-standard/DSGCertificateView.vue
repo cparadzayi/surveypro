@@ -308,6 +308,7 @@ import { composeSurveySource } from '@/utils/planDesignation'
 import { loadSurveyStandNames } from '@/services/spatial'
 import { useRecordComposition } from '@/composables/useRecordComposition'
 import { certificationStatementsForComposition, composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
+import { reportSurveyType } from '@/utils/surveyTypes'
 
 const { workflowState, projectId, saveStepData } = useCadastralWorkflow()
 // Typed into the certificate and not yet saved to the project (generating the certificate saves it).
@@ -361,7 +362,8 @@ const isFormValid = computed(() => {
 })
 
 const surveyType = computed(() => {
-  return workflowState.reportOnSurvey?.purpose?.type || 'subdivision'
+  // Project Setup's type, as the Report on Survey states it (utils/surveyTypes.ts).
+  return reportSurveyType(workflowState.projectInfo?.surveyType, workflowState.reportOnSurvey?.purpose?.type) || 'subdivision'
 })
 
 // Initialize from workflow data

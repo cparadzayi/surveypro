@@ -8549,7 +8549,7 @@ async function exportAreaConsistencyPDF() {
     console.log('[MapLibre] 🎯 Using TWO-PASS generation for accurate cross-references...');
 
     // Both collated reports are rebuilt from workflow state at collation time.
-    const reportData = buildReportDataFromWorkflow(workflowState);
+    const reportData = buildReportDataFromWorkflow(workflowState, workflowState?.projectInfo?.surveyType);
     // Red flag, not a silent print: the tool's sample beacons once reached the Surveyor-General in a survey's place.
     const sampleProblem = sampleDataProblem(foundBeaconRows(reportData?.beacons), 'The Report on Survey');
     if (sampleProblem) throw new Error(sampleProblem);

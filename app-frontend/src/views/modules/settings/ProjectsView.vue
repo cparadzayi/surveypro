@@ -92,7 +92,7 @@
           </div>
           <div v-if="project.survey_type">
             <span class="font-medium text-gray-700">Type:</span>
-            <span class="ml-2 text-gray-900">{{ project.survey_type }}</span>
+            <span class="ml-2 text-gray-900">{{ surveyTypeLabel(project.survey_type) }}</span>
           </div>
           <div v-if="project.survey_date">
             <span class="font-medium text-gray-700">Date:</span>
@@ -172,12 +172,7 @@
                 class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Select type</option>
-                <option value="Cadastral">Cadastral</option>
-                <option value="Topographical">Topographical</option>
-                <option value="Engineering">Engineering</option>
-                <option value="Mining">Mining</option>
-                <option value="Boundary">Boundary</option>
-                <option value="Other">Other</option>
+                <option v-for="t in SURVEY_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
               </select>
             </div>
 
@@ -320,6 +315,7 @@
 import { ref, onMounted } from 'vue'
 import { useSurveyors, type SurveyProject } from '../../../composables/useSurveyors'
 import { formatDateDDMMYYYY } from '../../../utils/dateFormat'
+import { SURVEY_TYPES, surveyTypeLabel } from '../../../utils/surveyTypes'
 import DateInputDDMMYYYY from '../../../components/DateInputDDMMYYYY.vue'
 import ControlPointSelector from '../../../components/ControlPointSelector.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'

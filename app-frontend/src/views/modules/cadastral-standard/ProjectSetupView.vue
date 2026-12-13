@@ -145,17 +145,10 @@
                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               >
                 <option value="">Select survey type...</option>
-                <option value="subdivision">Subdivision</option>
-                <option value="mining-lease">Mining Lease</option>
-                <option value="state-land">State Land</option>
-                <option value="municipal-land">Municipal Land</option>
-                <option value="private-land">Private Land</option>
-                <option value="servitude">Servitude</option>
-                <option value="replacement">Replacement Diagram</option>
-                <option value="other">Other</option>
+                <option v-for="t in SURVEY_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
               </select>
               <p class="mt-1 text-sm text-gray-500">
-                Determines templates and ML predictions throughout the workflow
+                The purpose stated in the Report on Survey, and the templates of the later steps
               </p>
             </div>
             
@@ -531,6 +524,7 @@ import { notifyFailure, notifyWarning } from '@/composables/useNotifications'
 import { ref, computed, onMounted, watch } from 'vue'
 import api from '../../../services/api'
 import { toDateInputFormat } from '@/utils/dateFormat'
+import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'

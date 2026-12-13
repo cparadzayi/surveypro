@@ -991,7 +991,7 @@ function drawStatement(doc, layout, geometry, metadata) {
   const area = formatDiagramArea(geometry.area)
   // Name the SELECTED parcel (subject). A bare stand number is expanded to
   // "STAND <n> <locality>" using the project designation's locality suffix.
-  const designation = resolveStatementDesignation(geometry.designation, geometry.stand, metadata.designation)
+  const designation = resolveStatementDesignation(geometry.designation, geometry.stand, metadata.designation, metadata.parentProperty)
   // The parent clause is appended by statementDesignation, which drops any
   // duplicate "… of <parent>" already present in the designation.
   const desigText = placeCase(statementDesignation(designation, metadata.parentProperty))

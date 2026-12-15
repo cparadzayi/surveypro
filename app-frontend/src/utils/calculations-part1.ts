@@ -9,6 +9,7 @@ import { formatDateDDMMYYYY } from './dateFormat'
 import type { ConnectingDataRow } from '../views/modules/cadastral-standard/connections'
 import type { AlignmentResult } from '../../../app-shared/beaconAlignment'
 import type { MostProbableResult67 } from '../../../app-shared/coordinateComparison67'
+import { withStandWord } from '../../../app-shared/standSubject'
 import { bankersRound } from './dms'
 import { loSystemPhrase } from './reportOnSurveyNarrativeGenerator'
 
@@ -1057,7 +1058,7 @@ export class CalculationsPart1Generator {
       for (const r of rows.slice(start, start + perPage)) {
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(10);
-        pdf.text(`Stand ${r.stand}: ${r.fromBeacon} to ${r.toBeacon}`, left, y);
+        pdf.text(`${withStandWord(r.stand)}: ${r.fromBeacon} to ${r.toBeacon}`, left, y);
 
         pdf.setFont('helvetica', 'normal');
         pdf.setFontSize(9);

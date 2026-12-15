@@ -544,6 +544,7 @@ import type { PartyWallRow } from '@/utils/fieldBookPagination'
 import { makeConnection, upsertConnection, dismissConnection, autoConnections, mergeConnections, connectingDataRows, distanceBetween, bearingSouthBetween, formatBearingDMS, toLoPoint, vertexBeaconNames, type Connection, type StoredConnection, type LoPoint, type ConnectingDataRow } from './connections'
 import { isRemainderParcel } from '@/utils/designationParcels'
 import { beaconAlignment, describeAlignment, type AlignmentResult } from '../../../../../app-shared/beaconAlignment'
+import { withStandWord } from '../../../../../app-shared/standSubject'
 import { comparisonMethodAnnexurePDF } from '@/utils/beaconComparisonSection'
 import { issuedSrNumber, withIssuedSrNumber } from '@/utils/srNumber'
 import { sampleDataProblem, foundBeaconRows } from '@/utils/sampleBeacons'
@@ -834,7 +835,7 @@ const selectedDiagramStand = computed(() => {
 })
 // "Outside Figure" or "Outside Figure Sheet 2" when the selected subject is one sheet's figure.
 const selectedSubjectName = computed(() => {
-  if (selectedDiagramStand.value) return `Stand ${selectedDiagramStand.value}`
+  if (selectedDiagramStand.value) return withStandWord(selectedDiagramStand.value)
   return sheetSubjects.value.find(s => s.id === String(selectedDiagramParcelId.value))?.label ?? 'Outside Figure'
 })
 
@@ -852,7 +853,7 @@ const boundarySummary = computed(() => {
   const split = sheetSubjects.value.length > 0
   const subjects: Array<{ id: string | number; label: string }> = parcels.value
     .filter((p: any) => !(split && of && p.id === of.id))
-    .map((p: any) => ({ id: p.id, label: p.id === of?.id ? 'Outside Figure' : (p.stand ? `Stand ${p.stand}` : (p.designation || `#${p.id}`)) }))
+    .map((p: any) => ({ id: p.id, label: p.id === of?.id ? 'Outside Figure' : (p.stand ? withStandWord(p.stand) : (p.designation || `#${p.id}`)) }))
   for (const s of sheetSubjects.value) subjects.push({ id: s.id, label: s.label })
   return summariseBoundaries(sideAnnotationsBySubject.value, subjects)
 })
@@ -2371,7 +2372,7 @@ function updateSubjectLabelLayer(selectedId: string | number | null) {
   }
   const isOutsideFig = subj.id === getOutsideFigureParcel()?.id
   const el = document.createElement('div')
-  el.textContent = subj.isSheetFigure ? subj.designation : isOutsideFig || !subj.stand ? 'Outside Figure' : `Stand ${subj.stand}`
+  el.textContent = subj.isSheetFigure ? subj.designation : isOutsideFig || !subj.stand ? 'Outside Figure' : withStandWord(subj.stand)
   el.title = 'Click to select · drag to move · rotate with the slider in the panel'
   Object.assign(el.style, {
     font: '700 16px/1.2 system-ui, sans-serif', color: '#1d4ed8', padding: '2px 6px',
@@ -4945,7 +4946,7 @@ async function recordPlans(signal: AbortSignal): Promise<{ plans: { label: strin
         let result = await generateVectorGeoPDF(payload, { signal })
         if (result.suggestedScale) result = await generateVectorGeoPDF({ ...payload, scale: result.suggestedScale }, { signal })
         plans.push({ label: `Diagram of stand ${stand}`, blob: result.blob })
-        for (const w of result.warnings ?? []) warnings.push(`Stand ${stand}: ${w}`)
+        for (const w of result.warnings ?? []) warnings.push(`${withStandWord(stand)}: ${w}`)
       }
     }
 
@@ -5045,7 +5046,7 @@ async function redrawOutdatedDiagrams() {
           blobs.pdf = result.blob
           usedScale = result.usedScale || undefined
           usedSheetSize = result.usedSheetSize || undefined
-          for (const w of result.warnings ?? []) warnings.push(`Stand ${stand}: ${w}`)
+          for (const w of result.warnings ?? []) warnings.push(`${withStandWord(stand)}: ${w}`)
         }
         const dxfPayload = { ...payload, scale: usedScale || payload.scale, sheetSize: usedSheetSize || payload.sheetSize }
         if (formats.has('dxf')) blobs.dxf = (await generateDXF(dxfPayload, { includeGpkg: false, signal: abort.signal })).blob
@@ -5067,7 +5068,7 @@ async function redrawOutdatedDiagrams() {
         }
       } catch (e: any) {
         if (isCancelled(e)) break
-        failed.push(`Stand ${stand}: ${describeError(e, 'the diagram could not be drawn').message}`)
+        failed.push(`${withStandWord(stand)}: ${describeError(e, 'the diagram could not be drawn').message}`)
       }
     }
   } finally {

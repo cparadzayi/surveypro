@@ -16,6 +16,7 @@ import {
   generalPlanMarginFooter,
 } from "../utils/si727Constants.js";
 import BLOCKS from "../../../app-shared/block-definitions.js";
+import { parcelsOfLand, withStandWord } from "../../../app-shared/standSubject.js";
 import { northArrowForPlanMm } from "./diagram/diagramLayout.js";
 import { selectTickGrid, formatTickLabel, spansBothAxes, gridNodesForInterval, tickRungLadder } from "../../../app-shared/tickMarks.js";
 import { figurePortionWording, figureVideText, scheduleHeaderScale, scheduleHeaderBandPt, computeScheduleColumnWidths, layoutScheduleColumnsFixedStandArea, SCHEDULE_TARGET_WIDTH_PT, edgeDistanceMetres, classifyBeaconGroups, resolveLoSystem, planScheduleSplit } from "../../../app-shared/block-definitions.js";
@@ -4945,8 +4946,8 @@ function _buildTitleBlockTexts(metadata, outsideFigureData, parcels, sheetInfo, 
   let designation;
   if (dynamicStandList) {
     designation = designationTownship
-      ? placeCase(`Stands ${dynamicStandList} ${designationTownship}`)
-      : placeCase(`Stands ${dynamicStandList}`);
+      ? placeCase(parcelsOfLand(dynamicStandList, designationTownship, 'Stands'))
+      : placeCase(withStandWord(dynamicStandList, 'Stands'));
   } else {
     const rawDesig = (metadata.designation || "").trim();
     designation = placeCase(rawDesig || designationTownship);
@@ -5039,7 +5040,7 @@ function calculateTitleBlockWidth(
   const rawSurveyOfW = (metadata.surveyOf || metadata.township || "").trim();
   const townshipDescW = rawSurveyOfW.replace(/^Stands?\s+[\d,\s\-–]+/i, "").trim();
   const designation = dynamicStandListW
-    ? placeCase(townshipDescW ? `Stands ${dynamicStandListW} ${townshipDescW}` : `Stands ${dynamicStandListW}`)
+    ? placeCase(townshipDescW ? parcelsOfLand(dynamicStandListW, townshipDescW, 'Stands') : withStandWord(dynamicStandListW, 'Stands'))
     : placeCase(metadata.designation);
 
   doc.save();
@@ -5285,8 +5286,8 @@ function drawTitleBlock(
   let designation;
   if (dynamicStandList) {
     designation = townshipDescription
-      ? placeCase(`Stands ${dynamicStandList} ${townshipDescription}`)
-      : placeCase(`Stands ${dynamicStandList}`);
+      ? placeCase(parcelsOfLand(dynamicStandList, townshipDescription, 'Stands'))
+      : placeCase(withStandWord(dynamicStandList, 'Stands'));
   } else {
     // Fallback: use the full user-supplied designation as-is (also strip " of ..." suffix)
     const rawDesig = (metadata.designation || "").trim();

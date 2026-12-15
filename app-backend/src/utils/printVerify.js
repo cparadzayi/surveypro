@@ -12,6 +12,7 @@
 import { bankersRound } from './zim-geo.js'
 import { describeAlignment } from '../../../app-shared/beaconAlignment.js'
 import { sideBearing } from '../../../app-shared/straightLine.js'
+import { withStandWord } from '../../../app-shared/standSubject.js'
 
 /** Names the template and sample data use. They are never a real beacon. */
 const TEMPLATE_NAME = /^BM\s?\d{3}$/i
@@ -48,13 +49,13 @@ export function allowedFigures(points) {
 
 /**
  * The connections the record's Calculations print ("Connecting data"): each is headed
- * "Stand 403: SD2 to 87C" and closes with "Direction 224 53 07  Distance 59.32 m".
+ * "Stand 403: SD2 to 87C" ("LOT B: R1 to FSB" for a parcel that is not a stand) and closes with "Direction 224 53 07  Distance 59.32 m".
  */
 export function printedConnections(text) {
   const lines = String(text ?? '').split('\n')
   const out = []
   for (let i = 0; i < lines.length; i++) {
-    const head = lines[i].trim().match(/^Stand\s+(\S+):\s+(\S+)\s+to\s+(\S+)$/)
+    const head = lines[i].trim().match(/^(?:Stand\s+)?(\S[^:]*):\s+(\S+)\s+to\s+(\S+)$/)
     if (!head) continue
     for (let k = i + 1; k < Math.min(i + 6, lines.length); k++) {
       const d = lines[k].match(/Direction\s+(\d+)\s+(\d+)\s+(\d+)\s+Distance\s+(\d+(?:\.\d+)?)\s*m/)
@@ -203,7 +204,7 @@ export function verifyPrinted({
   for (const c of connections) {
     const a = byName.get(c.from), b = byName.get(c.to)
     if (!a || !b) {
-      warn('CONNECTION_UNKNOWN_BEACON', `Stand ${c.stand}: the connection ${c.from} to ${c.to} names a beacon with no co-ordinate in the survey`)
+      warn('CONNECTION_UNKNOWN_BEACON', `${withStandWord(c.stand)}: the connection ${c.from} to ${c.to} names a beacon with no co-ordinate in the survey`)
       continue
     }
     const figs = connectionFigures(a, b, [...byName.values()])
@@ -211,11 +212,11 @@ export function verifyPrinted({
     expected.push({ ...c, allowed })
     if (c.distance == null) continue   // given, not printed here
     if (!allowed.some((d) => Math.abs(d - c.distance) < 0.0005)) {
-      err('CONNECTION_DISTANCE_MISMATCH', `Stand ${c.stand}: Connecting data prints ${c.from} to ${c.to} as ${c.distance.toFixed(2)} m, but the co-ordinates give ${allowed.map((d) => d.toFixed(2)).join(' / ')} m`)
+      err('CONNECTION_DISTANCE_MISMATCH', `${withStandWord(c.stand)}: Connecting data prints ${c.from} to ${c.to} as ${c.distance.toFixed(2)} m, but the co-ordinates give ${allowed.map((d) => d.toFixed(2)).join(' / ')} m`)
     }
     if (!figs.some((f) => Math.abs(f.directionSec - c.directionSec) <= 1.5)) {
       const dms = (s) => { const r = Math.round(s); return `${Math.floor(r / 3600)} ${String(Math.floor(r % 3600 / 60)).padStart(2, '0')} ${String(r % 60).padStart(2, '0')}` }
-      err('CONNECTION_DIRECTION_MISMATCH', `Stand ${c.stand}: Connecting data prints ${c.from} to ${c.to} at ${dms(c.directionSec)}, but the co-ordinates give ${dms(figs[0].directionSec)}`)
+      err('CONNECTION_DIRECTION_MISMATCH', `${withStandWord(c.stand)}: Connecting data prints ${c.from} to ${c.to} at ${dms(c.directionSec)}, but the co-ordinates give ${dms(figs[0].directionSec)}`)
     }
   }
   if (/DEDUCTIONS FROM THIS DIAGRAM/i.test(doc) && expected.length) {
@@ -233,7 +234,7 @@ export function verifyPrinted({
     if (printed.length) {
       for (const e of expected) {
         if (!lettered.some((v) => e.allowed.some((d) => Math.abs(d - v) < 0.0005))) {
-          warn('CONNECTION_NOT_LETTERED', `Stand ${e.stand}: the connection ${e.from} to ${e.to} (${e.allowed[0].toFixed(2)} m) is not lettered on any diagram`)
+          warn('CONNECTION_NOT_LETTERED', `${withStandWord(e.stand)}: the connection ${e.from} to ${e.to} (${e.allowed[0].toFixed(2)} m) is not lettered on any diagram`)
         }
       }
     }

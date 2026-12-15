@@ -1,4 +1,5 @@
 import { placeCase } from '../../../app-shared/placeCase';
+import { isNamedLand, parcelsOfLand } from '../../../app-shared/standSubject';
 /**
  * Builds the lodgement cover-letter subject. Unlike the general-plan title
  * wording (which clips the " of ..." clause) this keeps the full township
@@ -7,12 +8,6 @@ import { placeCase } from '../../../app-shared/placeCase';
  */
 
 /** Compress stand names into "a - b, c" ranges. Port of the backend formatStandRanges. */
-/** "Stand" for one stand, "Stands" for a range or a list: a single parcel is named in the singular
- *  ("STAND 973 SHURUGWI TOWNSHIP", not "STANDS 973 ..."). Takes formatStandRanges' output. */
-export function standWord(ranges: string): 'Stand' | 'Stands' {
-  return /,| - /.test(ranges) ? 'Stands' : 'Stand';
-}
-
 export function formatStandRanges(standNames: string[]): string {
   if (!standNames || standNames.length === 0) return '';
 
@@ -64,7 +59,7 @@ export function buildPlanDesignation(standNames: string[], surveyOf: string): st
   const ranges = formatStandRanges(standNames);
   const township = townshipPhrase(surveyOf);
   let out: string;
-  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
+  if (ranges) out = parcelsOfLand(ranges, township);
   else if (township) out = township;
   else return '';
   return out.toUpperCase();
@@ -109,7 +104,7 @@ export function designationPhrase(surveyOf: string, standNames: string[] = []): 
   const ranges = formatStandRanges(standNames);
   const township = extractTownship(surveyOf);
   let out: string;
-  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
+  if (ranges) out = parcelsOfLand(ranges, township);
   else out = normalizeDesignation(surveyOf);
   return out ? out.toUpperCase() : '';
 }
@@ -127,7 +122,7 @@ export function fullDesignationPhrase(surveyOf: string, standNames: string[] = [
   const ranges = formatStandRanges(standNames);
   const township = townshipPhrase(surveyOf);
   let out: string;
-  if (ranges) out = township ? `${standWord(ranges)} ${ranges} ${township}` : `${standWord(ranges)} ${ranges}`;
+  if (ranges) out = parcelsOfLand(ranges, township);
   else out = normalizeDesignation(surveyOf);
   return out ? out.toUpperCase() : '';
 }
@@ -174,6 +169,11 @@ function compactStandRanges(standNames: string[]): string[] {
   return parts;
 }
 
+/** The report's subject: "Stand" for a single range, "Stands" for several; a lot or a remainder by itself. */
+function reportStands(ranges: string[], land = ''): string {
+  return parcelsOfLand(ranges.join(', '), land, ranges.filter((r) => !isNamedLand(r)).length > 1 ? 'Stands' : 'Stand');
+}
+
 export interface ReportSurveyOfInput {
   /** Stand names of the surveyed parcels. */
   standNames?: string[];
@@ -206,14 +206,12 @@ export function composeReportSurveyOf(input: ReportSurveyOfInput): string {
   if (t) {
     const phrase = p ? `${t} of ${p}` : t;
     if (ranges.length > 0) {
-      const subject = ranges.length === 1 ? 'Stand' : 'Stands';
-      out = `${subject} ${ranges.join(', ')} ${phrase}`;
+      out = reportStands(ranges, phrase);
     } else {
       out = phrase;
     }
   } else if (ranges.length > 0) {
-    const subject = ranges.length === 1 ? 'Stand' : 'Stands';
-    out = `${subject} ${ranges.join(', ')}`;
+    out = reportStands(ranges);
   } else {
     return normalizeDesignation(String(input.fallbackSurveyOf || '').trim());
   }

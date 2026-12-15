@@ -1,3 +1,5 @@
+import { withStandWord } from '../../../../app-shared/standSubject'
+
 export interface ParcelOption {
   id: string | number
   stand?: string | number | null
@@ -57,7 +59,7 @@ export function nextHighlightIndex(current: number, length: number, direction: 1
 export function labelForOption(option: ParcelOption): { primary: string; secondary: string } {
   const stand = option.stand == null ? '' : String(option.stand).trim()
   const designation = (option.designation ?? '').trim()
-  const primary = stand ? `Stand ${stand}` : (designation || `#${option.id}`)
+  const primary = stand ? withStandWord(stand) : (designation || `#${option.id}`)
   const parts: string[] = []
   if (stand && designation) parts.push(designation)  // designation is primary when no stand
   if (option.areaM2 != null && Number.isFinite(option.areaM2)) {

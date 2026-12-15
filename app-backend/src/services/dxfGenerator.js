@@ -36,6 +36,7 @@ import {
   figurePortionWording,
   figureVideText,
 } from '../../../app-shared/block-definitions.js'
+import { parcelsOfLand } from '../../../app-shared/standSubject.js';
 import { scaleBarLayout } from '../../../app-shared/scaleBar.js';
 import { SHEET_ORDER, MAX_SHEET_UP_ATTEMPTS, nextSheetUp } from '../../../app-shared/sheetEscalation.js';
 import { SI727_GENERAL_PLAN_SHEET_SIZES, sheetContentMm } from '../../../app-shared/si727SheetSizes.js';
@@ -299,7 +300,7 @@ export function formatPlanDesignation(metadata, surveyedParcels) {
   const fullTownshipDesc = hasInlineParent
     ? townshipDesc
     : (parentProp ? `${townshipDesc} OF ${parentProp}`.trim() : townshipDesc)
-  if (standRange && fullTownshipDesc) return `Stands ${standRange} ${fullTownshipDesc}`.toUpperCase()
+  if (standRange && fullTownshipDesc) return parcelsOfLand(standRange, fullTownshipDesc, 'Stands').toUpperCase()
   const fallback = (metadata?.surveyOf || metadata?.designation || '').trim()
   return (fallback && parentProp && !/\s+of\s+/i.test(fallback) ? `${fallback} OF ${parentProp}` : fallback).trim().toUpperCase()
 }

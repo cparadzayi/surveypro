@@ -3,6 +3,7 @@ import { parseBeaconStatus } from '@/utils/beaconStatus'
 import { insetScaleToFit } from '../../../../../app-shared/insetScales'
 import { isReferenceMarkName } from '../../../../../app-shared/beaconName'
 import { displayTrigName } from '../../../../../app-shared/trigName'
+import { isNamedLand, withStandWord } from '../../../../../app-shared/standSubject'
 import { designationPhrase, formatStandRanges } from '@/utils/planDesignation'
 import { isRemainderParcel } from '@/utils/designationParcels'
 /**
@@ -1387,7 +1388,7 @@ export function buildWorkingPlanSpec(
   if (general && generalRing) {
     for (const n of generalRing) if (!seen.has(n)) { seen.add(n); used.push(n) }
     const ranges = formatStandRanges(standNames)
-    parcels.push({ label: ranges ? `${standNames.length === 1 ? 'STAND' : 'STANDS'} ${ranges}` : 'STANDS', ring: generalRing })
+    parcels.push({ label: ranges ? withStandWord(ranges, standNames.filter(n => !isNamedLand(n)).length === 1 ? 'STAND' : 'STANDS') : 'STANDS', ring: generalRing })
   }
   // A stand's corner stays off a General Plan's working plan, EXCEPT where it stands on the split line: the cut
   // runs down boundaries between stands (889A-890C), and the sheet has to show the marks it runs through.
@@ -1492,7 +1493,7 @@ export function buildWorkingPlanSpec(
       ...(general && (ctx.sheets?.length ?? 0) > 1 ? {
         sheets: [...ctx.sheets!].sort((a, b) => a.sheetNumber - b.sheetNumber).map(sh => ({
           number: sh.sheetNumber,
-          stands: `${sh.stands.length === 1 ? 'STAND' : 'STANDS'} ${formatStandRanges(sh.stands)}`,
+          stands: withStandWord(formatStandRanges(sh.stands), sh.stands.filter(n => !isNamedLand(n)).length === 1 ? 'STAND' : 'STANDS'),
           polygon: sh.ring.map(p => ({ X: p.x, Y: p.y })),
         })),
         splitLines: (ctx.cuts ?? []).filter(c => c.length >= 2).map(c => c.map(p => ({ X: p.x, Y: p.y }))),

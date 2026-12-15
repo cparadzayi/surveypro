@@ -7,6 +7,7 @@
 
 import type { RecordComposition } from '@/utils/recordComposition'
 import { composeReportSurveyOf } from '@/utils/planDesignation'
+import { isNamedLand } from '../../../app-shared/standSubject'
 import type { ReportSurveyOfInput } from '@/utils/planDesignation'
 
 export interface DSGCertificatePattern {
@@ -470,11 +471,13 @@ export function composeCertificateSurveyOf(
   const standCount = new Set(
     (input.standNames || []).map((n) => String(n).trim()).filter((n) => n !== '')
   ).size
+  // A lot or a remainder is not a stand, and does not make one stand plural.
+  const plainStands = new Set((input.standNames || []).map((n) => String(n).trim()).filter((n) => n && !isNamedLand(n))).size
   const composed = composeReportSurveyOf(input)
   if (standCount === 0) return composed
 
   const district = String(input.district || '').trim().replace(/\s+/g, ' ')
-  let out = composed.replace(/^(Stand|Stands)\b/, () => (standCount === 1 ? 'STAND' : 'STANDS'))
+  let out = composed.replace(/^(Stand|Stands)\b/, () => (plainStands === 1 ? 'STAND' : 'STANDS'))
 
   // DSG/1/96 closes the designation with the district instead of the
   // "… being a portion"-style clause the Report on Survey appends, and prints

@@ -166,3 +166,12 @@ ${calcs.replace('224 53 00', '224 53 07')}`, points: conPoints })
     expect(codes(f, 'warning')).toContain('POINT_NOT_PRINTED')
   })
 })
+
+describe('connecting data of a parcel that is not a stand', () => {
+  test('a lot is headed by its own name and is still read (and the older "Stand LOT B" heading)', () => {
+    const row = '\n  R1\n  FSB\n  Direction 224 56 00  Distance 2303.81 m'
+    expect(printedConnections(`LOT B: R1 to FSB${row}`)).toMatchObject([{ stand: 'LOT B', from: 'R1', to: 'FSB', distance: 2303.81 }])
+    expect(printedConnections(`Stand LOT B: R1 to FSB${row}`)).toMatchObject([{ stand: 'LOT B' }])
+    expect(printedConnections(`Stand 403: SD2 to 87C${row}`)).toMatchObject([{ stand: '403' }])
+  })
+})

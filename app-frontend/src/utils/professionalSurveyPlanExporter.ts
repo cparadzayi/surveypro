@@ -7,7 +7,7 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { formatAreaM2 } from './areaFormatting'
-import { standWord } from './planDesignation'
+import { parcelsOfLand } from '../../../app-shared/standSubject'
 
 export interface SurveyPlanData {
   projectId: number
@@ -576,7 +576,7 @@ function drawTitleBlock(pdf: jsPDF, data: SurveyPlanData, area: any) {
   const rawSurveyOf = (data.projectInfo.surveyOf || '').trim()
   const surveyOf = rawSurveyOf.replace(/^Stands?\s+[\d,\s\-–]+/i, '').trim()
   const designation = (dynamicStandList
-    ? (surveyOf ? `${standWord(dynamicStandList)} ${dynamicStandList} ${surveyOf}` : `${standWord(dynamicStandList)} ${dynamicStandList}`)
+    ? parcelsOfLand(dynamicStandList, surveyOf)
     : (data.projectInfo.designation || '').trim()).toUpperCase()
   const maxWidth = Math.max(10, area.width * 0.92)
   const designationLines = pdf.splitTextToSize(designation, maxWidth)

@@ -71,7 +71,7 @@
             </div>
             <div v-if="selectedParcel" class="space-y-3">
     <h3 class="bnd-h3">
-      Boundaries of {{ selectedParcel.isSheetFigure ? selectedParcel.designation : `Stand ${selectedParcel.stand}` }}
+      Boundaries of {{ selectedParcel.isSheetFigure ? selectedParcel.designation : withStandWord(selectedParcel.stand) }}
     </h3>
 
     <div v-if="!sides.length" class="text-sm text-gray-500">
@@ -381,6 +381,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, nextTick, watch } from 'vue'
+import { withStandWord } from '../../../../../app-shared/standSubject'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { capeLoArrayToWGS84, capeLoToWGS84, calculateWGS84Bounds, type CapeLoPoint } from '@/utils/coordinateTransform'
@@ -977,7 +978,7 @@ function subjectLabel(id: string | number): string {
   const p = parcels.value.find((x: any) => String(x.id) === String(id))
   if (!p) return String(id)
   if (p.id === findOutsideFigureParcel(parcels.value)?.id) return 'Outside Figure'
-  return p.stand ? `Stand ${p.stand}` : (p.designation || `#${p.id}`)
+  return p.stand ? withStandWord(p.stand) : (p.designation || `#${p.id}`)
 }
 
 function zoomSoon() { nextTick(zoomToSelected) }

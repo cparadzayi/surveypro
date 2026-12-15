@@ -1497,6 +1497,18 @@ describe('buildWorkingPlanSpec — remainder boundary', () => {
     expect(skippedParcels).toEqual([])
   })
 
+  it('does not letter a drawn parcel as a neighbour of itself (Hertfordshire 525: "Lot B /")', () => {
+    const tag = (side: string, label: string) => ({ side, role: 'contiguous', label })
+    const built = withRemainder({ sideAnnotations: {
+      99: [tag('DA', 'Lot B /'), tag('BC', 'Lot B /'), tag('AB', 'Railway Strip')],
+    } })
+    built.parcels![0].stand = 'LOT B'
+    const texts = (buildWorkingPlanSpec(built).spec.notes ?? []).map(n => n.text)
+    expect(texts).toContain('Railway Strip')
+    // the tag on the shared side is dropped; one on a side away from Lot B is another property of that name
+    expect(texts.filter(t => t === 'Lot B /')).toHaveLength(1)
+  })
+
   it('emits nothing when the project has no remainder', () => {
     const { spec } = buildWorkingPlanSpec(ctx())
     expect(spec.remainderBoundary).toBeUndefined()

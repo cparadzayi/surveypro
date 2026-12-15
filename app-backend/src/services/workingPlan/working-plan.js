@@ -1686,10 +1686,59 @@ const crowded = crowdedClusters(
     const out = th * 0.8 + mm(1.5);
     return { mid: [mx, my], g: { e: mx + nx * out, n: my + ny * out } };
   };
+  /** The places a neighbour's name may take, nearest first, and the middle of the side it names. */
+  const noteSteps = (t, th) => {
+    // A neighbour holding one stretch of a side several share (spec.notes[].piece, from the base): it is named
+    // square off the middle of its own stretch, outward from the stand, not from the whole side's middle.
+    let g = loToGround(t), pieceMid = null;
+    if (t.piece) ({ mid: pieceMid, g } = pieceStart(t, th));
+    // Step outward from the figure until the name is clear of the grid, the
+    // beacons, their labels AND the boundaries. Drawn AFTER the grid
+    // deliberately: the coordinate framework is the more important of the two,
+    // and a neighbour's name can move. A crowded sheet still letters the
+    // neighbour rather than dropping it -- at the emptiest of the steps.
+    // A name that knows its side steps straight out from that side's middle (the spec set it there); one that
+    // does not, out from the figure's centre. From the figure's centre, 1344 of SR 237, on a 7 m side low on the
+    // figure, was stepped down past the 1344/1345 offshoot into 1345.
+    const sa = t.side && byName.has(t.side.from) && byName.has(t.side.to) ? G(t.side.from) : null;
+    const sb = sa ? G(t.side.to) : null;
+    const mid = pieceMid ?? (sa ? [(sa.e + sb.e) / 2, (sa.n + sb.n) / 2] : null);
+    let dx = g.e - figCx, dy = g.n - figCy;
+    if (mid && Math.hypot(g.e - mid[0], g.n - mid[1]) > 0) { dx = g.e - mid[0]; dy = g.n - mid[1]; }
+    const len = Math.hypot(dx, dy) || 1;
+    const step = mm(3);
+    const steps = [];
+    for (let k = 0; k <= 4; k++) {
+      steps.push([g.e + (dx / len) * step * k, g.n + (dy / len) * step * k]);
+    }
+    // Then to either side of that line, further out. Added AFTER the outward steps, so a name that already
+    // finds a clear spot keeps it; one that every outward step leaves on a grid figure (a vertical figure is a
+    // long strip) can still move clear of it.
+    const px0 = -dy / len, py0 = dx / len;
+    for (const k of [1, 2, 3]) for (const side of [1, -1]) {
+      for (const out of [0, 1, 2]) {
+        steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
+      }
+    }
+    // Last, further out still: a name that finds every nearer spot taken (a road name lettered beside it, the
+    // grid's figures) is set clear a little further from its side rather than over another name.
+    for (let k = 5; k <= 8; k++) steps.push([g.e + (dx / len) * step * k, g.n + (dy / len) * step * k]);
+    for (const k of [1, 2, 3]) for (const side of [1, -1]) {
+      for (const out of [3, 4, 5]) {
+        steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
+      }
+    }
+    return { steps, mid };
+  };
+  // Where the place the spec set puts the name across a boundary or off the panel, it will be stepped to another:
+  // that one is held, or a grid figure takes it (Hertfordshire 525: Railway Strip over Y = -82000).
   const noteHolds = (spec.notes ?? []).filter((t) => t.side || t.piece).map((t) => {
-    const th = mm(t.height ?? L.text.adjoining);
-    const g = t.piece ? pieceStart(t, th).g : loToGround(t);
-    return textRect(t.text, g.e, g.n, th, 'center');
+    const th = mm(t.height ?? L.text.adjoining), pad = th * 0.4;
+    const { steps } = noteSteps(t, th);
+    const at = (c) => textRect(t.text, c[0], c[1], th, 'center');
+    const first = at(steps[0]);
+    if (insidePanel(first) && !segments.some((sg) => segCrossesRect(sg[0], sg[1], first))) return first;
+    return bestOf(steps, (c) => { const r = at(c); return [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad]; }).rect;
   });
   occupied.push(...noteHolds);
 
@@ -2466,6 +2515,29 @@ const crowded = crowdedClusters(
       // that actually fits.
       if (pick && pick.clear) break;
     }
+    // Set past the end of its side (the 9 mm slides above step over a short gap), it no longer reads as that
+    // road's: a clear place within the side, found in finer slides, is taken instead (Hertfordshire 525's
+    // "31,49m", lettered above H26 away from the road).
+    const alongOf = (c, hgt) => {
+      const u = (c[0] - sx) * Math.cos(ang) + (c[1] - sy) * Math.sin(ang);
+      return [u, u + hgt * wf * textWidthInHeights(rd.name)];
+    };
+    const withinSide = ([u0, u1]) => u0 >= 0 && u1 <= halfLen * 2;
+    if (chosen.clear && !withinSide(alongOf(chosen.choice, rhUsed))) {
+      for (const hgt of sizes) {
+        const w = hgt * wf * textWidthInHeights(rd.name), start = halfLen - w / 2;
+        const inside = [];
+        for (const outK of [1, 1.8, 2.6]) {
+          const off = base * outK - (base < 0 ? hgt : 0);
+          for (let k = 0; mm(k) <= start; k++) for (const al of k ? [start + mm(k), start - mm(k)] : [start]) {
+            inside.push([sx - Math.sin(ang) * off + Math.cos(ang) * al, sy + Math.cos(ang) * off + Math.sin(ang) * al]);
+          }
+        }
+        const pick = inside.length ? besideOwnLine([a.e, a.n], [b.e, b.n],
+          () => bestOf(inside, (c) => rotatedRect(rd.name, c[0], c[1], hgt, ang, wf)), true) : null;
+        if (pick?.clear) { chosen = pick; rhUsed = hgt; break; }
+      }
+    }
     // Nowhere clear at any size: a name across a line is untidy, a name over another name is unreadable. So
     // the largest size with a place that covers no label is taken, crossing the fewest lines there, before the
     // least-overlap fallback (Brackenhurst's Klein Road, which has no clear room, landed on stand 403).
@@ -2590,46 +2662,7 @@ const crowded = crowdedClusters(
     .sort((p, q) => p.l - q.l || p.i - q.i).map((x) => x.t);
   for (const t of notesInOrder) {
     const th = mm(t.height ?? L.text.adjoining);
-    // A neighbour holding one stretch of a side several share (spec.notes[].piece, from the base): it is named
-    // square off the middle of its own stretch, outward from the stand, not from the whole side's middle.
-    let g = loToGround(t), pieceMid = null;
-    if (t.piece) ({ mid: pieceMid, g } = pieceStart(t, th));
-    // Step outward from the figure until the name is clear of the grid, the
-    // beacons, their labels AND the boundaries. Drawn AFTER the grid
-    // deliberately: the coordinate framework is the more important of the two,
-    // and a neighbour's name can move. A crowded sheet still letters the
-    // neighbour rather than dropping it -- at the emptiest of the steps.
-    // A name that knows its side steps straight out from that side's middle (the spec set it there); one that
-    // does not, out from the figure's centre. From the figure's centre, 1344 of SR 237, on a 7 m side low on the
-    // figure, was stepped down past the 1344/1345 offshoot into 1345.
-    const sa = t.side && byName.has(t.side.from) && byName.has(t.side.to) ? G(t.side.from) : null;
-    const sb = sa ? G(t.side.to) : null;
-    const mid = pieceMid ?? (sa ? [(sa.e + sb.e) / 2, (sa.n + sb.n) / 2] : null);
-    let dx = g.e - figCx, dy = g.n - figCy;
-    if (mid && Math.hypot(g.e - mid[0], g.n - mid[1]) > 0) { dx = g.e - mid[0]; dy = g.n - mid[1]; }
-    const len = Math.hypot(dx, dy) || 1;
-    const step = mm(3);
-    const steps = [];
-    for (let k = 0; k <= 4; k++) {
-      steps.push([g.e + (dx / len) * step * k, g.n + (dy / len) * step * k]);
-    }
-    // Then to either side of that line, further out. Added AFTER the outward steps, so a name that already
-    // finds a clear spot keeps it; one that every outward step leaves on a grid figure (a vertical figure is a
-    // long strip) can still move clear of it.
-    const px0 = -dy / len, py0 = dx / len;
-    for (const k of [1, 2, 3]) for (const side of [1, -1]) {
-      for (const out of [0, 1, 2]) {
-        steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
-      }
-    }
-    // Last, further out still: a name that finds every nearer spot taken (a road name lettered beside it, the
-    // grid's figures) is set clear a little further from its side rather than over another name.
-    for (let k = 5; k <= 8; k++) steps.push([g.e + (dx / len) * step * k, g.n + (dy / len) * step * k]);
-    for (const k of [1, 2, 3]) for (const side of [1, -1]) {
-      for (const out of [3, 4, 5]) {
-        steps.push([g.e + (dx / len) * step * out + px0 * step * k * 1.2 * side, g.n + (dy / len) * step * out + py0 * step * k * 1.2 * side]);
-      }
-    }
+    const { steps, mid } = noteSteps(t, th);
     // Measured with a little daylight round it, so it does not touch a beacon name reserved already or set later.
     const pad = th * 0.4;
     const padded = (r) => [r[0] - pad, r[1] - pad, r[2] + pad, r[3] + pad];
@@ -2775,6 +2808,7 @@ const crowded = crowdedClusters(
     }
     return out;
   };
+  const standsNumbered = (spec.parcels ?? []).some((p) => /^(stands?\s*)?\d/i.test(String(p.label ?? '').trim()));
   const drawnAbuttersOf = (b) => {
     const on = abutShapes.filter((p) => p.ring.includes(b.name) && p.label);
     if (on.length) {
@@ -2789,7 +2823,9 @@ const crowded = crowdedClusters(
     // is not made (it would name 1343 twice: "1343" and "Stand 1343 Sebanga Park Township").
     const out = [];
     const fromBase = !Array.isArray(spec.beaconAbutters?.[b.name]) && baseAbuttersOf(b).length > 0;
-    const stand = fromBase ? null : /^(\d+)[A-Za-z]/.exec(b.name);
+    // Nor where the land drawn has no stand numbers: 6B, a calculated point of Hertfordshire (Lot B and the
+    // remainder of a farm), is no mark of a stand 6.
+    const stand = fromBase || !standsNumbered ? null : /^(\d+)[A-Za-z]/.exec(b.name);
     if (stand) out.push({ label: stand[1] });
     for (const rd of spec.roads ?? []) {
       if ((rd.part ?? 'name') !== 'name' || !byName.has(rd.from) || !byName.has(rd.to)) continue;

@@ -1272,6 +1272,7 @@ export function buildWorkingPlanSpec(
   const parcelsWithoutNamedRing: string[] = []
   const sideSubjects: WorkingPlanSpecResult['sideSubjects'] = []
   const notes: NoteCandidate[] = []
+  const remainderNotes = new Set<NoteCandidate>() // those tagged on the remainder's own sides
   const roads: RoadCandidate[] = []
   const contiguous: NonNullable<WorkingPlanSpec['contiguous']> = []
   const roadOffshoots: NonNullable<WorkingPlanSpec['roadOffshoots']> = []
@@ -1326,6 +1327,7 @@ export function buildWorkingPlanSpec(
           namedRings.filter(r => r.id !== String(p?.id ?? '')).map(r => r.names),
         )
         notes.push(...rf.notes)
+        for (const n of rf.notes) remainderNotes.add(n)
         roads.push(...rf.roads)
         contiguous.push(...(rf.contiguous ?? []))
         roadOffshoots.push(...rf.roadOffshoots)
@@ -1463,10 +1465,17 @@ export function buildWorkingPlanSpec(
   const namesThisSheet = (t: string) => lettersItsOwnRemainder
     && (squash(t) === squash(remainderLabel) || REMAINDER_NAME.test(squash(t)))
 
+  // Nor is the parcel under survey a neighbour on its own sheet. The remainder's sides are tagged "Lot B /" for its own
+  // diagram; here both parcels are drawn and lettered, so Lot B was named as abutting itself (Hertfordshire 525).
+  // Only at a side that meets that parcel: a property elsewhere may bear the same number in another township.
+  const bare = (t: unknown) => squash(t).replace(/^STANDS?(?=\d)/, '').replace(/[/.]+$/, '')
+  const namesDrawnParcel = (n: NoteCandidate) => !general && remainderNotes.has(n) && parcels.some(p => bare(p.label) === bare(n.text)
+    && (!n.side || p.ring.includes(n.side.from) || p.ring.includes(n.side.to)))
+
   // Every side is lettered (SR 237: State Land on SLA-SLB and on SLB-SLC), except that one name along one
   // straight line is lettered once, on its longest piece: 'Rem./' beyond two stands side by side is one line.
   const finalNotes: WorkingPlanNote[] = oncePerStraightRun(
-    notes.filter(n => !namesThisSheet(n.text)), byName)
+    notes.filter(n => !namesThisSheet(n.text) && !namesDrawnParcel(n)), byName)
     .map(({ text, X, Y, side }) => ({ text, X, Y, ...(side ? { side } : {}) }))
   const finalRoads: WorkingPlanRoad[] = longestPerName(roads, r => r.key)
     .map(({ name, from, to, key }) => ({

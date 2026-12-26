@@ -112,3 +112,6 @@ app-backend/.reader-*.env
 
 # dev-servers.ps1 logs and pids
 .dev-logs/
+
+# Unpublished manuscripts: kept locally, never pushed
+docs/papers/

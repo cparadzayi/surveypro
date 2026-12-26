@@ -51,6 +51,17 @@
             Existing parcels from which abutting properties are derived
           </p>
         </router-link>
+
+        <router-link
+          to="/modules/settings/payments"
+          class="bg-white rounded-lg shadow-md hover:shadow-lg transition-shadow p-8 text-center"
+        >
+          <div aria-hidden="true" class="text-5xl mb-3">🧾</div>
+          <h3 class="text-lg font-semibold text-gray-900 mb-2">Payments &amp; receipts</h3>
+          <p class="text-sm text-gray-600">
+            Job fees, deposits and part payments, with numbered receipts and statements
+          </p>
+        </router-link>
       </div>
     </div>
   </div>

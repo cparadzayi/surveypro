@@ -21,11 +21,10 @@ const fmtNetSwing = (s) => {
 // (the comparison of co-ordinates and the edge-compliance mode both decide by it); 'si727' is the old
 // severity verdict, kept so a result saved before it was retired still prints; the other two come from
 // iterativeAdjust's own statistics.
-// The edge check's sideways test (para 7(5)'s tolerance applied ACROSS a line, after the common swing of the
-// beacons kept). A result saved before it existed carries no sideOk and is read as passing it.
-const sideFails = (e) => e.sideOk === false
-const linePasses = (e) => e.distOk && !sideFails(e)
-const SIDEWAYS_NOTE = "SI 727 states para 7(5) along the line only; applying its tolerance across the line is this report's extension"
+// A line passes on para 7(5), its distance. SI 727 sets no limit on directions: they are listed for judgement
+// (an across-the-line verdict, sideOk, on a result from Nov-Dec 2026 is not read).
+const linePasses = (e) => e.distOk
+const DIRECTIONS_NOTE = "SI 727 sets no limit on directions: each line's directions and swing are given for the surveyor's and the examiner's judgement, and no beacon is set aside by a direction"
 
 const REJ_SOURCE_LABEL = { si727: 'SI 727', coords: 'Para 7(5)', wtest: 'W-test', danish: 'Danish' }
 
@@ -244,7 +243,7 @@ class BeaconAdjustmentReport {
     const s = hasAdj ? result.adj.stats : null
     const chiOk = !s || (s.chi2 >= s.chi2L && s.chi2 <= s.chi2U)
     const es = result.edges ? result.edges.summary : null
-    const linesFailing = es ? es.totalLines - (es.bothPass ?? es.distPass) : 0
+    const linesFailing = es ? es.totalLines - es.distPass : 0
     // The para 7(5) decision (comparison of co-ordinates, and the edge-compliance mode) carries its own
     // reading of the failing lines; the older modes fall back to counting them.
     const c67 = (method === 'coords' || method === 'edges') ? result.comparison67 : null
@@ -298,6 +297,11 @@ class BeaconAdjustmentReport {
     const critNote = method === 'wtest' ? `  W-test critical value: ${meta.critW}.` : ''
     para(`Beacons compared: ${result.pts.length}.  Accepted: ${acc}.  Rejected: ${rej.length}.`
       + (undecided ? `  Unresolved: ${undecided}.` : '') + critNote)
+    if (result.reduction && method !== 'wtest') {
+      const r = result.reduction
+      para(`The original data are on ground distances (a local system), so each survey distance, from Lo co-ordinates, was reduced to ground at the site before it was compared: x ${r.gridToGround.toFixed(8)} `
+        + `(${((r.gridToGround - 1) * 1e6).toFixed(1)} ppm), from the point scale factor ${r.pointScale.toFixed(8)} at Y ${r.meanY.toFixed(0)} m and a height of ${r.heightM} m. The factor is computed, not fitted to the beacons.`)
+    }
     if (method === 'coords' && result.comparison67) {
       const c = result.comparison67
       const w = `Second Schedule para 7(5), class ${cls}: ${c.lines.length - c.linesFailing} of ${c.lines.length} lines between the found beacons within the limit. `
@@ -307,12 +311,7 @@ class BeaconAdjustmentReport {
       para(w)
     }
     if (es && !(method === 'coords' && result.comparison67)) {
-      para(es.sidePass != null
-        ? `Second Schedule para 7(5), class ${cls}: ${es.distPass} of ${es.totalLines} lines between the beacons within the limit along the line, `
-          + `${es.sidePass} of ${es.totalLines} within it across the line (sideways, after the common swing of the beacons kept); `
-          + `${es.bothPass} of ${es.totalLines} within both. ${SIDEWAYS_NOTE}.`
-        : `Second Schedule para 7(5), class ${cls}: ${es.distPass} of ${es.totalLines} lines between the beacons within the limit. `
-          + 'Directions and their swing are shown for information: SI 727 sets no direction limit for a comparison.')
+      para(`Second Schedule para 7(5), class ${cls}: ${es.distPass} of ${es.totalLines} lines between the beacons within the limit. ${DIRECTIONS_NOTE}.`)
     }
     this.y += 2
     this.doc.setFont('helvetica', 'bold')
@@ -489,15 +488,14 @@ class BeaconAdjustmentReport {
       e.distOk ? 'PASS' : 'FAIL',
       formatDMS(e.brgH), formatDMS(e.brgS),
       e.dirDiffSec.toFixed(1), e.swingResidSec.toFixed(1),
-      e.side != null ? f4s(e.side) : '-', e.sideOk == null ? '-' : e.sideOk ? 'PASS' : 'FAIL',
     ])
     autoTable(this.doc, {
       startY: 18, margin: { left: 14, right: 14 },
       head: [['Line', 'd Hist (m)', 'd Surv (m)', 'dd (m)', 'dist tol (m)', 'dist',
-              'Hist dir (S)', 'Survey dir (S)', 'swing (sec)', 'swing less common (sec)', 'sideways (m)', 'across']],
+              'Hist dir (S)', 'Survey dir (S)', 'swing (sec)', 'swing less common (sec)']],
       body,
       styles: { fontSize: 7.5, cellPadding: 1, halign: 'right' },
-      columnStyles: { 0: { halign: 'left' }, 5: { halign: 'center' }, 11: { halign: 'center' } },
+      columnStyles: { 0: { halign: 'left' }, 5: { halign: 'center' } },
       headStyles: { fillColor: NAVY, halign: 'center', fontSize: 7.5 },
       didParseCell: d => { if (d.section === 'body' && !linePasses(edges.rows[d.row.index])) d.cell.styles.fillColor = [252, 226, 226] },
     })
@@ -506,17 +504,15 @@ class BeaconAdjustmentReport {
     // For large (O(n²)) networks the table can fill the page; keep the note
     // lines from clipping off the bottom by starting them on a fresh page.
     const note = [
-      s.sidePass != null
-        ? `Lines: ${s.totalLines}.  Within para 7(5) along the line: ${s.distPass}.  Across the line: ${s.sidePass}.  Both: ${s.bothPass}.  Outside: ${s.totalLines - s.bothPass}.`
-        : `Lines: ${s.totalLines}.  Within Second Schedule para 7(5): ${s.distPass}.  Outside: ${s.totalLines - s.distPass}.`,
+      `Lines: ${s.totalLines}.  Within Second Schedule para 7(5): ${s.distPass}.  Outside: ${s.totalLines - s.distPass}.`,
       p
         ? `SI 727 mean scale ${s.meanScale != null ? s.meanScale.toFixed(8) : '-'}, network swing ${fmtNetSwing(s)}  (Helmert scale ${p.scale.toFixed(8)}, rotation ${formatDMS(p.rotDeg)}).`
         : `SI 727 mean scale ${s.meanScale != null ? s.meanScale.toFixed(8) : '-'}, network swing ${fmtNetSwing(s)}  (common swing of the beacons kept; no scale fitted).`,
+      ...reductionLines(result),
       `dist tol = K x sqrt(0,075f + 0,000 15f^2) m, K = ${({ A: '0,01', B: '0,04', C: '0,06' })[result.surveyClass || 'B'] || '0,04'} for class ${result.surveyClass || 'B'}, f = the distance in metres (Second Schedule para 7(5)).`,
       'swing (sec) = Survey direction - Hist direction; swing less common = that minus the common swing of the beacons kept (a rigid fit of them, so a beacon set aside cannot pull it).',
-      'sideways (m) = how far one end moved across the line relative to the other once that common swing is out; across = it against the same dist tol.',
-      'A whole network swung against the original is not a fault. A line passes when it is within dist tol both along and across.',
-      `${SIDEWAYS_NOTE}: a beacon's error has no preferred direction, so the bound along the line is held across it too.`,
+      'A whole network swung against the original is not a fault. A line passes when its distance is within dist tol.',
+      `${DIRECTIONS_NOTE}.`,
     ]
     this.doc.setFontSize(8); this.doc.setFont('helvetica', 'normal'); this.doc.setTextColor(90)
     if (y + note.length * 4 > this.doc.internal.pageSize.getHeight() - 12) {
@@ -652,8 +648,8 @@ class BeaconAdjustmentReport {
         { text: spec.brgHText, color: BLACK },
         { text: ' -> ', color: ARROW_GREY },
         { text: spec.brgSText, color: RED },
-        // Red when the line's sideways movement is outside para 7(5)'s tolerance across the line.
-        { text: ' ' + spec.dirDiffText, color: sideFails(row) ? RED : BLACK },
+        // Black always: SI 727 sets no limit on a direction.
+        { text: ' ' + spec.dirDiffText, color: BLACK },
       ])
     })
 
@@ -679,14 +675,14 @@ class BeaconAdjustmentReport {
     this.y = boxYtop + boxH + 6
     this.doc.setFontSize(8); this.doc.setFont('helvetica', 'normal'); this.doc.setTextColor(60)
     this.doc.text(
-      `Scale ${label}. Black = historical, Red = current survey. Differences black = within Second Schedule para 7(5), red = outside: distance along the line; direction where the line's sideways movement exceeds the same tolerance across it. `
+      `Scale ${label}. Black = historical, Red = current survey. Differences black = within Second Schedule para 7(5), red = distance outside; directions for judgement (SI 727 sets no limit on them). `
       + 'Beacons circled and named in red were rejected.',
       this.margin, this.y, { maxWidth: pageW - 2 * this.margin })
     this.y += 6
     const s = edges.summary
     this.doc.setTextColor(20)
     this.doc.text(
-      `SI 727 Class ${result.surveyClass || 'B'} · ${s.bothPass ?? s.distPass} of ${s.totalLines} lines within Second Schedule para 7(5)${s.sidePass != null ? ' along and across the line' : ''}`,
+      `SI 727 Class ${result.surveyClass || 'B'} · ${s.distPass} of ${s.totalLines} lines within Second Schedule para 7(5)`,
       this.margin, this.y)
     this.y += 12
   }
@@ -717,6 +713,20 @@ class BeaconAdjustmentReport {
     this.addFooters()
     return this.doc
   }
+}
+
+/**
+ * The grid-to-ground reduction, when the original data are on ground distances: what was done and the factor, so
+ * an examiner can repeat it. Empty when the distances were compared as they are.
+ */
+export function reductionLines(result) {
+  const r = result?.reduction
+  if (!r) return []
+  const ppm = (v) => `${v >= 0 ? '+' : ''}${((v - 1) * 1e6).toFixed(1)} ppm`
+  return [
+    `Original data on ground distances (local system): every survey distance (Lo grid) is reduced to ground before para 7(5) is applied, d Surv = grid distance x ${r.gridToGround.toFixed(8)}.`,
+    `Factor = (R + h)/(R k): k = ${r.pointScale.toFixed(8)} (${ppm(r.pointScale)}) at mean Y ${r.meanY.toFixed(0)} m; h = ${r.heightM} m (${ppm(r.heightFactor)}); R = ${r.radius.toFixed(0)} m (Clarke 1880). Computed, not fitted.`,
+  ]
 }
 
 export function generateBeaconAdjustmentReport(result, meta) {

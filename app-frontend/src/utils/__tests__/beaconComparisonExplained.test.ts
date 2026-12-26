@@ -143,15 +143,15 @@ describe('a comparison saved as edge compliance says so (SR 236, Dec 2026)', () 
 
   it('names the check under Method, and only for the check chosen', async () => {
     const { comparisonCheckLabel } = await import('../beaconComparisonSection')
-    expect(comparisonCheckLabel({ checkMethod: 'edges' })).toMatch(/^Edge compliance: .*along and across/)
+    expect(comparisonCheckLabel({ checkMethod: 'edges' })).toMatch(/^Edge compliance: .*distances \(para 7\(5\)\) and directions/)
     expect(comparisonCheckLabel({ checkMethod: 'coords' })).toMatch(/^Comparison of co-ordinates: /)
     expect(comparisonCheckLabel({ checkMethod: 'wtest' })).toBe('')
   })
 
-  it('explains the across-the-line test in the annexure for edge compliance, not for a comparison of co-ordinates', async () => {
+  it('says in the annexure that directions are listed for judgement, for edge compliance only', async () => {
     const edges = await text(await comparisonMethodAnnexurePDF(data('edges')))
     expect(edges).toContain('by edge compliance')
-    expect(edges).toContain('Edge compliance: each line is also held across its length')
+    expect(edges).toContain('SI 727 sets no limit on directions')
     expect(edges).toContain('(6.) Tj')
     const coords = await text(await comparisonMethodAnnexurePDF(data('coords')))
     expect(coords).not.toContain('edge compliance')
@@ -165,9 +165,9 @@ describe('a comparison saved as edge compliance says so (SR 236, Dec 2026)', () 
       return doc.output()
     }
     const edges = render('edges')
-    expect(edges).toContain('(Edge compliance, Second Schedule para 7\\(5\\), class B: every line, along and across) Tj')
+    expect(edges).toContain('(Edge compliance, Second Schedule para 7\\(5\\), class B: every line, its distances and directions) Tj')
     expect(edges).toContain('(direction) Tj')
-    expect(edges).toContain('(Across) Tj')
+    expect(edges).not.toContain('(Across) Tj')
     const coords = render('coords')
     expect(coords).not.toContain('(direction) Tj')
     expect(coords).not.toContain('Edge compliance, Second Schedule')

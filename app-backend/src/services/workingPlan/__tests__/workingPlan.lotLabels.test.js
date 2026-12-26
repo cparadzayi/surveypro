@@ -72,3 +72,24 @@ describe('working plan of a lot', () => {
     expect(lo).toBeGreaterThan(at('H25')[1])
   })
 })
+
+// INSET 2 (R1 and 6B, 16 m apart) was headed "INSET 2 (NOT TO SCALE)" on one line, across its north point and frame.
+test.each(['A3', 'A4'])('an inset heading keeps clear of its north point and frame (%s)', (sheetSize) => {
+  const trig = [['170/P', 2136777.89, -81600], ['49/T', 2146857.23, -88700], ['50/T', 2149103.82, -88963.45], ['176/P', 2148000, -71000]]
+  const s = spec()
+  const out = generateWorkingPlan({ ...s, scale: 30000, sheetSize,
+    inset: { beacons: [...trig.map(([name, X, Y]) => ({ name, X, Y, symbol: 'trig' })), s.beacons[0]] } })
+  const mm = (u) => (u * 1000) / out.scale
+  const ops = out.model.doc.ops
+  const heads = ops.filter((o) => o.t === 'text' && o.style === 'ARIAL-BOLD' && /^(INSET \d|\()|SCALE\)$/.test(o.str))
+  expect(heads.map((o) => o.str).join(' ')).toContain('INSET 2 (NOT TO SCALE)')
+  const norths = ops.filter((o) => o.t === 'text' && o.layer === 'NORTH-ARROW')
+  expect(norths.length).toBeGreaterThan(1)
+  for (const h of heads) {
+    const x0 = mm(h.at[0]), x1 = x0 + textWidthInHeights(h.str, { bold: true }) * mm(h.height)
+    for (const n of norths) {
+      const nx = mm(n.at[0]), dy = Math.abs(mm(n.at[1]) - mm(h.at[1]))
+      if (dy < 14 && nx > x0) expect(x1).toBeLessThan(nx - 1.5)
+    }
+  }
+})

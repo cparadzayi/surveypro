@@ -8,6 +8,7 @@
  * PASS 2: Rendering - Generate PDFs with accurate cross-references
  */
 
+import { surveyDateForPrint } from './surveyDate'
 import { PDFDocument } from 'pdf-lib'
 
 /** The same PDF without its first page (a section's own title page); a one-page PDF is returned unchanged. */
@@ -541,7 +542,7 @@ export class TwoPassDocumentGenerator {
     const metadata = {
       surveyorName: data.surveyorInfo.name,
       address: data.surveyorInfo.address,
-      surveyDate: data.surveyorInfo.surveyDate,
+      surveyDate: surveyDateForPrint(data.surveyorInfo),
       surveyOf: surveyOfForSurveyor(data.surveyorInfo),
       assistedBy: data.surveyorInfo.assistedBy,
       instruments: data.surveyorInfo.instruments,

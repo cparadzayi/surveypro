@@ -273,7 +273,8 @@ export const useModulesStore = defineStore('modules', {
           { slug: 'surveyors', title: 'Surveyors', description: 'Manage surveyor profiles and licenses', icon: '👤', badge: 'New' },
           { slug: 'projects', title: 'Projects', description: 'Manage survey projects', icon: '📁', badge: 'New' },
           { slug: 'letterhead', title: 'Firm & letterhead', description: 'Your firm name, contact details and logo for cover letters', icon: '🏢', badge: 'New' },
-          { slug: 'cadastral-base', title: 'Cadastral base', description: 'Existing parcels from which abutting properties are derived', icon: '🗺️', badge: 'New' }
+          { slug: 'cadastral-base', title: 'Cadastral base', description: 'Existing parcels from which abutting properties are derived', icon: '🗺️', badge: 'New' },
+          { slug: 'payments', title: 'Payments & receipts', description: 'Job fees, deposits and part payments, with numbered receipts and statements', icon: '🧾', badge: 'New' }
         ]
       }
     ] as SurveyModule[]

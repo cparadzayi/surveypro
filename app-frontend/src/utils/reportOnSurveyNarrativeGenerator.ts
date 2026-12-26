@@ -365,6 +365,9 @@ export class NarrativeReportOnSurveyGenerator {
   }
 
   private placedBeaconsText(reportData: ReportOnSurveyData): string {
+    // The composed sentence says the layout plan is approved, which a survey made ahead of approval cannot.
+    const own = reportData.placedBeaconsStatement?.trim();
+    if (own) return own;
     const replacedBeacons = reportData.beacons?.filter(b => b.status === 'replaced') || [];
     const newBeacons = reportData.beacons?.filter(b => b.status === 'not-found') || [];
     const placed = [...replacedBeacons, ...newBeacons];

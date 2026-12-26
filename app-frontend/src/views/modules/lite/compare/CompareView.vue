@@ -51,6 +51,34 @@
             </p>
           </div>
 
+          <div v-if="checkMethod !== 'wtest'">
+            <label class="block text-xs text-gray-500 mb-1">Original survey's distances</label>
+            <select
+              v-model="originalBasis"
+              @change="result = null"
+              class="px-2 py-1.5 border border-gray-300 rounded text-sm
+                     focus:outline-none focus:ring-1 focus:ring-[#1a3a5c]"
+            >
+              <option value="grid">Lo grid (compare as they are)</option>
+              <option value="ground">Ground (local system)</option>
+            </select>
+            <p class="text-xs text-gray-500 mt-0.5">
+              <template v-if="originalBasis === 'ground'">→ the survey's grid distances are reduced to ground before para 7(5)</template>
+              <template v-else>→ no reduction</template>
+            </p>
+          </div>
+
+          <div v-if="checkMethod !== 'wtest' && originalBasis === 'ground'">
+            <label class="block text-xs text-gray-500 mb-1">Height of the site (m above sea level)</label>
+            <input
+              type="number" step="1"
+              v-model.number="siteHeight"
+              @input="result = null"
+              class="w-28 px-2 py-1.5 border border-gray-300 rounded text-sm
+                     focus:outline-none focus:ring-1 focus:ring-[#1a3a5c]"
+            />
+          </div>
+
           <div v-if="checkMethod === 'wtest'">
             <label class="block text-xs text-gray-500 mb-1">A priori σ₀ (metres)</label>
             <input
@@ -631,15 +659,14 @@
           <template v-else>
             <div class="text-xs text-gray-500 mb-2">
               SI 727 Class {{ result.surveyClass }} · all pairs among accepted beacons ·
-              <b class="text-blue-700">{{ result.edges.summary.bothPass ?? result.edges.summary.distPass }}</b> of
+              <b class="text-blue-700">{{ result.edges.summary.distPass }}</b> of
               {{ result.edges.summary.totalLines }} lines within Second Schedule para 7(5)
-              <template v-if="result.edges.summary.sidePass != null">
-                along and across the line ({{ result.edges.summary.distPass }} along, {{ result.edges.summary.sidePass }} across)
-              </template> ·
+              · directions for judgement (SI 727 sets no limit on them) ·
               SI 727 mean scale {{ result.edges.summary.meanScale != null ? result.edges.summary.meanScale.toFixed(8) : '—' }},
               common swing ω̂ =
               {{ result.edges.summary.networkSwingSec != null ? (result.edges.summary.networkSwingSec >= 0 ? '+' : '') + result.edges.summary.networkSwingSec.toFixed(1) + '″' : '—' }}
               (of the beacons kept)
+              <template v-if="result.reduction"> · survey distances reduced to ground ×{{ result.reduction.gridToGround.toFixed(8) }} (point scale {{ result.reduction.pointScale.toFixed(8) }}, height {{ result.reduction.heightM }} m)</template>
             </div>
             <div class="overflow-x-auto">
               <table class="min-w-full text-xs border-collapse">
@@ -655,15 +682,13 @@
                     <th class="text-right px-2 py-1.5">Survey dir (S)</th>
                     <th class="text-right px-2 py-1.5">swing (″)</th>
                     <th class="text-right px-2 py-1.5">swing − ω̂ (″)</th>
-                    <th class="text-right px-2 py-1.5">sideways (m)</th>
-                    <th class="text-center px-2 py-1.5">across</th>
                   </tr>
                 </thead>
                 <tbody>
                   <tr
                     v-for="(e, idx) in result.edges.rows"
                     :key="idx + '|' + e.from + '|' + e.to"
-                    :class="[!e.distOk || e.sideOk === false ? 'bg-red-50' : idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/60', 'border-t border-gray-100']"
+                    :class="[!e.distOk ? 'bg-red-50' : idx % 2 === 0 ? 'bg-white' : 'bg-gray-50/60', 'border-t border-gray-100']"
                   >
                     <td class="px-2 py-1.5 whitespace-nowrap">{{ e.from }} – {{ e.to }}</td>
                     <td class="px-2 py-1.5 text-right">{{ f3(e.dH) }}</td>
@@ -675,8 +700,6 @@
                     <td class="px-2 py-1.5 text-right whitespace-nowrap text-red-600">{{ formatDMS(e.brgS) }}</td>
                     <td class="px-2 py-1.5 text-right">{{ e.dirDiffSec.toFixed(1) }}</td>
                     <td class="px-2 py-1.5 text-right">{{ e.swingResidSec.toFixed(1) }}</td>
-                    <td class="px-2 py-1.5 text-right">{{ e.side != null ? f4s(e.side) : '—' }}</td>
-                    <td class="px-2 py-1.5 text-center" :class="e.sideOk === false ? 'text-red-600 font-medium' : 'text-blue-600'">{{ e.sideOk == null ? '—' : e.sideOk ? '✓' : '✗' }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -786,7 +809,7 @@ const scaffoldProps = computed(() =>
 
 // ── STORE ─────────────────────────────────────────────────────────────────────
 const store = useSurveyAdjustmentStore()
-const { points, sigma0, critW, surveyClass, sigma0Auto, method: checkMethod, result, error } = storeToRefs(store)
+const { points, sigma0, critW, surveyClass, sigma0Auto, method: checkMethod, result, error, originalBasis, siteHeight } = storeToRefs(store)
 
 // ── LOCAL UI STATE ────────────────────────────────────────────────────────────
 const activeTab = ref('schedule')
@@ -798,7 +821,7 @@ const CHECK_METHODS = [
 const checkMethodHint = computed(() => {
   const hints = {
     coords: 'Sets each beacon’s survey co-ordinates beside the historical record per §67(5) and checks every line between the beacons against Second Schedule para 7(5); a beacon is set aside when lines to it fail while the others pass. No co-ordinate limit (the regulations set none), no Helmert, no W-test.',
-    edges: 'Lists every line between the beacons against Second Schedule para 7(5) along the line and, once the common swing of the beacons kept is taken out, its sideways movement against the same tolerance (SI 727 states the limit along the line only; holding it across is this check\'s extension), and decides as the co-ordinate comparison does: a beacon is set aside when lines to it fail while the lines among the others pass; failures running through the network leave every beacon unresolved. No adjustment.',
+    edges: 'Lists every line between the beacons against Second Schedule para 7(5) on its distance, with its directions, its swing and its swing less the common swing of the beacons kept for your judgement (SI 727 sets no limit on directions, so none rejects a beacon), and decides as the co-ordinate comparison does: a beacon is set aside when lines to it fail while the lines among the others pass; failures running through the network leave every beacon unresolved. No adjustment.',
     wtest: '4-parameter Helmert least-squares with iterative Baarda W-test data snooping and χ² consistency checking.',
   }
   return hints[checkMethod.value]

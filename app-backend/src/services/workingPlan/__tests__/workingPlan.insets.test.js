@@ -32,8 +32,11 @@ function texts(dxf) {
   return out
 }
 
-/** The caption of the inset numbered n, or undefined. */
-const captionOf = (t, n) => t.find((s) => s.startsWith(`INSET ${n} (`))
+/** The caption of the inset numbered n, or undefined. One too wide for its cell is on two lines: joined here. */
+const captionOf = (t, n) => {
+  const i = t.findIndex((s) => s === `INSET ${n}` || s.startsWith(`INSET ${n} (`))
+  return t[i] === `INSET ${n}` ? `${t[i]} ${t.slice(i + 1).find((s) => s.startsWith('('))}` : t[i]
+}
 
 /** The fixture with a second beacon exactly on top of 87DR: no scale can separate them. */
 function withCoincidentPair() {
@@ -126,7 +129,7 @@ describe('the sheet with two beacons in one spot', () => {
     // Nothing separates them at any scale, so they are fanned out to be read and the caption says so.
     const t = texts(generateWorkingPlan(withCoincidentPair()).dxf)
 
-    expect(t).toContain('INSET 2 (NOT TO SCALE)')
+    expect(t.join(' ')).toContain('INSET 2 (NOT TO SCALE)')
   })
 
   test('names both beacons in the detail', () => {

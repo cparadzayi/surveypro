@@ -3382,16 +3382,25 @@ const crowded = crowdedClusters(
     const oneLine = (B.x1 - B.x0) >= 0.63 * tH * widest.length + 5 + 10;
     const capWidth = oneLine ? 0.63 * tH * widest.length : 0.63 * tH * '(1:2000000)'.length;
     const capLines = oneLine ? 1 : 2;
+    const CAPTION_LINE = 1.6;   // line to line, in cap heights: the brackets of two bold lines touched at 1.15
+    // The caption is drawn by its real printed width: "INSET 2 (NOT TO SCALE)" in bold capitals is wider than
+    // the estimate above, and on one line it crossed the north point and the frame (Hertfordshire 525).
     const caption = (at, scaleText) => {
-      if (oneLine) {
-        d.text(`INSET ${number} ${scaleText}`, S(at[0], at[1]), mm(tH), { layer: 'INSET', style: 'ARIAL-BOLD' });
-      } else {
-        d.text(`INSET ${number}`, S(at[0], at[1]), mm(tH), { layer: 'INSET', style: 'ARIAL-BOLD' });
-        d.text(scaleText, S(at[0], at[1] + tH * 1.15), mm(tH), { layer: 'INSET', style: 'ARIAL-BOLD' });
+      const room = ncx - 3 - at[0];
+      const fits = (str) => textWidthInHeights(str, { bold: true }) * tH <= room;
+      const whole = `INSET ${number} ${scaleText}`;
+      const rows = oneLine && fits(whole) ? [whole] : [`INSET ${number}`];
+      if (rows[0] !== whole) {
+        let row = '';
+        for (const word of scaleText.split(' ')) {
+          if (row && !fits(`${row} ${word}`)) { rows.push(row); row = word; } else row = row ? `${row} ${word}` : word;
+        }
+        rows.push(row);
       }
+      rows.forEach((row, i) => d.text(row, S(at[0], at[1] + i * tH * CAPTION_LINE), mm(tH), { layer: 'INSET', style: 'ARIAL-BOLD' }));
     };
     const reserved = [
-      { x0: B.x0 + 4, y0: B.y0 + 6 - tH * 1.1, x1: B.x0 + 5 + capWidth + 1, y1: B.y0 + 6 + tH * 0.3 + (capLines - 1) * tH * 1.15 },
+      { x0: B.x0 + 4, y0: B.y0 + 6 - tH * 1.1, x1: B.x0 + 5 + capWidth + 1, y1: B.y0 + 6 + tH * 0.3 + (capLines - 1) * tH * CAPTION_LINE },
       { x0: ncx - 3, y0: ncy - 7.2, x1: ncx + 3.5, y1: ncy + na.south * nn.scale + 0.6 },
     ];
     // Each station's box on the sheet, in paper millimetres: its sign, its designation above, its monument
@@ -3577,7 +3586,7 @@ const crowded = crowdedClusters(
       // length are the ground's at 1:D.
       const b = ins.beacon;
       // A caption on two lines (a narrow cell) pushes the circle down by the second line.
-      const capDrop = capLines > 1 ? (capLines - 1) * tH * 1.15 + 2 : 0;
+      const capDrop = capLines > 1 ? (capLines - 1) * tH * CAPTION_LINE + 2 : 0;
       const Rm = Math.min(16, (B.x1 - B.x0) / 2 - 3, (B.y1 - B.y0 - 14 - capDrop) / 2);
       const c0 = [B.x0 + 7 + Rm, B.y0 + 12 + capDrop + Rm];
       const on = abutShapes.filter((p) => p.ring.includes(b.name) && p.label);

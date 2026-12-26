@@ -1137,7 +1137,7 @@ function drawStatement(doc, layout, geometry, metadata) {
     `situate in the district of ${placeCase(metadata.district)}.`, R.x, R.y + 44)
   // Extra row above "Surveyed … by me" (below "situate in the district of …") for
   // visual separation.
-  doc.text(`Surveyed in ${surveyDate ? new Date(surveyDate).toLocaleString('en', { month: 'long', year: 'numeric' }) : ''} by me`, R.x, R.y + 61)
+  doc.text(`Surveyed in ${metadata.surveyedIn || (surveyDate ? new Date(surveyDate).toLocaleString('en', { month: 'long', year: 'numeric' }) : '')} by me`, R.x, R.y + 61)
   // "Land Surveyor" drops to its own line (right-aligned as before), leaving the
   // row between it and "Surveyed … by me" for the surveyor's signature.
   doc.text('Land Surveyor', R.x, R.y + 81, { width: R.width, align: 'right' })

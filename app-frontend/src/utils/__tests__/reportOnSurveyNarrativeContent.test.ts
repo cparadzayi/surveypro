@@ -50,6 +50,17 @@ describe('report on survey narrative content', () => {
     expect(raw.indexOf('(Assisted by) Tj')).toBeGreaterThan(raw.indexOf('(Land Surveyor) Tj'));
     expect(raw.indexOf('(Assisted by) Tj')).toBeLessThan(raw.indexOf('(Date of Survey) Tj'));
   });
+  it('prints the surveyor\'s own Placed beacons statement in place of the composed one, and the composed one when blank', async () => {
+    const print = async (placedBeaconsStatement?: string) => rawPdfText((await generateNarrativeReportOnSurveyPDF(
+      { ...reportData, placedBeaconsStatement }, {
+        surveyorName: 'Charles Paradzayi', licenseNumber: '293', firm: '', address: '',
+        surveyDate: '2026-11-21', surveyOf: 'LOT B', district: 'Gwelo',
+      })).pdf);
+    const own = await print('Beacon H26 is still to be placed.');
+    expect(own).toContain('H26');
+    expect(own).not.toContain('approved');
+    for (const blank of [undefined, '   ']) expect(await print(blank)).toContain('approved');
+  });
   it('prints no Assisted by line when no assistant was recorded', async () => {
     for (const none of ['', 'N/A', 'None']) {
       expect(await rawPdfText((await withAssistant(none)).pdf)).not.toContain('(Assisted by) Tj');

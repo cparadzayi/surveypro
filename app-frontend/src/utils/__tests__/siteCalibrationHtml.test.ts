@@ -58,6 +58,13 @@ describe('parseSiteCalibrationHtml', () => {
     expect(cal.horizontal!.scaleFactor).toBeCloseTo(0.9999999711, 10)
   })
 
+  it('keeps the minus sign of a rotation under one degree', () => {
+    // "-0°00'06\"" printed as a swing the other way: the degrees are zero, so the sign is only in the text.
+    const swung = sampleHtml.replace(/-?0(°|&deg;)00'00(?:"|&quot;)/, (_m: string, deg: string) => `-0${deg}00'06"`)
+    expect(swung).not.toBe(sampleHtml)
+    expect(parseSiteCalibrationHtml(swung).horizontal!.rotationDegrees).toBeCloseTo(-6 / 3600, 9)
+  })
+
   it('reads the summary, including which point the worst residual belongs to', () => {
     expect(cal.summary.maxHorizontalResidual).toBeCloseTo(0.015, 4)
     expect(cal.summary.rmsHorizontal).toBeCloseTo(0.012, 4)

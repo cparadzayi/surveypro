@@ -1,6 +1,6 @@
 import { srReference } from './srNumber';
 import jsPDF from 'jspdf'
-import { parseBeaconStatus, officialControlKindByName } from './beaconStatus';
+import { parseBeaconStatus, officialControlKindByName, isLinePoint } from './beaconStatus';
 import { useSurveyLookupStore } from '../stores/surveyLookup'
 import type { AdjustedCoordinate } from '../types/adjusted-coordinates'
 import { toCoordinateListPrecision } from '../types/adjusted-coordinates'
@@ -56,6 +56,8 @@ export interface SurveyorInfo {
   firm: string
   address: string
   surveyDate: string
+  /** Completion date, when the field work ran into a later month. */
+  surveyDateEnd?: string
   projectTitle: string
   district: string
   centralMeridian?: number // Lo value from project settings
@@ -374,6 +376,9 @@ export class CoordinateListGenerator {
     // Reset page counter
     this.currentPage = 100;
     
+    // Final beacons only: a point with no red line in the Calculations (LP, a point on line) is not listed.
+    adjustedCoordinates = adjustedCoordinates.filter(c => !isLinePoint(c.status));
+
     // Apply calculation page lookup if provided (for cross-references)
     if (calcPageLookup) {
       console.log('[CoordinateList] Applying calculation page lookup:', Object.keys(calcPageLookup).length, 'points');

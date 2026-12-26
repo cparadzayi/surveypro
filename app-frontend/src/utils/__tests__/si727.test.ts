@@ -72,7 +72,7 @@ describe('directionToleranceArcsec — Second Schedule para 8', () => {
  * other). SI 727 states the limit along the line only; holding it across is the check's own extension. A network
  * swung as a whole is no fault. (The old 2.45 x sigma0 angular limit, which did not scale with para 7(5), is gone.)
  */
-describe('edgeCompliance — para 7(5) along the line and across it', () => {
+describe('edgeCompliance — para 7(5) on the distances; directions for judgement', () => {
   // A clean regular octagon, R = 1000 m, historical and survey coincident.
   const RING = Array.from({ length: 8 }, (_, i) => {
     const a = (i / 8) * 2 * Math.PI
@@ -90,26 +90,21 @@ describe('edgeCompliance — para 7(5) along the line and across it', () => {
     const { rows, summary } = edgeCompliance(rotated, 'B')
     expect(Math.abs(summary.networkSwingSec)).toBeCloseTo(180, 6)
     expect(Math.max(...rows.map((r: any) => Math.abs(r.swingResidSec)))).toBeLessThan(1e-6)
-    expect(Math.max(...rows.map((r: any) => Math.abs(r.side)))).toBeLessThan(1e-6)
-    expect(rows.every((r: any) => r.pass && r.distOk && r.sideOk)).toBe(true)
-    expect(summary).toMatchObject({ distPass: rows.length, sidePass: rows.length, bothPass: rows.length })
+    expect(rows.every((r: any) => r.pass && r.distOk)).toBe(true)
+    expect(summary).toMatchObject({ distPass: rows.length })
   })
 
-  it('sets aside a beacon moved sideways, which the distances alone would accept', () => {
+  it('lists a line turned by a beacon moved sideways, and leaves its judgement to the surveyor (SI 727 sets no direction limit)', () => {
     // R1 moved 1.2 m square to the 2 km diameter R1-R5: the distance hardly changes, the line turns.
     const pts = RING.map((p, i) => (i === 0 ? { ...p, xS: p.xS + 1.2 } : p))
     const { rows } = edgeCompliance(pts, 'B')
     const d15 = rows.find((r: any) => r.from === 'R1' && r.to === 'R5')!
     expect(d15.distOk).toBe(true)
-    expect(Math.abs(d15.side)).toBeCloseTo(1.2, 3)
-    expect(d15.dAllow).toBeLessThan(1.2)
-    expect(d15.sideOk).toBe(false)
-    expect(d15.pass).toBe(false)
-    // Every line among the others passes: the common swing is fitted to the beacons kept, so R1 cannot pull it.
-    expect(rows.filter((r: any) => r.from !== 'R1').every((r: any) => r.pass)).toBe(true)
-    const status = (opts?: any) => Object.fromEntries(coordinateComparison(pts, 'B', opts).pts.map((p: any) => [p.name, p.finalStatus]))
-    expect(status({ sideways: true }).R1).toBe('REJECT')
-    expect(Object.values(status({ sideways: true })).filter(s => s === 'REJECT')).toHaveLength(1)
+    expect(d15.pass).toBe(true)
+    expect('sideOk' in d15).toBe(false)
+    // The turn is printed: about 1.2 m over 2 km is about 124 seconds once the common swing is out.
+    expect(Math.abs(d15.swingResidSec)).toBeGreaterThan(100)
+    // R1 is judged by its distances to the other beacons (some of which the move does lengthen), never by a turn.
   })
 
   it('uses K = 0,01 / 0,04 / 0,06 for class A / B / C on the shorter distance', () => {
@@ -123,10 +118,10 @@ describe('edgeCompliance — para 7(5) along the line and across it', () => {
     expect(edgeCompliance(pts as any, 'C').rows[0].dAllow).toBeCloseTo(0.06 * k(1000), 12)
   })
 
-  it('keeps SAMPLE_DATA whole: its 0.248 m BM 004 is within para 7(5) along and across its ~500 m lines', () => {
+  it('keeps SAMPLE_DATA whole: its 0.248 m BM 004 is within para 7(5) on its ~500 m lines', () => {
     const { rows } = edgeCompliance(SAMPLE_DATA as any, 'B')
     expect(rows).toHaveLength(28)
-    expect(rows.every((r: any) => r.distOk && r.sideOk)).toBe(true)
+    expect(rows.every((r: any) => r.distOk && r.pass)).toBe(true)
   })
 })
 
@@ -159,18 +154,14 @@ describe('a class B comparison of six beacons, by para 7(5)', () => {
     expect(c.verdict.unresolved).toEqual([{ from: '40', to: 'FS2' }, { from: '1A', to: '1B' }].map(l => expect.objectContaining(l)))
   })
 
-  it('along and across: sets aside o and 1B, keeps n and 1A, and leaves 40 - FS2 unresolved', () => {
-    const c = coordinateComparison(SIX, 'B', { sideways: true })
+  it('edge compliance decides as SI 727 does, by the distances: n set aside, 40 - FS2 and 1A - 1B for the surveyor', () => {
+    const c = coordinateComparison(SIX, 'B')
     const status = Object.fromEntries(c.pts.map((p: any) => [p.name, p.finalStatus]))
-    expect(status).toEqual({ '40': 'UNRESOLVED', FS2: 'UNRESOLVED', o: 'REJECT', n: 'ACCEPT', '1A': 'ACCEPT', '1B': 'REJECT' })
-    expect(c.verdict.rejected).toEqual(['o', '1B'])
-    expect(c.verdict.unresolved).toEqual([expect.objectContaining({ from: '40', to: 'FS2' })])
-    // Every line among the beacons kept, other than the lone one, is within the limit along and across.
-    const { rows, summary } = edgeCompliance(SIX, 'B')
-    const kept = new Set(['40', 'FS2', 'n', '1A'])
-    expect(rows.filter((r: any) => kept.has(r.from) && kept.has(r.to) && !r.pass).map((r: any) => `${r.from}-${r.to}`)).toEqual(['40-FS2'])
-    // The common swing is that of the beacons kept (about +81 seconds), not the -78.5 the long lines to o gave.
-    expect(summary.networkSwingSec).toBeCloseTo(81.5, 0)
+    expect(status).toEqual({ '40': 'UNRESOLVED', FS2: 'UNRESOLVED', o: 'ACCEPT', n: 'REJECT', '1A': 'UNRESOLVED', '1B': 'UNRESOLVED' })
+    expect(c.verdict.rejected).toEqual(['n'])
+    // o's 3 m sideways move is in the directions the edge table prints, for the surveyor's judgement.
+    const { rows } = edgeCompliance(SIX, 'B')
+    expect(rows.every((r: any) => r.pass === r.distOk)).toBe(true)
   })
 })
 

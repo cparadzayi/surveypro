@@ -105,6 +105,17 @@ describe('CALCULATIONS combined points table', () => {
     expect(stream).toContain('0.86 0. 0. RG'); // still red
   });
 
+  it('draws no red line under a point on line (LP), which keeps its row and coordinates', async () => {
+    const stream = await calculationsPageStream([
+      point('A1', 100.1, 200.2),
+      { ...point('6B', 101.1, 201.2), status: 'P/LP' },
+    ]);
+
+    expect(rules(stream)).toHaveLength(1);
+    expect(stream).toContain('(6B) Tj');
+    expect(stream).toContain('(+101.100) Tj');
+  });
+
   it('spans the coordinate columns and stops short of F/B', async () => {
     const stream = await calculationsPageStream([point('A1', 100.1, 200.2)]);
     const marginLeft = textX(stream, 'ID');

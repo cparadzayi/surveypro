@@ -22,9 +22,10 @@ export { SI727_CLASS, distanceToleranceM, directionToleranceArcsec, medianPairwi
 // ── Second Schedule verdict ──────────────────────────────────────────────────
 // The Schedule sets per-LINE limits; a comparison has to reach a per-BEACON verdict. Both the comparison of
 // co-ordinates and the edge check reach it the same way (app-shared/coordinateComparison67.js): a beacon is
-// set aside when lines to it fail para 7(5) while the lines among the others pass. The edge check also holds
-// each line to the para 7(5) tolerance ACROSS it (sideways, after the common swing of the beacons kept): SI 727
-// sets no direction limit for a comparison, and that extension is printed as ours. A "severity" score (1.25 x
+// set aside when lines to it fail para 7(5) while the lines among the others pass. SI 727 sets no limit on
+// directions: the edge check lists each line's directions and swing for the surveyor's and the examiner's
+// judgement (an across-the-line test, para 7(5)'s tolerance applied sideways, was tried in Nov 2026 and
+// withdrawn in Dec 2026 so the check is the Surveyor-General's own examination). A "severity" score (1.25 x
 // the network median) and a direction limit (2.45 x sigma0 as an angle) used to decide the edge check; neither
 // is in SI 727, and both were retired.
 
@@ -37,14 +38,11 @@ function wrapDeg(d) {
 
 /**
  * Per-line check for all unordered pairs of the given beacons, the edge check:
- *   - ALONG the line: the difference between the two surveys' distances against Second Schedule para 7(5),
- *     K x sqrt(0,075f + 0,000 15f^2) m (K 0,01 / 0,04 / 0,06 for class A / B / C, f the shorter distance);
- *   - ACROSS the line: the sideways movement of one end relative to the other, after the common swing of the
- *     beacons kept is taken out, against the same tolerance. SI 727 states para 7(5) along the line only; a
- *     beacon's error has no preferred direction, so the same bound is applied across it. That extension is ours
- *     and is printed as such.
- * A line passes when both hold. The lines and the verdict come from app-shared/coordinateComparison67.js with
- * `sideways`, so the common swing is fitted to the beacons kept: one that moved sideways cannot pull it.
+ *   - the difference between the two surveys' distances against Second Schedule para 7(5),
+ *     K x sqrt(0,075f + 0,000 15f^2) m (K 0,01 / 0,04 / 0,06 for class A / B / C, f the shorter distance):
+ *     the only test, and the one that decides;
+ *   - for information, each line's original and survey directions, its swing and its swing less the common
+ *     swing of the beacons kept: SI 727 sets no limit on them, and the surveyor judges their consistency.
  *
  * (A direction limit of 2.45 x sigma0 x 206265 / S and a 1.25 x median "severity" cut used to decide this check;
  * neither was in SI 727, and the first did not scale with para 7(5). Both are retired.)
@@ -53,38 +51,45 @@ function wrapDeg(d) {
  * @returns {{ rows, summary }}
  *   rows[i].dirDiffSec    = raw swing (Survey - Hist) in seconds
  *   rows[i].swingResidSec = swing after removing the common swing of the beacons kept
- *   rows[i].side / sideOk = sideways movement (m) and whether it is within dAllow
  *   summary.networkSwingDeg/Sec = that common swing (signed, as a change of direction)
  */
-export function edgeCompliance(points, cls) {
-  const r = compareCoordinates67(points, cls, { sideways: true })
-  // The rigid fit turns (y, x) through keptSwing; a south-oriented direction atan2(dY, dX) changes by minus that.
-  const networkSwingSec = r.lines.length ? -r.keptSwingSec : null
+export function edgeCompliance(points, cls, opts = {}) {
+  // Judged as SI 727 judges it: Second Schedule para 7(5) on the difference in each line's distance, nothing else.
+  // SI 727 sets no limit on directions (surveyors judge their consistency), so each line's directions, its swing
+  // and its swing less the common swing are listed for the surveyor and the examiner, and never reject a line.
+  const { sideways: _ignored, ...judgeOpts } = opts
+  const r = compareCoordinates67(points, cls, judgeOpts)
+  // The common swing: the rigid fit (shift and rotation, no scale) of the beacons kept, so one set aside cannot
+  // pull it. The fit turns (y, x) through swingSec; a south-oriented direction changes by minus that.
+  const setAsideNames = new Set(r.setAside)
+  const kept = points.filter((p) => !setAsideNames.has(p.name))
+  const fit = kept.length >= 2 ? compareCoordinates67(kept, cls, judgeOpts) : null
+  const networkSwingSec = r.lines.length && fit ? -fit.swingSec : null
   const networkSwingDeg = networkSwingSec == null ? null : networkSwingSec / 3600
   const by = new Map(points.map((p) => [p.name, p]))
   const rows = []
-  let distPass = 0, sidePass = 0, bothPass = 0
+  let distPass = 0
   const scales = []
   for (const l of r.lines) {
-    const a = by.get(l.from), b = by.get(l.to)
+    const pa = by.get(l.from), pb = by.get(l.to)
     if (!(l.fH > 0) || !(l.fS > 0)) continue   // skip degenerate/zero-length lines
-    const brgH = bearingSouth(b.yH - a.yH, b.xH - a.xH)
-    const brgS = bearingSouth(b.yS - a.yS, b.xS - a.xS)
+    const brgH = bearingSouth(pb.yH - pa.yH, pb.xH - pa.xH)
+    const brgS = bearingSouth(pb.yS - pa.yS, pb.xS - pa.xS)
     const swingDeg = wrapDeg(brgS - brgH)
     if (l.distOk) { distPass++; scales.push(l.fS / l.fH) }
-    if (l.sideOk) sidePass++
-    if (l.distOk && l.sideOk) bothPass++
     rows.push({ from: l.from, to: l.to, dH: l.fH, dS: l.fS, dDiff: l.diff, dAllow: l.limit,
-                distOk: l.distOk, side: l.side, sideOk: l.sideOk, brgH, brgS,
+                distOk: l.distOk, brgH, brgS,
                 dirDiffSec: swingDeg * 3600, swingResidSec: wrapDeg(swingDeg - (networkSwingDeg ?? 0)) * 3600,
-                pass: l.distOk && l.sideOk })
+                pass: l.distOk })
   }
   const mean = arr => (arr.length ? arr.reduce((s, v) => s + v, 0) / arr.length : null)
   return {
     rows,
     summary: {
-      totalLines: rows.length, distPass, sidePass, bothPass,
+      totalLines: rows.length, distPass,
       meanScale: mean(scales),
+      // The factor the survey's distances were put on the original's basis by (1: compared as they are).
+      surveyScale: r.surveyScale,
       networkSwingDeg, networkSwingSec,
     },
   }

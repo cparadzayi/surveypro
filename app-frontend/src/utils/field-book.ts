@@ -11,6 +11,7 @@ import { renderCalibrationContent } from './calibration-pdf';
 import { formatSurveyDate, formatSurveyMonthYear } from './surveyDate';
 import { paginateFieldBook, computePartyWallPaginate, descriptionLines, FIELD_BOOK_POINTS_PER_PAGE, FIELD_BOOK_LAYOUT, type PartyWallRow } from './fieldBookPagination';
 import { isCalculatedPoint } from './calculatedPoint';
+import { observedStatus } from './beaconStatus';
 
 export interface FieldBookPoint {
   id: string;
@@ -496,7 +497,7 @@ export class FieldBookGenerator {
       pdf.text(xCoord, col3, yPosition);
       
       // Status
-      pdf.text(point.status || '', col4, yPosition);
+      pdf.text(observedStatus(point.status), col4, yPosition);
       
       // Survey date
       // dd/mm/yyyy, read day-first: `new Date('2/07/2026')` is month-first and

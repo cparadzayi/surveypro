@@ -9,6 +9,7 @@ import { formatDateDDMMYYYY } from './dateFormat'
 import type { ConnectingDataRow } from '../views/modules/cadastral-standard/connections'
 import type { AlignmentResult } from '../../../app-shared/beaconAlignment'
 import type { MostProbableResult67 } from '../../../app-shared/coordinateComparison67'
+import { isLinePoint } from './beaconStatus'
 import { withStandWord } from '../../../app-shared/standSubject'
 import { bankersRound } from './dms'
 import { loSystemPhrase } from './reportOnSurveyNarrativeGenerator'
@@ -477,9 +478,13 @@ export class CalculationsPart1Generator {
         pdf.text(signedCoordinate(pt.y), this.options.marginLeft + COL_Y, yPosition);
         pdf.text(signedCoordinate(pt.x), this.options.marginLeft + COL_X, yPosition);
 
-        pdf.setDrawColor(220, 0, 0); // rule in red
-        pdf.line(idX, lineY, idX + RULE_WIDTH, lineY);
-        pdf.setDrawColor(0, 0, 0); // reset for the remaining column
+        // The rule certifies a FINAL beacon: a point on line (LP) has none, and is then not in the Co-ordinate
+        // List nor on the working plan either (utils/beaconStatus.ts, isLinePoint).
+        if (!isLinePoint(pt.status)) {
+          pdf.setDrawColor(220, 0, 0); // rule in red
+          pdf.line(idX, lineY, idX + RULE_WIDTH, lineY);
+          pdf.setDrawColor(0, 0, 0); // reset for the remaining column
+        }
 
         // Use lookup table for F/B column
         const fieldBookPage = lookup[pt.pointId] || '-';

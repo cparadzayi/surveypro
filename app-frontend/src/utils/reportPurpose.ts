@@ -66,12 +66,24 @@ export function purposeReferenceFieldLabel(type: string): string {
   return 'Permit/Approval Reference';
 }
 
+/**
+ * The authority cited after the purpose. A bare number goes under its statutory term ("letter of instruction
+ * reference 12/2026"); an authority that is no letter of instruction, such as a Court Order, is typed as
+ * "in terms of ..." and stands as written.
+ */
+function citedAuthority(refLabel: string, reference: string, separator: string): string {
+  const ref = reference?.trim().replace(/\.$/, '');
+  if (!ref) return '';
+  if (/^in terms of\b/i.test(ref)) return `, ${ref[0].toLowerCase()}${ref.slice(1)}`;
+  return `, ${refLabel}${separator}${ref}`;
+}
+
 /** Build the "Purpose" line for the structured generator: "(a) Subdivision of State land, letter of instruction reference: <ref>". */
 export function purposeStatement(type: string, reference: string, otherDescription?: string): string {
   const d = purposeDescriptor(type, otherDescription);
   let line = `(${d.letter}) ${d.label}`;
   if (d.sub) line += ` - ${d.sub}`;
-  if (reference && reference.trim()) line += `, ${d.refLabel}: ${reference.trim()}`;
+  line += citedAuthority(d.refLabel, reference, ': ');
   return line;
 }
 
@@ -79,6 +91,6 @@ export function purposeStatement(type: string, reference: string, otherDescripti
 export function purposeSentence(type: string, reference: string, otherDescription?: string): string {
   const d = purposeDescriptor(type, otherDescription);
   let text = d.sub ? `${d.label} - ${d.sub}` : d.label;
-  if (reference && reference.trim()) text += `, ${d.refLabel} ${reference.trim()}`;
+  text += citedAuthority(d.refLabel, reference, ' ');
   return `${text}.`;
 }

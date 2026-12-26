@@ -230,6 +230,14 @@ describe('buildWorkingPlanSpec', () => {
     expect(names).toEqual(expect.arrayContaining(['SD4', 'SD5', 'SD6', 'SD3', 'RM16']))
   })
 
+  it('leaves a point on line (LP) off the sheet, but never breaks a boundary drawn through one', () => {
+    const c = structuredClone(ctx())
+    for (const f of c.beacons!.features) if (['RM16', 'SD5'].includes(String(f.properties!.name))) f.properties!.status = 'P/LP'
+    const names = buildWorkingPlanSpec(c).spec.beacons.map(b => b.name)
+    expect(names).not.toContain('RM16')
+    expect(names).toContain('SD5')
+  })
+
   it('carries a trig beacon listed beyond the survey in the trig inset, not on the sheet', () => {
     // 49/T is 3.8 km from the stands. Official control is part of the trig network: it goes where the
     // Surveyor General looks for it, with its own sign, and does not stretch or clutter the figure.

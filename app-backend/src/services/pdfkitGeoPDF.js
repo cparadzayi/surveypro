@@ -10367,7 +10367,10 @@ function drawSurveyStatement(doc, metadata, mapBounds, position) {
   // Try to get survey date from metadata (passed from frontend projectInfo)
   const surveyDate = metadata.surveyDate || metadata.date;
 
-  if (surveyDate) {
+  if (metadata.surveyedIn) {
+    // The field work ran over several months: the frontend states them (utils/surveyDate.ts, surveyMonthsText).
+    statementText = `Surveyed in ${metadata.surveyedIn} by me`;
+  } else if (surveyDate) {
     try {
       const date = new Date(surveyDate);
       const month = date.toLocaleString("en-US", { month: "long" });

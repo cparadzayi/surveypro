@@ -28,11 +28,20 @@ export type BeaconKind = 'WS' | 'WSU' | 'RM' | 'TRIG' | 'OCP';
  *  was defined (a split vertex), not surveyed, so the column shows a dash. */
 export type BeaconProvenance = 'F' | 'FN' | 'P' | '-';
 
+/**
+ * A point on line ("LP", alone or as "P/LP"): observed, but not adopted as a final beacon of the survey. It stays in
+ * the field book and the Calculations, without the red line that certifies final co-ordinates there; a point without
+ * that line is not in the Co-ordinate List and not on the working plan (surveyor's rule, Dec 2026: Hertfordshire 6B).
+ */
+const LINE_POINT = 'LP';
+
 export interface BeaconStatus {
   /** The kind of mark, or null when the status names only a provenance. */
   kind: BeaconKind | null;
   /** Found / found-not-adopted / placed, or null when not stated. */
   provenance: BeaconProvenance | null;
+  /** A point on line, not a final beacon (LP). */
+  linePoint: boolean;
   /** Exactly what was recorded, for any column that prints it verbatim. */
   raw: string;
 }
@@ -49,11 +58,15 @@ const PROVENANCES = new Set<string>(['F', 'FN', 'P', '-']);
  */
 export function parseBeaconStatus(status: string | null | undefined): BeaconStatus {
   const raw = String(status ?? '');
-  const result: BeaconStatus = { kind: null, provenance: null, raw };
+  const result: BeaconStatus = { kind: null, provenance: null, linePoint: false, raw };
 
   for (const part of raw.split('/')) {
     const token = part.trim().toUpperCase();
     if (!token) continue;
+    if (token === LINE_POINT) {
+      result.linePoint = true;
+      continue;
+    }
     if (result.kind === null && KINDS.has(token)) {
       result.kind = token as BeaconKind;
     } else if (PROVENANCES.has(token)) {
@@ -83,8 +96,20 @@ export function statusProvenance(
   return parseBeaconStatus(status).provenance;
 }
 
+/** True for a point that is not a final beacon: no red line, not in the Co-ordinate List, not on the working plan. */
+export function isLinePoint(status: string | null | undefined): boolean {
+  return parseBeaconStatus(status).linePoint;
+}
+
+/** The status as the field book prints it: the observation as recorded ("P/LP" is P), the LP code being for the app. */
+export function observedStatus(status: string | null | undefined): string {
+  const raw = String(status ?? '');
+  if (!isLinePoint(raw)) return raw;
+  return raw.split('/').map(t => t.trim()).filter(t => t && t.toUpperCase() !== LINE_POINT).join('/');
+}
+
 /** Every spelling the Status column accepts, for validation and for guidance. */
-export const BEACON_STATUS_CODES = [...KINDS, ...PROVENANCES];
+export const BEACON_STATUS_CODES = [...KINDS, ...PROVENANCES, LINE_POINT];
 
 /**
  * Official control: the national trig network. Trig beacons (TRIG) and official control points (OCP,

@@ -262,7 +262,9 @@ function dmsToDegrees(raw: string | undefined): number {
   if (parts.length === 0 || parts.some(Number.isNaN)) return NaN
   const [d = 0, m = 0, s = 0] = parts
   const magnitude = Math.abs(d) + m / 60 + s / 3600
-  return hemisphere === 'S' || hemisphere === 'W' ? -magnitude : magnitude
+  // A rotation carries a minus sign instead of a hemisphere: "-0°00'06\"". It is read from the text, since the
+  // degrees are usually zero and -0 keeps no sign as a number.
+  return hemisphere === 'S' || hemisphere === 'W' || /^\s*[-\u2212]/.test(raw) ? -magnitude : magnitude
 }
 
 /** Strips the unit suffix; Trimble's "?" for an absent value reads as null. */

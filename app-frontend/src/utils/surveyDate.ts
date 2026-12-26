@@ -130,6 +130,51 @@ export function formatSurveyMonthYear(value: string | Date | null | undefined): 
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** Year and month of a date, or of the "November 2026" wording a project reopens with. */
+function yearMonth(value: string | Date | null | undefined): { year: number; month: number } | null {
+  const date = parseSurveyDate(value);
+  if (date) return { year: date.getFullYear(), month: date.getMonth() };
+  const worded = /^([A-Za-z]+)\s+(\d{4})$/.exec(typeof value === 'string' ? value.trim() : '');
+  const month = worded ? MONTH_NAMES.findIndex(m => m.toLowerCase() === worded[1]!.toLowerCase()) : -1;
+  return worded && month >= 0 ? { year: Number(worded[2]), month } : null;
+}
+
+/**
+ * The months of a survey whose field work ran past the month it started in: "November and December 2026",
+ * "October to December 2026", "December 2026 and January 2027". '' when there is no later month, so a survey
+ * finished in the month it started prints exactly as before. The end is Project Setup's "Survey completed" date
+ * (surveyorInfo.surveyDateEnd); it is not read off the points, whose dates are unreliable on older projects.
+ */
+export function surveyMonthsText(
+  start: string | Date | null | undefined,
+  end: string | Date | null | undefined,
+): string {
+  const a = yearMonth(start);
+  const b = yearMonth(end);
+  if (!a || !b) return '';
+  const span = (b.year - a.year) * 12 + b.month - a.month;
+  if (span <= 0) return '';
+  const first = a.year === b.year ? MONTH_NAMES[a.month] : `${MONTH_NAMES[a.month]} ${a.year}`;
+  return `${first} ${span === 1 ? 'and' : 'to'} ${MONTH_NAMES[b.month]} ${b.year}`;
+}
+
+/** What a document is given as the survey's date: the months when it ran over several, else the date as recorded. */
+export function surveyDateForPrint(info: { surveyDate?: string; surveyDateEnd?: string } | null | undefined): string {
+  return surveyMonthsText(info?.surveyDate, info?.surveyDateEnd) || info?.surveyDate || '';
+}
+
+/**
+ * The date a point with none recorded prints: the survey's date when no point of the survey is dated (the survey
+ * date is then all there is), '' when others are -- a missing date beside recorded ones was not recorded, and
+ * giving it the survey's date would state an observation nobody made that day.
+ */
+export function undatedPointDate(
+  points: readonly { surveyDate?: unknown }[],
+  surveyDate: string | null | undefined,
+): string {
+  return points.some(p => p?.surveyDate) ? '' : surveyDate || '';
+}
+
 /** Column headings that have held the survey date across the CSVs in use. */
 export const SURVEY_DATE_COLUMNS = [
   'date',

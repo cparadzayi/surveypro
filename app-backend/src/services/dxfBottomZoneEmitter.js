@@ -97,7 +97,7 @@ export function sizeStatement(metadata, fonts) {
   const lines = []
   if (metadata.date) {
     lines.push({
-      text:   `Surveyed in ${formatSurveyDate(metadata.date)} by me`,
+      text:   `Surveyed in ${metadata.surveyedIn || formatSurveyDate(metadata.date)} by me`,
       height: hBody,
       gap:    rH * 1.5,
     })
@@ -208,7 +208,7 @@ export function emitStatement(addText, position, metadata, fonts, layer) {
   const { hBody, hSub, rH } = fonts
   let cY = position.y
   if (metadata.date) {
-    addText(layer, position.x, cY, `Surveyed in ${formatSurveyDate(metadata.date)} by me`, hBody, 0, undefined)
+    addText(layer, position.x, cY, `Surveyed in ${metadata.surveyedIn || formatSurveyDate(metadata.date)} by me`, hBody, 0, undefined)
     cY -= rH * 1.5
   }
   if (metadata.surveyor) {

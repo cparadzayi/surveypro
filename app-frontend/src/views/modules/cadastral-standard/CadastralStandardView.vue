@@ -1463,7 +1463,7 @@ import {
 // Spatial data export
 import { batchCreateCoordinatePoints, listCoordinatePoints, normalizeCoordinatePointNames, listLandParcels, updateLandParcel, deleteCoordinatePointByName } from '../../../services/spatial';
 import { normalizeAdoptedBeaconName } from '../../../utils/adoptedBeaconsCsv';
-import { toISODate } from '../../../utils/surveyDate';
+import { surveyDateForPrint, toISODate } from '../../../utils/surveyDate';
 import { buildMergePayload } from './mergePayload';
 import { buildFieldCsv, fieldCsvFileName } from '../../../utils/fieldCsv';
 import { downloadBlob } from '../../../services/geopdf';
@@ -1471,6 +1471,7 @@ import { buildBeaconRepairPlan, runBeaconRepair, describeRepairResult, renameWor
 import { planCoordinateRefresh, refreshWorkflowCoordinateCopies } from './parcelSnapshotRefresh';
 import { areaCompute } from '../../../services/compute';
 import { useParcelsStore } from '../../../stores/parcels';
+import { isLinePoint } from '../../../utils/beaconStatus';
 import { parseCalibrationReport, planCalibrationSelection, MIN_CONTROL_POINTS, localControlFrom, localControlToRegistryRows, shareCalibration, sharedCalibrationNote, type SiteCalibration } from '../../../utils/siteCalibration';
 import { generateCalibrationReportPDF } from '../../../utils/calibration-pdf';
 import { calibrationCsv, SAMPLE_CALIBRATION_URL } from '../../../utils/siteCalibrationExport';
@@ -2164,6 +2165,7 @@ async function handleProjectSetupComplete(setupData: {
   originalTitleDeedNo?: string;
   district: string;
   surveyDate: string;
+  surveyDateEnd?: string;
   surveyOf: string;
   instruments: string;
   assistedBy: string;
@@ -2310,6 +2312,7 @@ async function handleProjectSetupComplete(setupData: {
   
   // ⭐ NEW: Save survey details to surveyorInfo (will auto-populate all documents)
   workflowState.surveyorInfo.surveyDate = setupData.surveyDate;
+  workflowState.surveyorInfo.surveyDateEnd = setupData.surveyDateEnd || '';
   workflowState.surveyorInfo.surveyOf = setupData.surveyOf;
   workflowState.surveyorInfo.instruments = setupData.instruments;
   workflowState.surveyorInfo.assistedBy = setupData.assistedBy;
@@ -3269,6 +3272,8 @@ async function handleCalibrationFileChange(event: Event) {
       notifyWarning(`The calibration is loaded but was not saved: ${result.reason}. It will be lost when the project is reopened; load it again once the project is open.`, { title: 'Calibration not saved', sticky: true });
     }
     void persistCalibrationReport(calibration);
+    // The report names the control the survey was tied to: select it as soon as the report is in.
+    if (result.saved) await applyCalibrationControlSelection({ fromNewReport: true });
   } catch (err: any) {
     // Leave any previously loaded calibration alone: a failed pick should not
     // silently discard a good one already in hand.
@@ -3386,14 +3391,20 @@ async function useSharedCalibration() {
   }
   sharedCalibrationProjectId.value = null;
   void persistCalibrationReport(calibration);
+  await applyCalibrationControlSelection({ fromNewReport: true });
 }
 
 /**
  * Select, and save, the control points the loaded calibration names. Needs the project's Lo zone (the
  * registry is fetched per zone). Never blocks the step: whatever cannot be done is said, and the surveyor
  * carries on to Control Point Selection, where the selection can be corrected.
+ *
+ * Run as soon as a report is uploaded or taken from another survey (`fromNewReport`): the new report is the
+ * record of the control the survey was tied to, so it replaces the selection without asking, and the message
+ * names what it took off. Run again on Save & Continue, where a selection the surveyor changed by hand since
+ * is replaced only on their word.
  */
-async function applyCalibrationControlSelection() {
+async function applyCalibrationControlSelection(opts: { fromNewReport?: boolean } = {}) {
   const calibration = workflowState.documents.siteCalibration;
   const meridian = workflowState.projectInfo.centralMeridian;
   if (!calibration || !calibration.pairs?.length) return;
@@ -3415,7 +3426,11 @@ async function applyCalibrationControlSelection() {
       });
       return;
     }
-    if (plan.replacesExisting) {
+    let dropped: string[] = [];
+    if (plan.replacesExisting && opts.fromNewReport) {
+      const names = new Map(registry.map((cp: any) => [cp.id, String(cp.monu_num ?? cp.id)]));
+      dropped = current.filter((id) => !plan.ids.includes(id)).map((id) => names.get(id) ?? String(id));
+    } else if (plan.replacesExisting) {
       const replace = await confirmDialog({
         title: 'Replace the selected control points?',
         message: `${current.length} control point${current.length === 1 ? ' is' : 's are'} selected. The site calibration names ${plan.ids.length} (${plan.matched.join(', ')}). Select those instead?`,
@@ -3440,6 +3455,7 @@ async function applyCalibrationControlSelection() {
     const stillMissing = plan.unmatched.filter(n => !plan.local.some(c => c.name.toUpperCase() === n.toUpperCase()));
     const carried = plan.local.map(c => `${c.name} (${c.type})`);
     const total = plan.ids.length + plan.local.length;
+    if (dropped.length > 0) notifyWarning(`Taken off the selected control points, because the new site calibration does not name them: ${dropped.join(', ')}.`, { sticky: true });
     if (stillMissing.length > 0) {
       notifyWarning('These were named in the report but are not in the control registry, and the report gives no coordinates for them. Add them manually.', {
         title: `Selected ${total} control point${total === 1 ? '' : 's'} from the site calibration`,
@@ -3970,7 +3986,7 @@ function buildStandaloneFieldBook() {
       surveyorName: info.landSurveyor,
       surveyOf: info.surveyOf,
       surveyDescription: info.surveyOf,
-      surveyDate: info.surveyDate,
+      surveyDate: surveyDateForPrint(info),
       instruments: info.instruments,
       assistedBy: info.assistedBy,
       instrumentDescription: info.instrumentDescription,
@@ -4187,7 +4203,7 @@ function downloadCoordinateListCSV() {
     
     // Prepare CSV rows with banker's rounding to 2 decimal places
     const today = formatDateDDMMYYYY(new Date())
-    const rows = workflowState.adjustedCoordinates.map(coord => [
+    const rows = workflowState.adjustedCoordinates.filter(coord => !isLinePoint(coord.status)).map(coord => [
       coord.pointId,
       bankersRound(coord.y, 2).toFixed(2),
       bankersRound(coord.x, 2).toFixed(2),
@@ -4252,7 +4268,8 @@ async function generateCoordinateList() {
     const { CoordinateListGenerator } = await import('../../../utils/coordinate-list');
     
     // Use adjusted coordinates from Calculations Part 1
-    const adjustedCoordinates = workflowState.adjustedCoordinates;
+    // Final beacons only: a point on line (LP) is not listed, so it is not counted either.
+    const adjustedCoordinates = workflowState.adjustedCoordinates.filter(c => !isLinePoint(c.status));
     
     // Determine central meridian with proper priority:
     // 1. From Step 0 (project-setup) stored in workflowState
@@ -4478,7 +4495,7 @@ let workflowFilledFromProjectId: number | null = null;
  */
 function clearProjectSpecificWorkflowFields() {
   const s = workflowState.surveyorInfo;
-  s.surveyDate = ''; s.surveyOf = ''; s.instruments = ''; s.assistedBy = '';
+  s.surveyDate = ''; s.surveyDateEnd = ''; s.surveyOf = ''; s.instruments = ''; s.assistedBy = '';
   s.instrumentDescription = ''; s.instrumentBaseSerial = ''; s.instrumentRoverSerial = '';
   const p = workflowState.projectInfo as any;
   p.name = ''; p.district = ''; p.surveyType = ''; p.workingDirectory = '';

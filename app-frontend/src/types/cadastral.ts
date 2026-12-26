@@ -321,6 +321,13 @@ export interface BeaconComparisonConfig {
    *  the comparison sketch; from si727.js's edgeCompliance(). Comparisons saved before Nov 2026 may also
    *  carry dirAllowSec/dirOk and summary dirPass/bothPass from a direction limit SI 727 does not state;
    *  they are no longer read. */
+  /** The original data were on ground distances: the survey's grid distances were reduced to ground by
+   *  gridToGround (app-shared gridToGroundFactor) before para 7(5). Absent when compared as they are. */
+  reduction?: {
+    basis: 'ground'; heightM: number; meanY: number;
+    pointScale: number; heightFactor: number; gridToGround: number; radius: number;
+  };
+
   edgeCompliance?: {
     surveyClass: 'B' | 'C';
     rows: Array<{
@@ -391,6 +398,9 @@ export interface ReportOnSurveyData {
     details?: string; // Curve details (radius, arc length, etc.)
   };
   
+  /** The surveyor's own "Placed beacons" statement; blank or absent prints the composed one. */
+  placedBeaconsStatement?: string;
+
   /** Section 6: Unusual occurrences and comments */
   unusualOccurrences: string;
 }
@@ -406,6 +416,8 @@ export interface CadastralWorkflowState {
     firm: string;
     address: string;
     surveyDate: string;
+    /** The day the field work was completed, when later than surveyDate (see surveyMonthsText). */
+    surveyDateEnd?: string;
     surveyOf: string;
     instruments: string;
     assistedBy: string;

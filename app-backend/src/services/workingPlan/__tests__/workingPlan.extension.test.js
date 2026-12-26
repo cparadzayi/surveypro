@@ -324,7 +324,7 @@ describe('generateWorkingPlan — the divided figure', () => {
     // T1 (kilometres out) is DRAWN on the locality sketch, with F1 beside it.
     expect(texts(out.dxf, 'INSET')).toContain('T1')
     expect(texts(out.dxf, 'INSET')).toContain('F1')
-    expect(out.dxf).toMatch(/INSET 1 \(1:\d+\)/)
+    expect(texts(out.dxf, 'INSET').join(' ')).toMatch(/INSET 1 \(1:\d+\)/)   // on two lines where the cell is narrow
     expect(out.dxf).not.toContain('NATIONAL CONTROL OBSERVED')
     expect(out.dxf).not.toMatch(/T1\s+N/)
     // Both far marks are drawn, each on a map to a stated scale. The one whose distance would flatten the

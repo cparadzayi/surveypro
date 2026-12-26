@@ -6,6 +6,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { iterativeAdjust, SAMPLE_DATA } from '@/utils/surveyMath'
 import { suggestedSigma0, edgeCompliance, coordinateComparison } from '@/utils/si727'
+import { gridToGroundFactor } from '../../../app-shared/coordinateComparison67.js'
 import { roundComparisonRow, listCoordinate } from '@/utils/comparisonPrecision'
 
 // Every co-ordinate of a compared beacon is held at the Co-ordinate List's precision, 2 dp by banker's rounding,
@@ -28,6 +29,11 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
   //   'edges'  → Second Schedule edge compliance + severity verdict (no adjustment)
   //   'wtest'  → Helmert + iterative Baarda W-test data snooping (no edge verdict)
   const method  = ref('coords')
+  // What the ORIGINAL data's distances are: 'grid' (Lo co-ordinates, compared as they are) or 'ground'
+  // (a local system computed on horizontal ground distances). For 'ground' the survey's Lo grid distances are
+  // turned into ground distances at the site's height before para 7(5) is applied (gridToGroundFactor).
+  const originalBasis = ref('grid')
+  const siteHeight = ref(null)   // metres above sea level, for 'ground'
   const result = ref(null)    // { method, pts, ... } per-mode shape
   const error  = ref(null)    // string | null
   // A network handed over by another module (Cape to Lo): { from: string } until the comparison screen takes it,
@@ -121,25 +127,38 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
       return
     }
     if (sigma0Auto.value) sigma0.value = suggestedSigma0(points.value, surveyClass.value)
+    let reduction = null
+    if (originalBasis.value === 'ground' && method.value !== 'wtest') {
+      const h = Number(siteHeight.value)
+      if (siteHeight.value === null || siteHeight.value === '' || !Number.isFinite(h)) {
+        error.value = 'Enter the height of the site to reduce the survey\'s grid distances to ground distances.'
+        return
+      }
+      const pts = points.value
+      const site = { y: pts.reduce((s, p) => s + p.yS, 0) / pts.length, x: pts.reduce((s, p) => s + p.xS, 0) / pts.length, heightM: h }
+      const f = gridToGroundFactor(site)
+      if (!f) { error.value = 'Could not work out the grid-to-ground factor from the survey co-ordinates.'; return }
+      reduction = { basis: 'ground', heightM: h, meanY: site.y, ...f }
+    }
+    const scaleOpts = reduction ? { surveyScale: reduction.gridToGround } : {}
     try {
       let res
       if (method.value === 'coords') {
         // 1. Comparison of co-ordinates vide §67(5): the survey-vs-historical schedule, judged by
         //    Second Schedule para 7(5) on the lines between the beacons (no co-ordinate limit:
         //    the regulations set none). No Helmert, no W-test.
-        res = coordinateComparison(points.value, surveyClass.value)
+        res = coordinateComparison(points.value, surveyClass.value, scaleOpts)
       } else if (method.value === 'edges') {
         // 2. Edge compliance with the SI 727 classes: every line between the beacons against Second
-        //    Schedule para 7(5) ALONG each line and its tolerance ACROSS it (the sideways movement after
-        //    the common swing of the beacons kept; SI 727 states the limit along the line only, and the
-        //    report says the extension is ours), decided by the same rule as the comparison of
+        //    Schedule para 7(5) on its distance, with its directions and swing listed for the surveyor's
+        //    judgement (SI 727 sets no limit on directions), decided by the same rule as the comparison of
         //    co-ordinates: a beacon is set aside only when
         //    lines to it fail while the lines among the others pass; failures running through the network
         //    leave every beacon UNRESOLVED. (It used to be a 1.25 x median "severity" cut that also counted
         //    a direction limit, neither in SI 727.) Edges cover every beacon, set-aside ones included:
         //    their failing lines are the evidence and stay on the sketch and table.
-        const edges = edgeCompliance(points.value, surveyClass.value)
-        res = { ...coordinateComparison(points.value, surveyClass.value, { sideways: true }), edges }
+        const edges = edgeCompliance(points.value, surveyClass.value, scaleOpts)
+        res = { ...coordinateComparison(points.value, surveyClass.value, scaleOpts), edges }
       } else {
         // 3. Iterative Baarda W-test: statistical data snooping on ALL points (no
         //    Second Schedule pre-filter) — the W-test alone decides rejections.
@@ -151,6 +170,7 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
       }
       res.method = method.value
       res.surveyClass = surveyClass.value
+      if (reduction) res.reduction = reduction
       result.value = res
     } catch (e) {
       error.value = e.message
@@ -160,7 +180,7 @@ export const useSurveyAdjustmentStore = defineStore('surveyAdjustment', () => {
   // ── EXPOSE ─────────────────────────────────────────────────────────────────
   return {
     // state
-    points, sigma0, critW, surveyClass, sigma0Auto, method, result, error, handoff,
+    points, sigma0, critW, surveyClass, sigma0Auto, method, result, error, handoff, originalBasis, siteHeight,
     // actions
     addPoint, removePoint, updatePoint, loadSample, setPoints, takeHandoff,
     setSurveyClass, setSigma0, setCheckMethod, compute,

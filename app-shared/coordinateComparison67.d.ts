@@ -13,6 +13,8 @@ export interface ComparisonResult67 {
   surveyClass: SurveyClass67
   /** The sideways test was applied (the edge check). */
   sideways: boolean
+  /** The factor applied to the survey's distances before comparing (1: none). */
+  surveyScale: number
   /** The common swing of the beacons kept, as the sideways test used it (seconds); null without it. */
   keptSwingSec: number | null
   lines: ComparisonLine67[]
@@ -32,8 +34,10 @@ export function para75Limit(f: number, cls?: SurveyClass67 | string): number
 export function compareCoordinates67(
   points: { name: string; yH: number; xH: number; yS: number; xS: number }[],
   cls?: SurveyClass67 | string,
-  opts?: { exempt?: Iterable<string>; sideways?: boolean },
+  opts?: { exempt?: Iterable<string>; sideways?: boolean; surveyScale?: number },
 ): ComparisonResult67
+export function gridToGroundFactor(site: { y: number; x: number; heightM: number }):
+  { pointScale: number; heightFactor: number; gridToGround: number; radius: number } | null
 export function comparisonConclusion(result: ComparisonResult67): string
 export interface MostProbableKept67 { name: string; yS: number; xS: number; yF: number; xF: number; resY: number; resX: number; residual: number }
 export interface MostProbablePosition67 { name: string; yH: number; xH: number; yP: number; xP: number; yS: number; xS: number; dY: number; dX: number; distance: number }

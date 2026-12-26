@@ -267,6 +267,7 @@ const STATUS_LABELS: Record<string, string> = {
   RM: 'Reference mark',
   WS: 'Survey station (marked)',
   WSU: 'Survey station (unmarked)',
+  LP: 'Point on line, not final', 'P/LP': 'Point on line, not final', 'F/LP': 'Point on line, not final',
 }
 
 const STATUS_CLASSES: Record<string, string> = {

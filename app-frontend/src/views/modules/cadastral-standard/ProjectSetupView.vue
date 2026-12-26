@@ -340,6 +340,16 @@
                 required
                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               />
+              <label class="block text-sm font-medium text-gray-700 mt-3 mb-2">
+                Survey completed (only if in a later month)
+              </label>
+              <DateInputDDMMYYYY
+                v-model="setupData.surveyDateEnd"
+                class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+              />
+              <p class="mt-1 text-sm text-gray-500">
+                The documents then state both months, for example "November and December 2026".
+              </p>
             </div>
             
             <!-- Survey Of — derived from Township + Parent Property; not editable -->
@@ -523,6 +533,7 @@
 import { notifyFailure, notifyWarning } from '@/composables/useNotifications'
 import { ref, computed, onMounted, watch } from 'vue'
 import api from '../../../services/api'
+import { surveyorInfoSource } from '@/utils/surveyorInfoSource'
 import { toDateInputFormat } from '@/utils/dateFormat'
 import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
@@ -549,6 +560,7 @@ const emit = defineEmits<{
     originalTitleDeedNo?: string
     district: string
     surveyDate: string
+    surveyDateEnd?: string
     /** Composed from Township + Parent Property ("BRACKENHURST TOWNSHIP OF STAND 87 …").
      *  Stand ranges are added per-sheet from the surveyed parcels. */
     surveyOf: string
@@ -586,6 +598,7 @@ const blankProjectDetails = () => ({
   originalTitleAnnexedTo: '',
   originalTitleDeedNo: '',
   surveyDate: '',
+  surveyDateEnd: '',
   surveyOf: '',
   instruments: '',
   assistedBy: '',
@@ -685,6 +698,18 @@ function formatDateForInput(dateString: string | null | undefined): string {
   }
 }
 
+/** The completion date is kept with the surveyor's details in the workflow, not on the project record. */
+async function loadSurveyDateEnd(projectId: number) {
+  setupData.value.surveyDateEnd = ''
+  try {
+    const { data } = await api.get(`/survey-projects/${projectId}/workflow`)
+    const end = surveyorInfoSource(data?.workflow_state?.step_data)?.surveyDateEnd
+    if (end && Number(setupData.value.projectId) === projectId && !setupData.value.surveyDateEnd) setupData.value.surveyDateEnd = end
+  } catch (error) {
+    console.warn('[ProjectSetup] Completion date not loaded:', error)
+  }
+}
+
 const DEED_TYPE_PRESETS = ['Deed of Transfer', 'Certificate of Registered Title']
 
 // Tracks an in-progress "Other" selection whose text field is still empty, so the
@@ -733,6 +758,7 @@ function onProjectChange() {
     setupData.value.district = project.district || ''
     setupData.value.wholePortion = project.whole_portion || 'the whole'
     setupData.value.surveyDate = formatDateForInput(project.survey_date)
+    void loadSurveyDateEnd(project.id)
     setupData.value.surveyOf = project.designation || ''
     setupData.value.instruments = project.instruments || ''
     setupData.value.assistedBy = project.assisted_by || ''
@@ -940,6 +966,7 @@ async function completeSetup() {
       originalTitleDeedNo: setupData.value.originalTitleDeedNo || undefined,
       district: setupData.value.district,
       surveyDate: setupData.value.surveyDate,
+      surveyDateEnd: setupData.value.surveyDateEnd || '',
       surveyOf: composedSurveyOf.value || setupData.value.surveyOf,
       instruments: setupData.value.instruments,
       assistedBy: setupData.value.assistedBy,

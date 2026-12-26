@@ -60,6 +60,7 @@ export const REQUIRED_STEPS = [
 /** Legacy spellings that have been written into `step_data`/`completed_steps` over the years. */
 const STEP_ALIASES = {
   'import_csv': 'csv-import',
+  'site_calibration': 'site-calibration',
   'project_setup': 'project-setup',
   'control_point_selection': 'control-point-selection',
   'field_book': 'field-book',
@@ -111,6 +112,13 @@ const SURVEYOR_AUTHORED = {
 }
 
 /**
+ * Steps that are not computed from the imported points, so a reset of the import does not touch them: the site
+ * calibration is its own file (or another survey's, shared), and the reset dialog promises it is kept. Cleared only when
+ * it is the step being reset, or Project Setup is (the Lo zone it was made on may change).
+ */
+const INDEPENDENT_OF_POINTS = ['site-calibration']
+
+/**
  * Apply a reset to a workflow_state object in place.
  *
  * Clearing `step_data` and `completed_steps` together is the whole point: a
@@ -123,6 +131,7 @@ const SURVEYOR_AUTHORED = {
  */
 export function applyStepReset(workflowState, step) {
   const invalidated = new Set(stepsInvalidatedBy(step).map(canonicalStep))
+  if (canonicalStep(step) === 'csv-import') for (const key of INDEPENDENT_OF_POINTS) invalidated.delete(key)
 
   // Taken before the clearing below and put back after it, unless the reset names that very step.
   const kept = {}

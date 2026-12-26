@@ -1,5 +1,5 @@
 import { subjectSides } from './sideAnnotations'
-import { parseBeaconStatus } from '@/utils/beaconStatus'
+import { parseBeaconStatus, isLinePoint } from '@/utils/beaconStatus'
 import { insetScaleToFit } from '../../../../../app-shared/insetScales'
 import { isReferenceMarkName } from '../../../../../app-shared/beaconName'
 import { displayTrigName } from '../../../../../app-shared/trigName'
@@ -790,7 +790,7 @@ function certificateFrom(config: any): { line1: string; line2: string } {
   // timeZone: 'UTC' -- `new Date('2026-07-01')` parses as UTC midnight, so
   // without pinning the render zone too, any negative-offset local timezone
   // renders it as the last day of the PREVIOUS month.
-  const month = when && !Number.isNaN(when.getTime())
+  const month = config?.surveyedIn ? String(config.surveyedIn) : when && !Number.isNaN(when.getTime())
     ? when.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' })
     : ''
   // No surveyor name: the diagram renderer signs "Land Surveyor" unqualified and
@@ -1235,11 +1235,15 @@ export function buildWorkingPlanSpec(
   ctx: WorkingPlanSpecContext,
 ): WorkingPlanSpecResult {
   const byName = new Map<string, { X: number; Y: number; description: string; status: string }>()
+  const ringPoints = new Set((ctx.parcels ?? []).flatMap(p => ringNames(p)))
   for (const f of ctx.beacons?.features ?? []) {
     if (f.geometry?.type !== 'Point') continue
     const props = (f.properties ?? {}) as Record<string, unknown>
     const name = String(props.name ?? '').trim()
     if (!name || byName.has(name)) continue
+    // A point on line (LP) is no final beacon: not in the Co-ordinate List, so not on the sheet, unless a boundary
+    // is drawn through it (the record refuses that: a corner has to be a final beacon).
+    if (isLinePoint(String(props.status ?? '')) && !ringPoints.has(name)) continue
     const [Y, X] = (f.geometry as GeoJSON.Point).coordinates as [number, number]
     if (!Number.isFinite(X) || !Number.isFinite(Y)) continue
     byName.set(name, {

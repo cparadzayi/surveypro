@@ -1108,6 +1108,7 @@ import ParcelSelect from '@/components/inputs/ParcelSelect.vue'
 import { buildParcelOptions } from '@/components/inputs/parcelSelect'
 import { buildPlanDesignation, composeSurveySource } from '@/utils/planDesignation';
 import { designationStandNames } from '@/utils/designationParcels';
+import { surveyDateForPrint, undatedPointDate } from '@/utils/surveyDate';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
 import { useRecordComposition } from '@/composables/useRecordComposition';
 import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
@@ -7498,7 +7499,7 @@ async function regenerateCalculationsPart1WithAreas() {
       x: coord.x,
       status: coord.status || 'P',
       description: coord.description || '',
-      surveyDate: coord.surveyDate || workflowState?.surveyorInfo?.surveyDate || ''
+      surveyDate: coord.surveyDate || undatedPointDate(coordinatePoints.value, workflowState?.surveyorInfo?.surveyDate)
     }));
     
     // Get surveyor info
@@ -7508,6 +7509,7 @@ async function regenerateCalculationsPart1WithAreas() {
       firm: workflowState.surveyorInfo?.firm || '',
       address: workflowState.surveyorInfo?.address || '',
       surveyDate: workflowState.surveyorInfo?.surveyDate || '',
+      surveyDateEnd: workflowState.surveyorInfo?.surveyDateEnd || '',
       projectTitle: workflowState.surveyorInfo?.surveyOf || workflowState.projectInfo?.projectName || '',
       assistedBy: workflowState.surveyorInfo?.assistedBy || '',
       instruments: workflowState.surveyorInfo?.instruments || '',
@@ -8371,7 +8373,7 @@ async function exportAreaConsistencyPDF() {
       x: coord.x,
       status: coord.status || 'P',
       description: coord.description || '',
-      surveyDate: coord.surveyDate || workflowState?.surveyorInfo?.surveyDate || ''
+      surveyDate: coord.surveyDate || undatedPointDate(coordinatePoints.value, workflowState?.surveyorInfo?.surveyDate)
     }));
     
     // Stand names for the subject line. Only parcels in the Area & Consistency
@@ -8399,6 +8401,7 @@ async function exportAreaConsistencyPDF() {
       firm: workflowState?.surveyorInfo?.firm || '',
       address: workflowState?.surveyorInfo?.address || '',
       surveyDate: workflowState?.surveyorInfo?.surveyDate || '',
+      surveyDateEnd: workflowState?.surveyorInfo?.surveyDateEnd || '',
       projectTitle: workflowState?.surveyorInfo?.surveyOf || workflowState?.projectInfo?.projectName || '',
       surveyOf: surveySource,
       standNames: recordStandNames,
@@ -8556,7 +8559,7 @@ async function exportAreaConsistencyPDF() {
     const reportOptions = {
       surveyorName: workflowState?.surveyorInfo?.landSurveyor || '',
       licenseNumber: workflowState?.surveyorInfo?.licenseNumber || '',
-      surveyDate: workflowState?.surveyorInfo?.surveyDate || '',
+      surveyDate: surveyDateForPrint(workflowState?.surveyorInfo),
       surveyOf: workflowState?.surveyorInfo?.surveyOf || surveyorInfo.projectTitle || '',
     };
     // The survey designation comes from one resolver: digitized parcels' stands

@@ -159,6 +159,9 @@
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
               placeholder="e.g., Permit No. 123/2025"
             />
+            <p class="mt-1 text-xs text-gray-500">
+              For another authority, such as a Court Order, start with "in terms of" and it is printed as you type it.
+            </p>
           </div>
           
           <!-- Purpose Description with Smart Suggestions -->
@@ -445,6 +448,20 @@
         <p class="mt-2 text-xs text-gray-500">
           Include any relevant information about the survey that doesn't fit in other sections.
         </p>
+
+        <label for="placed-beacons-statement" class="block mt-6 mb-1 text-sm font-medium text-gray-700">
+          Placed beacons statement (optional)
+        </label>
+        <textarea
+          id="placed-beacons-statement"
+          v-model="reportData.placedBeaconsStatement"
+          rows="3"
+          class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
+        ></textarea>
+        <p class="mt-2 text-xs text-gray-500">
+          Printed in place of the usual sentence, which says new beacons follow the approved subdivision layout plan.
+          Leave blank to print the usual sentence.
+        </p>
       </div>
 
       <!-- Actions -->
@@ -507,6 +524,7 @@ import { useSmartSuggestions } from '../../../composables/useSmartSuggestions'
 import SmartSuggestionDropdown from '../../../components/SmartSuggestionDropdown.vue'
 import type { ReportOnSurveyData } from '../../../types/cadastral'
 import { resolveSurveyDesignation } from '../../../utils/surveyDesignation'
+import { surveyDateForPrint } from '../../../utils/surveyDate'
 import { displayTrigName } from '../../../../../app-shared/trigName'
 import { purposeReferenceFieldLabel } from '../../../utils/reportPurpose'
 import { localControlFrom } from '../../../utils/siteCalibration'
@@ -939,7 +957,7 @@ const buildReportPdf = async () => {
     licenseNumber: workflowState.surveyorInfo.licenseNumber,
     firm: workflowState.surveyorInfo.firm,
     address: workflowState.surveyorInfo.address,
-    surveyDate: workflowState.surveyorInfo.surveyDate,
+    surveyDate: surveyDateForPrint(workflowState.surveyorInfo),
     surveyOf: designation.surveyOf,
     district: projectDistrict.value,
     assistant: assistantSurveyor.value,

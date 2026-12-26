@@ -212,7 +212,7 @@ export function validateCSVContent(content: string): ValidationResult {
         value: row.Status || '',
         error: 'Status is recommended',
         severity: 'warning',
-        suggestion: 'Use F (found & adopted), FN (found, not adopted), P (placed), TRIG, OCP (official control point), RM (reference mark), WS / WSU (survey station marked / unmarked)'
+        suggestion: 'Use F (found & adopted), FN (found, not adopted), P (placed), TRIG, OCP (official control point), RM (reference mark), WS / WSU (survey station marked / unmarked), LP (point on line, not a final beacon)'
       });
       warningRowSet.add(rowNum);
     } else {
@@ -225,16 +225,16 @@ export function validateCSVContent(content: string): ValidationResult {
       // working station that was placed -- so it is recognised when either half
       // is. Rejecting the compound form warned surveyors off the only spelling
       // that records both facts.
-      const { kind, provenance } = parseBeaconStatus(status)
+      const { kind, provenance, linePoint } = parseBeaconStatus(status)
       const legacy = ['FIXED', 'PEG'].includes(status)
-      if (!kind && !provenance && !legacy) {
+      if (!kind && !provenance && !linePoint && !legacy) {
         warnings.push({
           row: rowNum,
           column: 'Status',
           value: row.Status,
           error: 'Unrecognized status code',
           severity: 'warning',
-          suggestion: 'Use F, FN, P, TRIG, OCP, RM, WS or WSU, optionally as a pair such as WS/P - see SI 727 Fifth Schedule'
+          suggestion: 'Use F, FN, P, TRIG, OCP, RM, WS, WSU or LP, optionally as a pair such as WS/P or P/LP - see SI 727 Fifth Schedule'
         });
         warningRowSet.add(rowNum);
       }

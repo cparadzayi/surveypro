@@ -39,13 +39,58 @@ export function para75Limit(f, cls = 'B') {
 
 const MIN_REMAINING = 3
 
+/** Clarke 1880 (modified), the ellipsoid of the Cape datum the Lo systems are on. */
+const CLARKE_A = 6378249.145
+const CLARKE_F = 1 / 293.4663
+
+/**
+ * The factor that turns a Lo grid distance into a horizontal ground distance at the site, for comparing a survey
+ * on Lo co-ordinates with an original survey computed on ground distances (a local system). Computed, never fitted
+ * to the beacons, so a beacon that moved cannot be absorbed into the scale.
+ *
+ *   grid = ellipsoid x k, with k = 1 + y^2/2R^2 + y^4/24R^4 (the Gauss conformal point scale factor, y the
+ *   distance from the central meridian, which a Lo Y is);
+ *   ellipsoid = ground x R/(R + h), h the height of the site (mean sea level is near enough: 10 m is 1,6 ppm).
+ *   So ground = grid x (R + h)/(R k).
+ *
+ * R is the Gaussian mean radius sqrt(M N) at the site's latitude, taken from the Lo X (southing from the equator)
+ * as X / 110 750 degrees, which is within a few hundredths of a degree in Zimbabwe; R changes by under 1 ppm for
+ * that. Over a network of a few kilometres k varies by under 2 ppm, so one factor at the beacons' mean Y serves.
+ *
+ * @param {{ y: number, x: number, heightM: number }} site  mean Lo Y and X of the survey's beacons, height in metres
+ * @returns {{ pointScale: number, heightFactor: number, gridToGround: number, radius: number } | null}
+ */
+export function gridToGroundFactor(site) {
+  const y = Number(site?.y), x = Number(site?.x), h = Number(site?.heightM)
+  if (![y, x, h].every(Number.isFinite)) return null
+  const e2 = CLARKE_F * (2 - CLARKE_F)
+  const phi = (Math.abs(x) / 110750) * Math.PI / 180
+  const w = 1 - e2 * Math.sin(phi) ** 2
+  const M = CLARKE_A * (1 - e2) / w ** 1.5
+  const N = CLARKE_A / Math.sqrt(w)
+  const R = Math.sqrt(M * N)
+  const u = y / R
+  const pointScale = 1 + u * u / 2 + u ** 4 / 24
+  const heightFactor = (R + h) / R
+  return { pointScale, heightFactor, gridToGround: heightFactor / pointScale, radius: R }
+}
+
 /**
  * @param {{name:string,yH:number,xH:number,yS:number,xS:number}[]} points  original (H) and survey (S) co-ordinates
  * @param {'A'|'B'|'C'} cls
- * @param {{exempt?: Iterable<string>}} [opts]  beacons adopted under s.16(6) or s.44 (para 7(5) does not apply)
+ * @param {{exempt?: Iterable<string>, sideways?: boolean, surveyScale?: number}} [opts]  exempt: beacons adopted
+ *   under s.16(6) or s.44 (para 7(5) does not apply). surveyScale: the factor that puts the survey's distances on
+ *   the original data's basis (gridToGroundFactor's gridToGround when the original is on ground distances); every
+ *   distance and sideways movement is judged after it, while the schedule's dY/dX stay the raw differences.
  */
 export function compareCoordinates67(points, cls = 'B', opts = {}) {
-  const pts = (points ?? []).filter((p) => [p.yH, p.xH, p.yS, p.xS].every(Number.isFinite))
+  const raw = (points ?? []).filter((p) => [p.yH, p.xH, p.yS, p.xS].every(Number.isFinite))
+  const scale = Number(opts.surveyScale)
+  const surveyScale = Number.isFinite(scale) && scale > 0 ? scale : 1
+  // The survey's figure scaled about its own centre: distances change by the factor, the centre and the swing do not.
+  const sc = raw.length ? { y: raw.reduce((s, p) => s + p.yS, 0) / raw.length, x: raw.reduce((s, p) => s + p.xS, 0) / raw.length } : { y: 0, x: 0 }
+  const pts = surveyScale === 1 ? raw : raw.map((p) => ({ ...p, yS: sc.y + (p.yS - sc.y) * surveyScale, xS: sc.x + (p.xS - sc.x) * surveyScale }))
+  const rawByName = new Map(raw.map((p) => [p.name, p]))
   const exempt = new Set(opts.exempt ?? [])
 
   // Common shift and swing: rigid fit of the original co-ordinates onto the survey's (no scale).
@@ -69,7 +114,7 @@ export function compareCoordinates67(points, cls = 'B', opts = {}) {
     const f = fitted(p)
     const resY = p.yS - f.y, resX = p.xS - f.x
     return {
-      name: p.name, dY: p.yS - p.yH, dX: p.xS - p.xH,
+      name: p.name, dY: rawByName.get(p.name).yS - p.yH, dX: rawByName.get(p.name).xS - p.xH,
       resY, resX, residual: Math.hypot(resY, resX),
       failedLines: 0, linesChecked: 0, exempt: exempt.has(p.name), setAside: false,
     }
@@ -193,6 +238,8 @@ export function compareCoordinates67(points, cls = 'B', opts = {}) {
 
   return {
     sideways,
+    /** The factor applied to the survey's distances before they were compared (1: none). */
+    surveyScale,
     /** The common swing of the beacons kept (the one the sideways test used), radians as the rigid fit's. */
     keptSwingSec: sideways ? finalRot * 206264.806 : null,
     surveyClass: cls,

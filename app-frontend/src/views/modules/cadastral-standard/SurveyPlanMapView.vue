@@ -489,6 +489,7 @@ import type { CoverPageInfo } from '@/utils/cover-page'
 import { loadCoverLetterhead } from '@/utils/letterheadInfo'
 import { listCoordinatePoints, updateLandParcel, loadSurveyStandNames } from '@/services/spatial'
 import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
+import { isLinePoint } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
@@ -557,6 +558,7 @@ import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
 import { resolveSurveyDesignation } from '@/utils/surveyDesignation';
+import { surveyDateForPrint, surveyMonthsText, undatedPointDate } from '@/utils/surveyDate';
 
 // Props
 const props = defineProps<{
@@ -731,8 +733,6 @@ const storedConnections = computed<StoredConnection[]>(() => {
  * that already stood on the remaining extent is tied to it (distance to 2 dp, banker's rounding). Generated
  * for a diagram only, and only once the subdivision has a remaining extent to connect to.
  */
-const generatedConnections = computed<Connection[]>(() => {
-  if (!isDiagramMode.value || selectedDiagramParcelId.value == null) return []
 /**
  * The beacons of the remaining extent a new corner may be tied to: the remainder's ring, and the ring of every
  * road the surveyor digitised as a parcel. Such a road is road reserve of the land being subdivided, not a new
@@ -746,6 +746,8 @@ function remainingExtentNames(rem: any, list: any[]): string[] {
 }
 /** A parcel that is a new stand of the subdivision: not the remainder, nor a road digitised as a parcel. */
 const isNewStand = (p: any, rem: any) => p !== rem && p?.id !== rem?.id && !isRoadParcel(p)
+const generatedConnections = computed<Connection[]>(() => {
+  if (!isDiagramMode.value || selectedDiagramParcelId.value == null) return []
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
   if (!rem) return []
@@ -4816,6 +4818,7 @@ async function gatherPlanContext(): Promise<PlanPayloadContext> {
     planType: config.value.planType,
     surveyor: config.value.surveyorName,
     date: config.value.surveyDate,
+    surveyedIn: surveyedInText() || undefined,
     designation: props.projectInfo.designation,
     surveyOf:
       composeSurveySource(props.projectInfo.township, props.projectInfo.parentProperty)
@@ -5187,7 +5190,7 @@ async function buildWorkingPlanSpecNow(planConfig: any = config.value) {
       beacons: exportBeaconsAsGeoJSON(),
       parcels: await workingPlanParcels(),
       projectInfo: props.projectInfo,
-      config: planConfig,
+      config: { ...planConfig, surveyedIn: surveyedInText() },
       outsideFigureId: getOutsideFigureParcel()?.id,
       // The control the survey was tied to, for the locality inset. Accepts
       // either workflowState shape -- see siteCalibrationFrom.
@@ -5602,13 +5605,14 @@ async function generateComprehensivePDF() {
     console.log(`[ComprehensivePDF] 📍 Loaded ${coordinatePointsForMatching.length} coordinate points`)
     
     // Convert workflow adjusted coordinates to SurveyPoint format
+    const undatedDate = undatedPointDate(adjustedCoords, workflowState?.surveyorInfo?.surveyDate || config.value.surveyDate)
     const surveyPoints: SurveyPoint[] = adjustedCoords.map((coord: any) => ({
       pointId: coord.id || coord.point_id || coord.pointId || coord.name || coord.label,
       y: parseFloat(coord.y),
       x: parseFloat(coord.x),
       status: coord.status || 'P',
       description: coord.description || coord.desc || '',
-      surveyDate: coord.surveyDate || workflowState?.surveyorInfo?.surveyDate || config.value.surveyDate || ''
+      surveyDate: coord.surveyDate || undatedDate
     }))
     
     console.log(`[ComprehensivePDF] 📊 Converted ${surveyPoints.length} survey points for PDF generation`)
@@ -5687,6 +5691,7 @@ async function generateComprehensivePDF() {
       firm: workflowSurveyorInfo?.firm || coverPageInfo.firmName,
       address: workflowSurveyorInfo?.address || coverPageInfo.address || '',
       surveyDate: surveyDate,
+      surveyDateEnd: workflowSurveyorInfo?.surveyDateEnd || '',
       projectTitle: projectName,
       surveyOf: surveySource,
       standNames: recordStandNames,
@@ -5721,7 +5726,7 @@ async function generateComprehensivePDF() {
       x: parseFloat(coord.x),
       status: coord.status || 'P',
       description: coord.description || coord.desc || '',
-      surveyDate: coord.surveyDate || surveyDate,
+      surveyDate: coord.surveyDate || undatedPointDate(adjustedCoords, surveyDate),
       fieldBookPage: coord.fieldBookPage || coord.fb_reference || '',
       calculationsPage: coord.calculationsPage || coord.calcs_reference || 0,
       adjustment: coord.adjustment || {
@@ -5788,7 +5793,7 @@ async function generateComprehensivePDF() {
     const reportOptions = {
       surveyorName: surveyorInfo.name || '',
       licenseNumber: surveyorInfo.licenseNumber || '',
-      surveyDate: surveyorInfo.surveyDate || '',
+      surveyDate: surveyDateForPrint(surveyorInfo),
       surveyOf: surveyorInfo.projectTitle || projectName || '',
     }
     // The survey designation comes from one resolver: digitized parcels' stands
@@ -5902,6 +5907,10 @@ async function generateComprehensivePDF() {
             })
           : null,
       })
+      // A corner is a final beacon: one coded as a point on line would be left out of the Co-ordinate List.
+      const cornerNames = new Set((dbParcels as any[]).flatMap((p: any) => ringNames(p)))
+      const lineCorners = surveyPoints.filter((p) => isLinePoint(p.status) && cornerNames.has(String(p.pointId))).map((p) => p.pointId)
+      if (lineCorners.length) throw new Error(`Not made: ${lineCorners.join(', ')} ${lineCorners.length === 1 ? 'is a corner of a parcel but is' : 'are corners of a parcel but are'} coded LP (point on line, not a final beacon). Correct the status in Import CSV.`)
       if (fresh.problems.length) throw new Error(`Not made: part of the record is out of date. ${fresh.problems.join(' ')}`)
     }
 
@@ -6258,6 +6267,7 @@ async function exportGeoPDF() {
       title: `Survey Plan - ${props.projectInfo.designation || 'Project'}`,
       surveyor: config.value.surveyorName,
       date: config.value.surveyDate,
+    surveyedIn: surveyedInText() || undefined,
       designation: props.projectInfo.designation,
       surveyOf:
         composeSurveySource(props.projectInfo.township, props.projectInfo.parentProperty)
@@ -6600,7 +6610,14 @@ function formatLocationLine(projectInfo: any): string {
   return line
 }
 
+/** "November and December 2026" when the field work ran into a later month, else '' (the date's own month prints). */
+function surveyedInText(): string {
+  return surveyMonthsText(props.projectInfo.surveyDate || config.value.surveyDate, props.workflowState?.surveyorInfo?.surveyDateEnd)
+}
+
 function formatSurveyStatement(): string {
+  const months = surveyedInText()
+  if (months) return `Surveyed in ${months} by me`
   // Format: "Surveyed in February 2021 by me"
   const surveyDate = props.projectInfo.surveyDate || config.value.surveyDate
   

@@ -30,6 +30,8 @@ export interface EngineResult {
   method?: 'coords' | 'edges' | 'wtest'
   /** 'coords' mode: the s.67(5) comparison judged by Second Schedule para 7(5) on the lines between beacons. */
   comparison67?: ComparisonResult67
+  /** The survey's grid distances were reduced to ground before para 7(5) (original data on a local system). */
+  reduction?: NonNullable<import('@/types/cadastral').BeaconComparisonConfig['reduction']>
 }
 
 /** Map comparison points (+ engine result) to the Report on Survey FoundBeacon[] shape. */
@@ -80,12 +82,12 @@ export function buildComparisonConfig(
         ? 'From the above comparison, I adopt the positions of all found beacons and adopt coordinates from this survey.'
         : `From the above comparison, I adopt the positions of the found beacons, except ${rejected.join(', ')}.`
   } else if (m === 'edges') {
-    // Every line between the beacons against Second Schedule para 7(5) along the line and, sideways after the
-    // common swing of the beacons kept, across it; decided as the co-ordinate comparison is. No scale fitted.
+    // Every line between the beacons against Second Schedule para 7(5) on its distance, directions listed for
+    // judgement (SI 727 sets no limit on them); decided as the co-ordinate comparison is. No scale fitted.
     const c67 = result?.comparison67
     adjustmentSummary =
       `SI 727 Second Schedule para 7(5), class ${cls}, on every line between the found beacons`
-      + (c67?.sideways ? ', along the line and (its tolerance applied by this check) across it' : '')
+      + ', with their directions for judgement'
       + (c67 ? ` (${c67.lines.length} lines, ${c67.linesFailing} outside the limit)` : '')
     conclusion = c67
       ? comparisonConclusion(c67)
@@ -112,6 +114,7 @@ export function buildComparisonConfig(
     ...(opts.originalSRNumber?.trim() ? { originalSRNumber: opts.originalSRNumber.trim() } : {}),
     ...(result?.method ? { checkMethod: result.method } : {}),
     ...(result?.surveyClass ? { surveyClass: result.surveyClass } : {}),
+    ...(result?.reduction ? { reduction: result.reduction } : {}),
     ...(result?.edges ? {
       edgeCompliance: {
         surveyClass: result.surveyClass ?? 'B',

@@ -173,6 +173,21 @@ describe('applyStepReset', () => {
     expect(state.completed_steps).not.toContain('servitudes')
   })
 
+  test('a csv-import reset keeps the site calibration, which is not computed from the points', () => {
+    const state = fullyCompleteState()
+    const calibration = { site_calibration: { pairs: [{ pointId: '49/T' }] }, completed_at: 'x' }
+    state.step_data['site-calibration'] = calibration
+
+    const cleared = applyStepReset(state, 'import_csv')
+
+    expect(state.step_data['site-calibration']).toEqual(calibration)
+    expect(state.completed_steps).toContain('site-calibration')
+    expect(cleared).not.toContain('site-calibration')
+
+    applyStepReset(state, 'site-calibration')
+    expect(state.step_data['site-calibration']).toBeUndefined()
+  })
+
   test('resetting the survey-plan step itself still clears its tags', () => {
     const state = fullyCompleteState()
     state.step_data['survey-plan'] = { sideAnnotations: { 1: [{ side: 'AB', role: 'contiguous', label: '88' }] } }

@@ -152,6 +152,7 @@ import { renameCoordinatePoint, deleteCoordinatePointByName, listLandParcels, up
 import { listAdoptedBeacons, type AdoptedBeacon } from '../../../services/adoptedBeacons';
 import { formatAdoptedSurveyDate } from '../../../utils/adoptedBeaconsCsv';
 import { adoptedSrCitation, compareBeaconNames } from '../../../utils/coordinate-list';
+import { isLinePoint } from '../../../utils/beaconStatus';
 import { adoptedStatus } from '../../../../../app-shared/adoptedStatus';
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow';
 import { propagateRename } from './beaconRepairFlow';
@@ -365,7 +366,7 @@ export default {
       // group rather than appending them, which used to drop them at the very
       // bottom of the list, below the found beacons they belong above.
       const rows = [
-        ...base.map((point: any) => (point.group ? point : { ...point, group: getPointGroup(point) })),
+        ...base.filter((point: any) => !isLinePoint(point.status)).map((point: any) => (point.group ? point : { ...point, group: getPointGroup(point) })),
         ...adoptedRows.value,
       ];
 

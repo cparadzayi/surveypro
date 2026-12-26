@@ -89,6 +89,29 @@ function getSurveyorPool(schemaName) {
       }
     },
 
+    // Several statements in ONE transaction, scoped the way query() is (SET LOCAL, so
+    // the search_path ends with the transaction and never leaks to the next borrower).
+    // fn receives the client; whatever it returns is returned after COMMIT; a throw
+    // rolls back. Used where a rule must hold across statements (routes/receipts.js
+    // locks a job's fee row, checks the balance, takes the next receipt number).
+    async transaction(fn) {
+      const client = await pool.connect()
+      try {
+        await client.query('BEGIN')
+        try {
+          await client.query(`SET LOCAL search_path = ${schemaName}, public`)
+          const result = await fn(client)
+          await client.query('COMMIT')
+          return result
+        } catch (err) {
+          await client.query('ROLLBACK').catch(() => {})
+          throw err
+        }
+      } finally {
+        client.release()
+      }
+    },
+
     // KNOWN GAP: search_path set here is session-scoped and is NOT reset on
     // release, because the caller owns release(). The 7 call sites in
     // utils/beaconNameDoors.js, models/SurveyProject.js, routes/csvImports.js

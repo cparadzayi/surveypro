@@ -69,12 +69,17 @@ export function isCoordinateComparison(comparison?: { checkMethod?: string; adju
 }
 
 /**
- * How the saved comparison's verdict is worked out again: the edge check also holds each line to para 7(5)'s
- * tolerance ACROSS it (sideways, after the common swing of the beacons kept); the comparison of co-ordinates
- * holds the distance only.
+ * How the saved comparison's verdict is worked out again: by para 7(5) on the distances between the beacons,
+ * for the comparison of co-ordinates and the edge check alike (SI 727 sets no limit on directions; the edge check
+ * lists them for the surveyor's judgement). An edge check saved while it also held each line across its length
+ * (Nov-Dec 2026) is judged again the SI 727 way. `edges` says the record prints the edge table.
  */
-export function comparisonOptions(comparison?: { checkMethod?: string } | null): { sideways: boolean } {
-  return { sideways: comparison?.checkMethod === 'edges' };
+export function comparisonOptions(
+  comparison?: { checkMethod?: string; reduction?: { gridToGround?: number } } | null,
+): { sideways: false; edges: boolean; surveyScale?: number } {
+  const k = Number(comparison?.reduction?.gridToGround);
+  // A comparison made against ground distances is judged again with the same reduction it was saved with.
+  return { sideways: false, edges: comparison?.checkMethod === 'edges', ...(Number.isFinite(k) && k > 0 ? { surveyScale: k } : {}) };
 }
 
 /** The survey class the comparison was judged in: saved, else read from the summary, else B. */
@@ -91,7 +96,7 @@ export function comparisonClass(comparison?: { surveyClass?: string; adjustmentS
  */
 export function coordsComparisonExplanation(
   cls: 'A' | 'B' | 'C' = 'B',
-  opts: { sideways?: boolean } = {},
+  opts: { sideways?: boolean; edges?: boolean; surveyScale?: number } = {},
 ): { heading: string; steps: string[] } {
   const k = PARA_7_5_K[cls].toFixed(2).replace('.', ',');
   const steps = [
@@ -101,12 +106,17 @@ export function coordsComparisonExplanation(
       'A beacon has moved when lines to it fail para 7(5) while the lines among the other beacons pass. Such a beacon is set aside; every other found beacon is adopted. Where a single line fails on its own, it does not show which end moved, and that is stated for the surveyor to decide.',
       "For information only, the survey's common shift and swing against the original data are given, and each beacon's difference once they are removed. No limit is applied to these figures.",
   ];
-  // Edge compliance: each line is held across its length too (the surveyor's choice in the Beacon Comparison).
-  if (opts.sideways) {
-    steps.splice(3, 0, "Edge compliance: each line is also held across its length. Once the common swing of the beacons kept is taken out (a rigid fit of them, no scale), the sideways movement of one end relative to the other is held to the same para 7(5) limit. SI 727 states para 7(5) along the line only; applying it across the line is this record's extension, because a beacon's error has no preferred direction.");
+  // The original data on ground distances: this survey's Lo grid distances were reduced to ground first.
+  if (opts.surveyScale && opts.surveyScale !== 1) {
+    const ppm = ((opts.surveyScale - 1) * 1e6).toFixed(1).replace('.', ',');
+    steps.splice(3, 0, `The original data are on ground distances (a local system) and this survey's co-ordinates are on the Lo grid, so each distance from this survey was first reduced to ground at the site, multiplied by ${opts.surveyScale.toFixed(8).replace('.', ',')} (${ppm} ppm: the height of the site over the point scale factor at the survey's distance from the central meridian). The factor is computed, not fitted to the beacons.`);
+  }
+  // Edge compliance: the lines' directions are listed beside their distances, for judgement (no limit).
+  if (opts.edges) {
+    steps.splice(3, 0, "Edge compliance: each line's direction from the original data and from this survey, the swing between them and that swing less the common swing of the beacons kept (a rigid fit of them, no scale) are listed beside its distances. SI 727 sets no limit on directions; their consistency is for the surveyor's and the examiner's judgement, and no beacon is set aside by a direction.");
   }
   return {
-    heading: opts.sideways
+    heading: opts.edges
       ? `How the found beacons were checked, by edge compliance (SI 727 section 67(5) and Second Schedule para 7(5), class ${cls} survey):`
       : `How the found beacons were checked (SI 727 section 67(5) and Second Schedule para 7(5), class ${cls} survey):`,
     steps,
@@ -116,8 +126,8 @@ export function coordsComparisonExplanation(
 /** The check the surveyor chose, as the section names it under "Method". */
 export function comparisonCheckLabel(comparison?: { checkMethod?: string; adjustmentSummary?: string } | null): string {
   if (!isCoordinateComparison(comparison)) return '';
-  return comparisonOptions(comparison).sideways
-    ? 'Edge compliance: every line between the found beacons, along and across (para 7(5))'
+  return comparisonOptions(comparison).edges
+    ? 'Edge compliance: every line between the found beacons, distances (para 7(5)) and directions'
     : 'Comparison of co-ordinates: the distances between the found beacons (para 7(5))';
 }
 
@@ -227,7 +237,7 @@ export function renderBeaconComparison(
   const coords = isCoordinateComparison(comparison) ? comparisonClass(comparison) : null;
   const judged = coords ? compareCoordinates67(comparisonPoints(reportData), coords, comparisonOptions(comparison)) : null;
   if (coords && opts.methodInAnnexure) {
-    const ref = `How the found beacons were checked${comparisonOptions(comparison).sideways ? ', by edge compliance' : ''} (SI 727 section 67(5) and Second Schedule para 7(5), class ${coords} survey): see ${opts.methodInAnnexure} at the end of this record.`;
+    const ref = `How the found beacons were checked${comparisonOptions(comparison).edges ? ', by edge compliance' : ''} (SI 727 section 67(5) and Second Schedule para 7(5), class ${coords} survey): see ${opts.methodInAnnexure} at the end of this record.`;
     cursor.doc.splitTextToSize(ref, cursor.pageWidth - cursor.margin * 2 - 10).forEach((line: string) => {
       cursor.doc.text(line, cursor.margin + 5, cursor.y);
       cursor.y += cursor.lineHeight;
@@ -256,7 +266,7 @@ export function renderBeaconComparison(
   // Edge compliance prints the lines as the Beacon Comparison screen's Edge compliance tab lists them: with each
   // line's directions and swing as well as its distances (the same figures, from the printed co-ordinates).
   if (judged) renderLineCheck(cursor, judged,
-    judged.sideways ? edgeCompliance(comparisonPoints(reportData), coords!).rows as EdgeRow[] : undefined);
+    comparisonOptions(comparison).edges ? edgeCompliance(comparisonPoints(reportData), coords!, comparisonOptions(comparison)).rows as EdgeRow[] : undefined);
 
   renderBeaconComparisonSketch(cursor, reportData);
 
@@ -305,7 +315,7 @@ const signed3 = (v: number) => `${v >= 0 ? '+' : '-'}${Math.abs(v).toFixed(3)}`;
 /** One line of the edge compliance table (si727.js edgeCompliance rows). */
 interface EdgeRow {
   from: string; to: string; dH: number; dS: number; dDiff: number; dAllow: number; distOk: boolean;
-  side: number; sideOk: boolean; brgH: number; brgS: number; dirDiffSec: number; swingResidSec: number;
+  brgH: number; brgS: number; dirDiffSec: number; swingResidSec: number;
 }
 
 function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, edges?: EdgeRow[]): void {
@@ -332,7 +342,7 @@ function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
   cursor.doc.setFont('helvetica', 'bold');
   cursor.doc.setFontSize(10);
   cursor.doc.text(edges?.length
-    ? `Edge compliance, Second Schedule para 7(5), class ${r.surveyClass}: every line, along and across`
+    ? `Edge compliance, Second Schedule para 7(5), class ${r.surveyClass}: every line, its distances and directions`
     : r.sideways
     ? `Second Schedule para 7(5), class ${r.surveyClass}: the lines between the found beacons, along and across`
     : `Second Schedule para 7(5), class ${r.surveyClass}: distances between the found beacons`, left, cursor.y);
@@ -379,7 +389,9 @@ function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
       ? 'the failing lines run through the network, so no single beacon can be set aside.'
       : r.setAside.length ? `set aside: ${r.setAside.join(', ')}.` : 'no beacon set aside.')
     + ' The limit is worked out with f the shorter of the two distances.'
-    + (r.sideways
+    + (edges?.length
+      ? ' Directions are south-oriented, from the printed co-ordinates; Swing (seconds) is the survey direction less the original, and Less common is that swing once the common swing of the beacons kept is taken out. SI 727 sets no limit on directions: they are for the surveyor\'s and the examiner\'s judgement, and no beacon is set aside by a direction.'
+      : r.sideways
       ? (edges?.length ? ' Directions are south-oriented, from the printed co-ordinates; Swing (seconds) is the survey direction less the original, and Less common is that swing once the common swing of the beacons kept is taken out (for information: no limit is applied to a direction).' : '') + ` Sideways is how far one end moved across the line relative to the other once the common swing of the beacons kept (${Math.abs(r.keptSwingSec ?? 0).toFixed(1)} seconds) is taken out; it is held to the same limit. SI 727 states para 7(5) along the line only: applying it across the line is this record's extension, because a beacon's error has no preferred direction.`
       : '');
   cursor.doc.splitTextToSize(tally, width).forEach((line: string) => {
@@ -392,14 +404,14 @@ function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
 /**
  * The edge compliance table: every line's distances and its directions, as on the Beacon Comparison screen's Edge
  * compliance tab. Swing = survey direction - original direction; "Swing - common" is that after the common swing of
- * the beacons kept. Along / Across: the line within the para 7(5) limit along it, and sideways across it.
+ * the beacons kept, for judgement (SI 727 sets no limit on directions). Along: the line within the para 7(5) limit.
  */
 function renderEdgeTable(cursor: BeaconComparisonCursor, r: ComparisonResult67, edges: EdgeRow[], left: number): void {
-  const widths = [19, 14, 14, 13, 11, 12, 18, 18, 11, 13, 13, 10];
+  const widths = [21, 16, 16, 15, 13, 13, 21, 21, 13, 14];
   const cols: number[] = [];
   widths.reduce((x, w) => { cols.push(left + x); return x + w; }, 0);
   const heads = [['Line', ''], ['Original', '(m)'], ['Survey', '(m)'], ['Diff.', '(m)'], ['Limit', '(m)'], ['Along', ''],
-    ['Original', 'direction'], ['Survey', 'direction'], ['Swing', '(sec)'], ['Less', 'common'], ['Sideways', '(m)'], ['Across', '']];
+    ['Original', 'direction'], ['Survey', 'direction'], ['Swing', '(sec)'], ['Less', 'common']];
   const head = () => {
     cursor.doc.setFont('helvetica', 'bold');
     cursor.doc.setFontSize(7);
@@ -420,7 +432,7 @@ function renderEdgeTable(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
       head();
     }
     [`${e.from} - ${e.to}`, e.dH.toFixed(3), e.dS.toFixed(3), signed(e.dDiff, 3), e.dAllow.toFixed(3), ok(e.distOk),
-      formatDMS(e.brgH), formatDMS(e.brgS), signed(e.dirDiffSec, 1), signed(e.swingResidSec, 1), signed(e.side, 3), ok(e.sideOk)]
+      formatDMS(e.brgH), formatDMS(e.brgS), signed(e.dirDiffSec, 1), signed(e.swingResidSec, 1)]
       .forEach((c, i) => cursor.doc.text(c, cols[i], cursor.y));
     cursor.y += 4.2;
   }
@@ -634,30 +646,21 @@ function renderBeaconComparisonSketch(
       cursor.doc.setLineWidth(0.15);
       cursor.doc.ellipse(base.mmX + w / 2, base.mmY + 2.2 - 1, w / 2 + 1, 1.8, 'S');
     }
-    // The swing is circled when the line's sideways movement exceeds para 7(5)'s tolerance across the line (the
-    // edge check). A comparison saved before that test, or one without it, carries no sideOk: never circled.
-    if (row.sideOk === false) {
-      const w = cursor.doc.getTextWidth(swingText);
-      cursor.doc.setDrawColor(...RED);
-      cursor.doc.setLineWidth(0.15);
-      cursor.doc.ellipse(base.mmX + w / 2, base.mmY + 4.4 - 1, w / 2 + 1, 1.8, 'S');
-    }
+    // A swing is never circled: SI 727 sets no limit on directions (a save from Nov-Dec 2026 may carry an
+    // across-the-line verdict, sideOk, which is not read).
   });
 
   cursor.y = sketchTop + areaMm.height + 6;
 
   cursor.doc.setTextColor(...BLACK);
   cursor.doc.setFontSize(8);
-  const sideways = ec.rows.some((r) => r.sideOk != null);
-  cursor.doc.text(sideways
-    ? 'Black = historical, Red = current survey, Circled = outside Second Schedule para 7(5): a distance along the line, a swing across it'
-    : 'Black = historical, Red = current survey, Circled = distance outside Second Schedule para 7(5); swings for information', cursor.margin, cursor.y);
+  cursor.doc.text('Black = historical, Red = current survey, Circled = distance outside Second Schedule para 7(5); swings for judgement (SI 727 sets no limit)', cursor.margin, cursor.y);
   cursor.y += cursor.lineHeight;
 
   // Counted from the rows, so a comparison saved when directions were also judged prints the para 7(5) count.
-  const within = ec.rows.filter((r) => r.distOk && r.sideOk !== false).length;
+  const within = ec.rows.filter((r) => r.distOk).length;
   cursor.doc.text(
-    `SI 727 Class ${ec.surveyClass} · ${within} of ${ec.rows.length} lines within Second Schedule para 7(5)${sideways ? ' along and across the line' : ''}`,
+    `SI 727 Class ${ec.surveyClass} · ${within} of ${ec.rows.length} lines within Second Schedule para 7(5)`,
     cursor.margin, cursor.y,
   );
   cursor.y += cursor.lineHeight + 3;

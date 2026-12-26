@@ -15,7 +15,7 @@ const state = {}
 function reset() {
   Object.assign(state, {
     projects: [{ id: 3, name: 'scenic 1', sr_no: '236/2026', client_name: 'Shurugwi Town Council', designation: 'Stand 1343', township: 'Sebanga' }],
-    fee: null, receipts: [], counter: 0, txCount: 0, sql: [],
+    fee: null, receipts: [], counter: 0, txCount: 0, sql: [], signings: [], signature: null,
   })
 }
 
@@ -35,6 +35,13 @@ async function run(text, params = []) {
   }
   if (s.startsWith('SELECT * FROM receipts WHERE project_id = $1 ORDER BY')) return { rows: state.receipts.filter((r) => r.project_id === params[0]) }
   if (s.startsWith('SELECT * FROM receipts WHERE id = $1 AND project_id = $2')) return { rows: state.receipts.filter((r) => r.id === params[0] && r.project_id === params[1]) }
+  if (s.startsWith('SELECT s.* FROM receipt_signings')) return { rows: state.signings.filter((x) => state.receipts.some((r) => r.id === x.receipt_id && r.project_id === params[0])) }
+  if (s.startsWith('SELECT * FROM receipt_signings WHERE receipt_id')) return { rows: state.signings.filter((x) => x.receipt_id === params[0]) }
+  if (s.startsWith('INSERT INTO receipt_signings')) {
+    const row = { receipt_id: params[0], signed_by: params[1], signed_by_name: params[2], signed_at: new Date('2026-12-27T09:00:00Z') }
+    state.signings.push(row)
+    return { rows: [row] }
+  }
   if (s.startsWith('INSERT INTO job_fees')) {
     const [project_id, currency, fee_cents, vat_rate, vat_cents, total_cents, vat_number, description] = params
     state.fee = { project_id, currency, fee_cents: String(fee_cents), vat_rate, vat_cents: String(vat_cents), total_cents: String(total_cents), vat_number, description }
@@ -77,6 +84,10 @@ jest.unstable_mockModule('../../utils/schemaAuth.js', () => ({
 jest.unstable_mockModule('../../models/SurveyorLetterhead.js', () => ({
   default: { findByProfileId: jest.fn(async () => ({ subtitle: 'Land surveyors', email: 'office@example.com', website: null, logo: null })) },
 }))
+// The issuer's signature: none unless a test puts one on file (state.signature, for user 2 only).
+jest.unstable_mockModule('../../models/SurveyorSignature.js', () => ({
+  default: { findByUserId: jest.fn(async (userId) => (Number(userId) === 2 ? state.signature : null)) },
+}))
 const { default: receiptRoutes } = await import('../receipts.js')
 const schemaAuth = await import('../../utils/schemaAuth.js')
 
@@ -101,7 +112,7 @@ describe('wiring and isolation', () => {
     const app = build()
     await app.ready()
     const mine = routes.filter((r) => r.url.startsWith('/payments') && r.method !== 'HEAD')
-    expect(mine).toHaveLength(8)
+    expect(mine).toHaveLength(9)
     for (const r of mine) {
       expect(r.preHandler).toHaveLength(3)
       expect(r.preHandler[1]).toBe(schemaAuth.authenticateWithSchema)
@@ -232,5 +243,66 @@ describe('the allow paths', () => {
     expect(st.headers['content-disposition']).toMatch(/^attachment/)
     expect(st.rawPayload.subarray(0, 5).toString()).toBe('%PDF-')
     expect((await call('GET', '/payments/jobs/3/receipts/999/pdf')).statusCode).toBe(404)
+  })
+})
+
+describe('signing an earlier receipt', () => {
+  // A 1x1 PNG is enough for the route; the PDF tests use a real signature.
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+  async function earlierReceipt() {
+    await call('PUT', '/payments/jobs/3/fee', { currency: 'USD', fee: '100' })
+    await call('POST', '/payments/jobs/3/receipts', { ...deposit, amount: '40' })
+    return state.receipts[0]
+  }
+  const onFileFrom = (iso) => { state.signature = { image: PNG, signing_since: iso } }
+
+  test('an earlier receipt is unsigned, and its issuer may sign it once; it then prints signed', async () => {
+    const r = await earlierReceipt()
+    onFileFrom('2026-12-26T12:00:00Z') // after the receipt was issued (08:00)
+    let line = (await call('GET', '/payments/jobs/3')).json().statement.lines[0]
+    expect(line).toMatchObject({ signed: false, signedLaterAt: null, canSign: true })
+
+    const res = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(res.statusCode).toBe(200)
+    expect(state.signings).toEqual([expect.objectContaining({ receipt_id: r.id, signed_by: 2, signed_by_name: 'C. Paradzayi' })])
+    line = (await call('GET', '/payments/jobs/3')).json().statement.lines[0]
+    expect(line).toMatchObject({ signed: true, canSign: false })
+    expect(line.signedLaterAt).toBeTruthy()
+
+    const again = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(again.statusCode).toBe(409)
+    expect(again.json().code).toBe('already_signed')
+    expect(state.signings).toHaveLength(1)
+
+    const pdf = await call('GET', `/payments/jobs/3/receipts/${r.id}/pdf`)
+    expect(pdf.statusCode).toBe(200)
+    expect(pdf.rawPayload.toString('latin1')).toMatch(/\/Subtype \/Image/)
+  })
+
+  test('refused: no signature on file, a receipt already signed by date, a void one, another issuer', async () => {
+    const r = await earlierReceipt()
+    let res = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(res.json().code).toBe('no_signature')
+
+    onFileFrom('2026-12-26T07:00:00Z') // before the receipt: it is signed already
+    res = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(res.json().code).toBe('already_signed')
+
+    onFileFrom('2026-12-26T12:00:00Z')
+    r.issued_by = 7
+    res = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(res.statusCode).toBe(403)
+    r.issued_by = 2
+
+    r.voided_at = new Date(); r.void_reason = 'wrong'
+    res = await call('POST', `/payments/jobs/3/receipts/${r.id}/sign`)
+    expect(res.json().code).toBe('void')
+    expect(state.signings).toHaveLength(0)
+  })
+
+  test('a receipt that is not on this job is a 404', async () => {
+    await earlierReceipt()
+    onFileFrom('2026-12-26T12:00:00Z')
+    expect((await call('POST', '/payments/jobs/3/receipts/9999/sign')).statusCode).toBe(404)
   })
 })

@@ -39,3 +39,29 @@ export function signsReceipt(signatureRow, receipt) {
   const issued = new Date(receipt.createdAt ?? receipt.created_at).getTime()
   return Number.isFinite(since) && Number.isFinite(issued) && issued >= since
 }
+
+/**
+ * How a receipt prints with respect to the issuer's signature:
+ *   { signed: true,  signedLaterAt: null }   issued while the signature was on file (signsReceipt)
+ *   { signed: true,  signedLaterAt: <date> } an earlier receipt its issuer signed later (migration 115)
+ *   { signed: false, signedLaterAt: null }   unsigned: a blank line to sign by hand
+ * A void receipt is never signed, and nothing is signed without a signature image on file.
+ */
+export function receiptSigning(signatureRow, receipt, lateSigning = null) {
+  if (!signatureRow?.image || !receipt || receipt.voided) return { signed: false, signedLaterAt: null }
+  if (signsReceipt(signatureRow, receipt)) return { signed: true, signedLaterAt: null }
+  if (lateSigning?.signed_at) return { signed: true, signedLaterAt: lateSigning.signed_at }
+  return { signed: false, signedLaterAt: null }
+}
+
+/**
+ * Why the caller may not sign this receipt now, or null if they may. Only its issuer, with a signature on
+ * file, may sign a live receipt that is not already signed.
+ */
+export function signRefusal({ receipt, issuedBy, callerId, signatureRow, lateSigning }) {
+  if (receipt.voided) return { code: 'void', error: 'A void receipt cannot be signed' }
+  if (!callerId || Number(issuedBy) !== Number(callerId)) return { code: 'not_issuer', error: 'Only the surveyor who issued this receipt can sign it' }
+  if (!signatureRow?.image) return { code: 'no_signature', error: 'Upload your signature first' }
+  if (receiptSigning(signatureRow, receipt, lateSigning).signed) return { code: 'already_signed', error: 'This receipt is already signed' }
+  return null
+}

@@ -32,7 +32,8 @@
       <p class="mt-1 text-sm text-gray-600">
         Upload an image of your signature to sign the payment receipts you issue. It is used on payment receipts
         only: never on diagrams, working plans, General Plans or any certificate for the Surveyor-General, which
-        you sign by hand. Receipts issued before you add it, and void receipts, stay unsigned.
+        you sign by hand. Void receipts are never signed. A receipt issued before you added it stays unsigned
+        unless you sign it with its Sign button; it then also states the date it was signed.
       </p>
       <div class="mt-3 flex flex-wrap items-center gap-4">
         <div class="h-20 w-64 rounded-md border border-dashed border-gray-300 flex items-center justify-center bg-white">
@@ -176,6 +177,8 @@
                   {{ r.kindLabel }}
                   <span v-if="r.isOverpayment" class="ml-1 rounded bg-blue-100 px-1 text-xs text-blue-800">overpayment</span>
                   <div v-if="r.voided" class="text-xs text-red-700">VOID: {{ r.voidReason }}</div>
+                  <div v-else-if="r.signedLaterAt" class="text-xs text-gray-500">signed {{ String(r.signedLaterAt).slice(0, 10) }}</div>
+                  <div v-else-if="r.signed" class="text-xs text-gray-500">signed</div>
                 </td>
                 <td class="pr-3">{{ r.methodLabel }}</td>
                 <td class="pr-3">{{ r.reference ?? '' }}</td>
@@ -185,6 +188,7 @@
                 <td class="pr-3 whitespace-nowrap">
                   <button type="button" class="text-blue-700 underline mr-2" @click="receiptPdf(r.id, r.number, false)">View</button>
                   <button type="button" class="text-blue-700 underline mr-2" @click="receiptPdf(r.id, r.number, true)">Download</button>
+                  <button v-if="r.canSign" type="button" :disabled="busy" class="text-green-700 underline mr-2 disabled:opacity-50" @click="signEarlier(r.id, r.number)">Sign</button>
                   <button v-if="!r.voided" type="button" class="text-red-700 underline" @click="startVoid(r.id, r.number)">Void</button>
                 </td>
               </tr>
@@ -298,6 +302,12 @@ async function open() {
 async function act(fn: () => Promise<unknown>, done: string) {
   error.value = ''; notice.value = ''; busy.value = true;
   try { await fn(); if (done) notice.value = done; } catch (e) { error.value = errorMessage(e); } finally { busy.value = false; }
+}
+
+/** Signs a receipt issued before the signature was on file; it then prints "Signed electronically on <date>". */
+function signEarlier(id: number, number: string) {
+  if (!window.confirm(`Sign receipt ${number} with your signature? It will print with your signature and "Signed electronically on" today's date. This cannot be undone.`)) return;
+  return act(() => store.signOne(projectId.value!, id), `Receipt ${number} signed.`);
 }
 
 const saveFee = () => act(async () => { await store.setFee(projectId.value!, { ...fee }); fillForms(); }, 'Fee saved.');

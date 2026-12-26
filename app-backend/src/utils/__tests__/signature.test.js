@@ -2,6 +2,13 @@ import zlib from 'node:zlib'
 import { describe, expect, it } from '@jest/globals'
 import { parseSignatureDataUrl, signsReceipt, MAX_SIGNATURE_SIDE } from '../signature.js'
 import { generateReceiptPDF } from '../../services/receiptPdf.js'
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs'
+
+async function pdfText(buf) {
+  const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf), useSystemFonts: false, verbosity: 0 }).promise
+  const page = await pdf.getPage(1)
+  return (await page.getTextContent()).items.map((i) => i.str).join(' ')
+}
 
 /** A real RGBA PNG of the given size (a dark stroke on transparent), built by hand. */
 export function makePng(width, height) {
@@ -73,5 +80,28 @@ describe('generateReceiptPDF signature', () => {
   it('does not sign a void receipt even if handed a signature', async () => {
     const pdf = await generateReceiptPDF({ ...base, receipt: { ...receipt, voided: true, voidReason: 'wrong' }, signature: makePng(300, 90) })
     expect(images(pdf)).toBe(0)
+  })
+})
+
+describe('signed later', () => {
+  const row = { image: Buffer.from('x'), signing_since: '2026-12-26T10:00:00Z' }
+  const earlier = { createdAt: '2026-12-20T09:00:00Z', voided: false }
+  it('an earlier receipt is signed only once a signing is recorded, and says when', async () => {
+    const { receiptSigning } = await import('../signature.js')
+    expect(receiptSigning(row, earlier, null)).toEqual({ signed: false, signedLaterAt: null })
+    expect(receiptSigning(row, earlier, { signed_at: '2026-12-27T09:00:00Z' })).toEqual({ signed: true, signedLaterAt: '2026-12-27T09:00:00Z' })
+    expect(receiptSigning(row, { ...earlier, voided: true }, { signed_at: '2026-12-27T09:00:00Z' }).signed).toBe(false)
+    expect(receiptSigning(null, earlier, { signed_at: '2026-12-27T09:00:00Z' }).signed).toBe(false)
+  })
+  it('the receipt states the signing date under the signature line', async () => {
+    const receipt = {
+      number: 'R00001', receivedOn: '2026-12-20', currency: 'USD', amountCents: 100, payerName: 'A', kindLabel: 'Deposit',
+      methodLabel: 'Cash', feeTotalCents: 100, paidToDateCents: 100, balanceCents: 0, createdAt: earlier.createdAt, voided: false,
+    }
+    const args = { receipt, fee: null, job: { name: 'J' }, letterhead: {}, signature: makePng(300, 90) }
+    expect(await pdfText(await generateReceiptPDF({ ...args, signedLaterAt: '2026-12-27T09:00:00Z' }))).toContain('Signed electronically on 27 December 2026')
+    expect(await pdfText(await generateReceiptPDF(args))).not.toContain('Signed electronically')
+    // A void receipt is never signed, so it states no signing either.
+    expect(await pdfText(await generateReceiptPDF({ ...args, receipt: { ...receipt, voided: true, voidReason: 'x' }, signedLaterAt: '2026-12-27T09:00:00Z' }))).not.toContain('Signed electronically')
   })
 })

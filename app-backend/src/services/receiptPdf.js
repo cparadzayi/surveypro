@@ -28,6 +28,10 @@ function toBuffer(doc) {
 
 const clean = (s) => (s == null ? '' : String(s).trim())
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+/** "26 December 2026" (the UTC date). */
+const longDate = (d) => { const t = new Date(d); return `${t.getUTCDate()} ${MONTHS[t.getUTCMonth()]} ${t.getUTCFullYear()}` }
+
 /** The letterhead across the top; returns the y below it. */
 function drawLetterhead(doc, lh) {
   const top = MARGIN
@@ -96,9 +100,10 @@ const vatLabel = (rate) => {
 /** One receipt as a PDF Buffer. */
 /**
  * signature: the issuer's signature image (PNG Buffer) or null. It is drawn on payment receipts only; the
- * caller decides whether a receipt is signed (utils/signature.js signsReceipt).
+ * caller decides whether a receipt is signed (utils/signature.js receiptSigning). signedLaterAt: when an
+ * earlier receipt was signed after issue; the receipt then says so under the signature line.
  */
-export async function generateReceiptPDF({ receipt, fee, job, letterhead, signature = null, issuedAt = new Date() }) {
+export async function generateReceiptPDF({ receipt, fee, job, letterhead, signature = null, signedLaterAt = null, issuedAt = new Date() }) {
   const doc = new PDFDocument({ size: 'A4', margin: MARGIN, info: { Title: `Receipt ${receipt.number}`, Author: clean(letterhead.firm) || 'SurveyPro' } })
   const width = doc.page.width - 2 * MARGIN
   const cur = receipt.currency
@@ -181,6 +186,11 @@ export async function generateReceiptPDF({ receipt, fee, job, letterhead, signat
     .text(`Received by: ${clean(receipt.issuedByName) || clean(letterhead.surveyorName)}`, MARGIN, y + 2 * MM, { width: 90 * MM })
   if (clean(letterhead.registration)) doc.text(clean(letterhead.registration), MARGIN, doc.y + 1, { width: 90 * MM })
   doc.text('Signature', MARGIN, doc.y + 1)
+  if (signature && !receipt.voided && signedLaterAt) {
+    doc.font('Helvetica-Oblique').fontSize(8).fillColor(MUTED)
+      .text(`Signed electronically on ${longDate(signedLaterAt)}`, MARGIN, doc.y + 1.5 * MM, { width: 90 * MM })
+    doc.fillColor(INK)
+  }
 
   doc.font('Helvetica').fontSize(7.5).fillColor(MUTED)
     .text(`Receipt ${receipt.number} issued ${new Date(receipt.createdAt ?? issuedAt).toISOString().replace('T', ' ').slice(0, 16)} UTC. Printed ${issuedAt.toISOString().slice(0, 10)}.`,

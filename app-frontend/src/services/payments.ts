@@ -58,6 +58,12 @@ export interface Receipt {
 export interface StatementLine extends Receipt {
   runningPaidCents: number;
   runningBalanceCents: number;
+  /** Prints with the issuer's signature. */
+  signed?: boolean;
+  /** An earlier receipt its issuer signed later: when. */
+  signedLaterAt?: string | null;
+  /** The caller issued it, has a signature on file, and it is live and unsigned. */
+  canSign?: boolean;
 }
 
 export interface Statement {
@@ -130,6 +136,12 @@ export async function voidReceipt(projectId: number, receiptId: number, reason: 
 }
 
 /** A receipt's or the statement's PDF as a Blob (through the authenticated client). */
+/** Signs an earlier receipt with the issuer's signature; recorded with the date and never undone. */
+export async function signReceipt(projectId: number, receiptId: number): Promise<Receipt> {
+  const { data } = await api.post(`/payments/jobs/${projectId}/receipts/${receiptId}/sign`);
+  return data.receipt;
+}
+
 export async function fetchReceiptPdf(projectId: number, receiptId: number): Promise<Blob> {
   const { data } = await api.get(`/payments/jobs/${projectId}/receipts/${receiptId}/pdf`, { responseType: 'blob' });
   return data;

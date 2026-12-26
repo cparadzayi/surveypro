@@ -2,7 +2,7 @@ import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
 import { isRowId } from '../utils/requestChecks.js'
 import SurveyorLetterhead from '../models/SurveyorLetterhead.js'
 import SurveyorSignature from '../models/SurveyorSignature.js'
-import { signsReceipt } from '../utils/signature.js'
+import { receiptSigning, signRefusal } from '../utils/signature.js'
 import {
   cleanFee, checkFeeChange, cleanPayment, checkPayment, checkVoid, statementOf, presentReceipt, rateText, CURRENCIES, METHODS, KINDS,
 } from '../utils/receipts.js'
@@ -80,6 +80,13 @@ export default async function receiptRoutes(app) {
     return { fee: fee.rows[0] ?? null, receipts: receipts.rows }
   }
 
+  /** The job's receipts that were signed after issue, by receipt id. */
+  async function lateSignings(db, projectId) {
+    const r = await db.query(
+      'SELECT s.* FROM receipt_signings s JOIN receipts r ON r.id = s.receipt_id WHERE r.project_id = $1', [projectId])
+    return new Map(r.rows.map((x) => [String(x.receipt_id), x]))
+  }
+
   app.get('/payments/options', guard, async () => ({
     ok: true, currencies: Object.keys(CURRENCIES), methods: METHODS, kinds: KINDS,
   }))
@@ -116,8 +123,60 @@ export default async function receiptRoutes(app) {
     const p = await job(request, reply)
     if (!p) return
     const { fee, receipts } = await account(request.db, p.id)
+    const statement = statementOf(fee, receipts)
+    // Each receipt's signing state, and whether the caller may sign it now (an earlier receipt they issued).
+    const callerId = actor(request).id
+    const signings = await lateSignings(request.db, p.id)
+    const signatures = new Map()
+    const signatureOf = async (userId) => {
+      if (!userId) return null
+      if (!signatures.has(userId)) {
+        let row = null
+        try { row = await SurveyorSignature.findByUserId(userId) } catch (e) { request.log.warn({ err: e }, 'signature not read') }
+        signatures.set(userId, row)
+      }
+      return signatures.get(userId)
+    }
+    const rawById = new Map(receipts.map((r) => [String(r.id), r]))
+    for (const line of statement.lines) {
+      const raw = rawById.get(String(line.id))
+      const row = await signatureOf(raw?.issued_by)
+      const late = signings.get(String(line.id)) ?? null
+      const s = receiptSigning(row, line, late)
+      line.signed = s.signed
+      line.signedLaterAt = s.signedLaterAt
+      line.canSign = !signRefusal({ receipt: line, issuedBy: raw?.issued_by, callerId, signatureRow: row, lateSigning: late })
+    }
     reply.header('Cache-Control', 'no-store')
-    return { ok: true, job: presentJob(p), fee: presentFee(fee), statement: statementOf(fee, receipts) }
+    return { ok: true, job: presentJob(p), fee: presentFee(fee), statement }
+  })
+
+  // Sign an earlier receipt (issued before the issuer's signature was on file). Recorded with the date, never
+  // undone; the receipt itself is not changed and prints "Signed electronically on <date>".
+  app.post('/payments/jobs/:projectId/receipts/:receiptId/sign', guard, async (request, reply) => {
+    if (!isRowId(request.params.receiptId)) return reply.code(400).send({ ok: false, error: 'receiptId must be a row id' })
+    const who = actor(request)
+    const out = await request.db.transaction(async (db) => {
+      const p = await job(request, reply, db)
+      if (!p) return null
+      const r = (await db.query('SELECT * FROM receipts WHERE id = $1 AND project_id = $2 FOR UPDATE',
+        [Number(request.params.receiptId), p.id])).rows[0]
+      if (!r) { reply.code(404).send({ ok: false, error: 'No such receipt on this job' }); return null }
+      const receipt = presentReceipt(r)
+      const late = (await db.query('SELECT * FROM receipt_signings WHERE receipt_id = $1', [r.id])).rows[0] ?? null
+      const signatureRow = await SurveyorSignature.findByUserId(r.issued_by)
+      const refused = signRefusal({ receipt, issuedBy: r.issued_by, callerId: who.id, signatureRow, lateSigning: late })
+      if (refused) {
+        reply.code(refused.code === 'not_issuer' ? 403 : 409).send({ ok: false, error: refused.error, code: refused.code })
+        return null
+      }
+      const s = (await db.query(
+        'INSERT INTO receipt_signings (receipt_id, signed_by, signed_by_name) VALUES ($1, $2, $3) RETURNING *',
+        [r.id, who.id, who.name])).rows[0]
+      return { ...receipt, signed: true, signedLaterAt: s.signed_at }
+    })
+    if (!out) return
+    return { ok: true, receipt: out }
   })
 
   // Set or change the agreed fee. It may not fall below what has been received, nor change currency once
@@ -228,12 +287,15 @@ export default async function receiptRoutes(app) {
     // Signed with the ISSUER's signature (not whoever reprints it), and only a live receipt issued while
     // that signature was on file. The signature is for receipts only; the statement is never signed.
     let signature = null
+    let signedLaterAt = null
     try {
       const row = r.issued_by ? await SurveyorSignature.findByUserId(r.issued_by) : null
-      if (signsReceipt(row, { ...receipt, createdAt: r.created_at })) signature = Buffer.from(row.image)
+      const late = (await lateSignings(request.db, p.id)).get(String(r.id)) ?? null
+      const s = receiptSigning(row, receipt, late)
+      if (s.signed) { signature = Buffer.from(row.image); signedLaterAt = s.signedLaterAt }
     } catch (e) { request.log.warn({ err: e }, 'signature not read') }
     const pdf = await generateReceiptPDF({
-      receipt, fee, signature, letterhead: await loadLetterhead(request),
+      receipt, fee, signature, signedLaterAt, letterhead: await loadLetterhead(request),
       job: { name: p.name, srNo: p.sr_no, designation: p.designation, clientName: p.client_name },
     })
     const file = `Receipt_${receipt.number}${receipt.voided ? '_VOID' : ''}_${safeName(p.name)}.pdf`

@@ -58,5 +58,10 @@ export const usePaymentsStore = defineStore('payments', () => {
     await refresh(projectId);
   }
 
-  return { options, jobs, account, loading, loadJobs, openJob, setFee, record, voidOne };
+  async function signOne(projectId: number, receiptId: number) {
+    await service.signReceipt(projectId, receiptId);
+    await refresh(projectId);
+  }
+
+  return { options, jobs, account, loading, loadJobs, openJob, setFee, record, voidOne, signOne };
 });

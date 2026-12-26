@@ -1,6 +1,8 @@
 import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
 import { isRowId } from '../utils/requestChecks.js'
 import SurveyorLetterhead from '../models/SurveyorLetterhead.js'
+import SurveyorSignature from '../models/SurveyorSignature.js'
+import { signsReceipt } from '../utils/signature.js'
 import {
   cleanFee, checkFeeChange, cleanPayment, checkPayment, checkVoid, statementOf, presentReceipt, rateText, CURRENCIES, METHODS, KINDS,
 } from '../utils/receipts.js'
@@ -223,8 +225,15 @@ export default async function receiptRoutes(app) {
     if (!r) return reply.code(404).send({ ok: false, error: 'No such receipt on this job' })
     const fee = (await request.db.query('SELECT * FROM job_fees WHERE project_id = $1', [p.id])).rows[0] ?? null
     const receipt = presentReceipt(r)
+    // Signed with the ISSUER's signature (not whoever reprints it), and only a live receipt issued while
+    // that signature was on file. The signature is for receipts only; the statement is never signed.
+    let signature = null
+    try {
+      const row = r.issued_by ? await SurveyorSignature.findByUserId(r.issued_by) : null
+      if (signsReceipt(row, { ...receipt, createdAt: r.created_at })) signature = Buffer.from(row.image)
+    } catch (e) { request.log.warn({ err: e }, 'signature not read') }
     const pdf = await generateReceiptPDF({
-      receipt, fee, letterhead: await loadLetterhead(request),
+      receipt, fee, signature, letterhead: await loadLetterhead(request),
       job: { name: p.name, srNo: p.sr_no, designation: p.designation, clientName: p.client_name },
     })
     const file = `Receipt_${receipt.number}${receipt.voided ? '_VOID' : ''}_${safeName(p.name)}.pdf`

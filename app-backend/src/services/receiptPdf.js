@@ -94,7 +94,11 @@ const vatLabel = (rate) => {
 }
 
 /** One receipt as a PDF Buffer. */
-export async function generateReceiptPDF({ receipt, fee, job, letterhead, issuedAt = new Date() }) {
+/**
+ * signature: the issuer's signature image (PNG Buffer) or null. It is drawn on payment receipts only; the
+ * caller decides whether a receipt is signed (utils/signature.js signsReceipt).
+ */
+export async function generateReceiptPDF({ receipt, fee, job, letterhead, signature = null, issuedAt = new Date() }) {
   const doc = new PDFDocument({ size: 'A4', margin: MARGIN, info: { Title: `Receipt ${receipt.number}`, Author: clean(letterhead.firm) || 'SurveyPro' } })
   const width = doc.page.width - 2 * MARGIN
   const cur = receipt.currency
@@ -164,6 +168,14 @@ export async function generateReceiptPDF({ receipt, fee, job, letterhead, issued
 
   // Signature.
   y = Math.max(y + 22 * MM, doc.y + 18 * MM)
+  if (signature && !receipt.voided) {
+    try {
+      // Sits on the line, as a hand signature would: fitted in 60 x 18 mm, its foot just above the line.
+      doc.image(signature, MARGIN + 2 * MM, y - 19 * MM, { fit: [60 * MM, 18 * MM], valign: 'bottom' })
+    } catch {
+      // An unreadable image leaves the line blank to be signed by hand; the receipt still prints.
+    }
+  }
   doc.moveTo(MARGIN, y).lineTo(MARGIN + 75 * MM, y).lineWidth(0.6).strokeColor(INK).stroke()
   doc.font('Helvetica').fontSize(9).fillColor(INK)
     .text(`Received by: ${clean(receipt.issuedByName) || clean(letterhead.surveyorName)}`, MARGIN, y + 2 * MM, { width: 90 * MM })

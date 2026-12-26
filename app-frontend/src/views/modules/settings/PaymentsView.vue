@@ -26,6 +26,38 @@
       <button v-if="acct" type="button" class="rounded-md border border-gray-300 px-4 py-2 text-sm" @click="statementPdf(true)">Download statement</button>
     </div>
 
+    <!-- The surveyor's electronic signature: receipts only. -->
+    <section class="bg-white rounded-lg shadow-md p-4 mb-6" aria-labelledby="sig-heading">
+      <h2 id="sig-heading" class="font-semibold text-gray-900">Your signature on receipts</h2>
+      <p class="mt-1 text-sm text-gray-600">
+        Upload an image of your signature to sign the payment receipts you issue. It is used on payment receipts
+        only: never on diagrams, working plans, General Plans or any certificate for the Surveyor-General, which
+        you sign by hand. Receipts issued before you add it, and void receipts, stay unsigned.
+      </p>
+      <div class="mt-3 flex flex-wrap items-center gap-4">
+        <div class="h-20 w-64 rounded-md border border-dashed border-gray-300 flex items-center justify-center bg-white">
+          <img v-if="signature" :src="signature.dataUrl" alt="Your signature" class="max-h-16 max-w-[15rem]" />
+          <span v-else class="text-sm text-gray-500">No signature on file</span>
+        </div>
+        <div class="flex flex-col gap-2 text-sm">
+          <label class="flex items-start gap-2 max-w-md">
+            <input v-model="sigConsent" type="checkbox" class="mt-1" />
+            <span>This is my own signature, and I authorise SurveyPro to place it on the payment receipts I issue.</span>
+          </label>
+          <div class="flex gap-2">
+            <label class="rounded-md bg-gray-800 px-3 py-2 text-white" :class="sigConsent && !sigBusy ? 'cursor-pointer hover:bg-gray-900' : 'opacity-50 cursor-not-allowed'">
+              {{ sigBusy ? 'Preparing...' : signature ? 'Replace signature' : 'Upload signature' }}
+              <input type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" :disabled="!sigConsent || sigBusy" @change="uploadSignature" />
+            </label>
+            <button v-if="signature" type="button" :disabled="sigBusy" class="rounded-md border border-red-200 px-3 py-2 text-red-700 hover:bg-red-50 disabled:opacity-50" @click="deleteSignature">
+              Remove
+            </button>
+          </div>
+          <span class="text-xs text-gray-500">Sign in dark ink on plain white paper and scan or photograph it; the paper is made transparent.</span>
+        </div>
+      </div>
+    </section>
+
     <div v-if="store.loading && !acct" class="py-8 text-center text-gray-600">Loading...</div>
 
     <template v-if="acct">
@@ -199,6 +231,8 @@ import { useRoute, useRouter } from 'vue-router';
 import { usePaymentsStore } from '@/stores/payments';
 import { fetchReceiptPdf, fetchStatementPdf, formatMoney, errorMessage } from '@/services/payments';
 import type { PaymentInput, PaymentMethod, PaymentKind } from '@/services/payments';
+import { fetchSignature, saveSignature, removeSignature, type Signature } from '@/services/signature';
+import { prepareSignature } from '@/utils/signaturePrepare';
 
 const store = usePaymentsStore();
 const route = useRoute();
@@ -312,7 +346,45 @@ async function statementPdf(download: boolean) {
   } catch (e) { error.value = errorMessage(e); }
 }
 
+// The signature that signs this surveyor's receipts (and nothing else).
+const signature = ref<Signature | null>(null);
+const sigConsent = ref(false);
+const sigBusy = ref(false);
+
+async function uploadSignature(ev: Event) {
+  const input = ev.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file || !sigConsent.value) return;
+  sigBusy.value = true; error.value = ''; notice.value = '';
+  try {
+    const prepared = await prepareSignature(file);
+    signature.value = await saveSignature(prepared.dataUrl, true);
+    notice.value = 'Signature saved. Receipts you issue from now on will be signed with it.';
+    sigConsent.value = false;
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    sigBusy.value = false;
+  }
+}
+
+async function deleteSignature() {
+  if (!window.confirm('Remove your signature? Receipts will print with a blank line to sign by hand.')) return;
+  sigBusy.value = true; error.value = ''; notice.value = '';
+  try {
+    await removeSignature();
+    signature.value = null;
+    notice.value = 'Signature removed.';
+  } catch (e) {
+    error.value = errorMessage(e);
+  } finally {
+    sigBusy.value = false;
+  }
+}
+
 onMounted(async () => {
+  fetchSignature().then((s) => { signature.value = s; }).catch(() => { /* no profile yet: the section shows none */ });
   try {
     await store.loadJobs();
     const q = Number(route.query.project);

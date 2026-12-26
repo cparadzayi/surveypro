@@ -3,6 +3,7 @@ import {
   isOutsideFigureParcel,
   isRemainderParcel,
   hasAreaConsistencyData,
+  isRoadParcel,
 } from '../designationParcels'
 
 // Brackenhurst: stands 403/404/405 + remainder, all in the A&C data.
@@ -97,6 +98,20 @@ describe('designationParcels', () => {
         { stand: '2', metadata: { residuals: { edges: [] } } },
       ]
       expect(designationStandNames(parcels)).toEqual(['2', '1'])
+    })
+  })
+
+  // Masunungure, Subdivision C of Lot 4: the road digitised as a parcel named ROAD is road reserve, not a stand.
+  describe('a road digitised as a parcel', () => {
+    test.each(['ROAD', 'Road', 'Road 12 m', 'road reserve'])('%s is a road', (name) => {
+      expect(isRoadParcel({ stand: name })).toBe(true)
+    })
+    test.each(['BROADWAY', 'LOT 1', 'Roadside 4', '12 ROAD'])('%s is not', (name) => {
+      expect(isRoadParcel({ stand: name, designation: name })).toBe(false)
+    })
+    test('is left out of the designation', () => {
+      const lots = ['LOT 1', 'LOT 2', 'ROAD'].map((stand, i) => ({ id: i, stand, designation: stand, metadata: { residuals: { edges: [] } } }))
+      expect(designationStandNames(lots)).toEqual(['LOT 1', 'LOT 2'])
     })
   })
 })

@@ -17,6 +17,7 @@ import {
 } from "../utils/si727Constants.js";
 import BLOCKS from "../../../app-shared/block-definitions.js";
 import { parcelsOfLand, withStandWord } from "../../../app-shared/standSubject.js";
+import { isRoadName, isRoadFeature } from "../../../app-shared/roadParcel.js";
 import { northArrowForPlanMm } from "./diagram/diagramLayout.js";
 import { selectTickGrid, formatTickLabel, spansBothAxes, gridNodesForInterval, tickRungLadder } from "../../../app-shared/tickMarks.js";
 import { figurePortionWording, figureVideText, scheduleHeaderScale, scheduleHeaderBandPt, computeScheduleColumnWidths, layoutScheduleColumnsFixedStandArea, SCHEDULE_TARGET_WIDTH_PT, edgeDistanceMetres, classifyBeaconGroups, resolveLoSystem, planScheduleSplit } from "../../../app-shared/block-definitions.js";
@@ -4845,7 +4846,8 @@ const REMAINDER_NAME = /^(rem|rem\.|rem\.?\/|remainder|outside[\s_]*figure)$/i;
  *  remaining extent and stated by the figure description, never the title. */
 function isSurveyStandName(name) {
   const n = String(name || '').trim().toLowerCase();
-  return Boolean(n) && !REMAINDER_NAME.test(n) && !n.includes('outside figure');
+  // Nor a road digitised as a parcel: road reserve, not a stand (isRoadName).
+  return Boolean(n) && !REMAINDER_NAME.test(n) && !n.includes('outside figure') && !isRoadName(n);
 }
 
 /**
@@ -11345,6 +11347,9 @@ async function _generateGeoPDFInner(options, logger) {
   // reconstructed boundary failed point-in-polygon tests and removed everything.
   let filteredParcels = parcels;
   let filteredBeacons = beacons;
+  // The Schedule of Areas lists stands only: a road digitised as a parcel is drawn but has no row (and the block
+  // planner sizes the schedule, and the title, from this same list).
+  const scheduleParcels = { ...(parcels ?? {}), features: (parcels?.features ?? []).filter((f) => !isRoadFeature(f)) };
   let calculatedExtent = extent;
 
   // Build outsideFigureBoundary for tick mark rendering only (not for filtering)
@@ -11805,7 +11810,7 @@ async function _generateGeoPDFInner(options, logger) {
       // inflating column 1 to ~91 pt ("OUTSIDE FIGURE M1686") without ever
       // being drawn, which caused the planner to see a wider schedule on PDF
       // than DXF and place it differently.
-      const _scheduleRows = filteredParcels.features.filter(f => {
+      const _scheduleRows = scheduleParcels.features.filter(f => {
         const st = String(f.properties?.stand || '').toLowerCase();
         return !f.properties?.isOutsideFigure && !st.includes('outside figure');
       });
@@ -13073,7 +13078,7 @@ async function _generateGeoPDFInner(options, logger) {
 
   const blockPositions = planSheetLayout({
     metadata,
-    parcels: filteredParcels,
+    parcels: scheduleParcels,
     outsideFigureData,
     beacons: filteredBeacons,
     mapBounds,
@@ -13387,7 +13392,7 @@ async function _generateGeoPDFInner(options, logger) {
   doc.layer('TITLE_BLOCK');
   drawScheduleOfAreas(
     doc,
-    filteredParcels,
+    scheduleParcels,
     mapBounds,
     blockPositions.scheduleOfAreas,
     logger,
@@ -13397,7 +13402,7 @@ async function _generateGeoPDFInner(options, logger) {
     {
       needsSplit:  blockPositions._schedNeedsSplit  ?? false,
       numCols:     blockPositions._schedNumCols     ?? 1,
-      rowsPerCol:  blockPositions._schedRowsPerCol  ?? (filteredParcels?.features?.length ?? 0),
+      rowsPerCol:  blockPositions._schedRowsPerCol  ?? (scheduleParcels?.features?.length ?? 0),
     },
     optimalScale.value,
     _scheduleColumnWidthsPt,   // 3-v7: caller-provided widths from planner
@@ -13560,7 +13565,7 @@ async function _generateGeoPDFInner(options, logger) {
 
   logger.info({
     msg: "[PDFKit] 🎨 Professional elements added",
-    scheduleOfAreas: filteredParcels.features.length > 0,
+    scheduleOfAreas: scheduleParcels.features.length > 0,
     outsideFigureData: !!outsideFigureData,
     beaconDescription: filteredBeacons.features.length > 0,
     surveyStatement: true,

@@ -68,6 +68,7 @@ export function designationStandNames(parcels: any[]): string[] {
     if (!name) continue
     if (isOutsideFigureParcel(p)) continue
     if (isRemainderParcel(p)) continue
+    if (isRoadParcel(p)) continue
     if (!hasAreaConsistencyData(p)) continue
     if (seen.has(name)) continue
     seen.add(name)

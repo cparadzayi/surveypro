@@ -857,7 +857,8 @@ const selectedSubjectName = computed(() => {
 // The diagram's subject is a single stand, so the Outside Figure is excluded. (General plans
 // have no subject here: roads, servitudes and neighbours are tagged in Boundaries & Abutters.)
 const diagramSubjectOptions = computed(() =>
-  buildParcelOptions(parcels.value, {
+  // Nor is a road digitised as a parcel: it is road reserve, and has no diagram (isRoadParcel).
+  buildParcelOptions(parcels.value.filter((p: any) => !isRoadParcel(p)), {
     excludeId: isDiagramMode.value ? (getOutsideFigureParcel()?.id ?? null) : null,
   }))
 
@@ -2584,6 +2585,8 @@ function onMapClickSelectParcel(e: maplibregl.MapMouseEvent) {
     sheetRings: [],
   })
   if (!hit || hit.subjectId == null) return
+  // A road digitised as a parcel is no diagram subject (isRoadParcel): a click on it changes nothing.
+  if (parcels.value.some((p: any) => String(p?.id) === String(hit.subjectId) && isRoadParcel(p))) return
   selectedDiagramParcelId.value = hit.subjectId
   applyDiagramHighlight(selectedDiagramParcelId.value)
 }
@@ -4940,7 +4943,8 @@ async function recordPlans(signal: AbortSignal): Promise<{ plans: { label: strin
   const wantDiagrams = !composition || composition.includesDiagrams
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const outsideId = getOutsideFigureParcel()?.id
-  const subjects = list.filter((p: any) => p?.id !== outsideId && !isRemainderParcel(p))
+  // A road digitised as a parcel is road reserve, not a stand: it has no diagram of its own (Masunungure).
+  const subjects = list.filter((p: any) => p?.id !== outsideId && !isRemainderParcel(p) && !isRoadParcel(p))
 
   const saved = {
     planType: config.value.planType, scale: config.value.scale, sheetSize: config.value.sheetSize,
@@ -5007,7 +5011,8 @@ async function redrawOutdatedDiagrams() {
   const location = validateOutputLocation((props.projectInfo as any).workingDirectory)
   if (!location.ok) return
   const workingDirectory = location.workingDirectory
-  const list = Array.isArray(parcels.value) ? parcels.value : []
+  // A road digitised as a parcel has no diagram, so none is redrawn for it (an old one is left where it is).
+  const list = (Array.isArray(parcels.value) ? parcels.value : []).filter((p: any) => !isRoadParcel(p))
   if (!list.length) return
 
   let outdated

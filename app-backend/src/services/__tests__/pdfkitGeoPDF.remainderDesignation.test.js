@@ -94,3 +94,20 @@ describe('getStandsInsideOutsideFigure — remainder never enters the designatio
     expect(getStandsInsideOutsideFigure({ features: [] }, null)).toEqual([])
   })
 })
+
+// Masunungure, Subdivision C of Lot 4: the road was digitised as a parcel named ROAD. It is road reserve, not a
+// stand, so the designation leaves it out; a stand whose name only contains the word keeps its place.
+describe('getStandsInsideOutsideFigure leaves out a road digitised as a parcel', () => {
+  test('ROAD and "Road 12 m" are not stands; BROADWAY is', () => {
+    const parcels = {
+      type: 'FeatureCollection',
+      features: [
+        squareFeature('LOT 1', 50100, 2200003),
+        squareFeature('ROAD', 50300, 2200003, 'ROAD'),
+        squareFeature('Road 12 m', 50500, 2200003),
+        squareFeature('BROADWAY', 50700, 2200003),
+      ],
+    }
+    expect(getStandsInsideOutsideFigure(parcels, outsideFigureData).sort()).toEqual(['BROADWAY', 'LOT 1'])
+  })
+})

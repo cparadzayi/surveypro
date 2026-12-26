@@ -97,6 +97,7 @@ import { endorsementShiftPt } from './marginStack.js'
 import { roundBearingSouth } from '../utils/zim-geo.js'
 import { emitSubjectAdjoiningFeaturesDxf } from './adjoiningFeaturesDxf.js'
 import { r12EntitiesToR2000 } from './dxfR12ToR2000.js'
+import { isRoadName, isRoadFeature } from '../../../app-shared/roadParcel.js'
 import {
   sheetParcels,
   sheetOutsideFigureData,
@@ -271,7 +272,8 @@ export function formatFigureDescription(metadata, outsideFigureData, surveyedPar
 const REMAINDER_NAME = /^(rem|rem\.|rem\.?\/|remainder|outside[\s_]*figure)$/i
 function isSurveyStandName(name) {
   const n = String(name || '').trim().toLowerCase();
-  return Boolean(n) && !REMAINDER_NAME.test(n) && !n.includes('outside figure');
+  // Nor a road digitised as a parcel: road reserve, not a stand (isRoadName).
+  return Boolean(n) && !REMAINDER_NAME.test(n) && !n.includes('outside figure') && !isRoadName(n);
 }
 
 /**
@@ -1944,7 +1946,8 @@ export function generateDXF(options, logger) {
   const surveyedFeatures = (parcels?.features || [])
     .filter(f => {
       const st = (f.properties?.stand || '').toLowerCase();
-      return !f.properties?.isOutsideFigure && !st.includes('outside figure');
+      // A road digitised as a parcel is no stand: no schedule row, not in the designation (as the PDF).
+      return !f.properties?.isOutsideFigure && !st.includes('outside figure') && !isRoadFeature(f);
     })
     .sort((a, b) => {
       const na = parseInt(a.properties?.stand) || 0;

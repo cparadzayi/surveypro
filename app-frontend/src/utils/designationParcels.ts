@@ -30,6 +30,14 @@ export function isRemainderParcel(p: any): boolean {
   return [p?.designation, p?.stand].some((v) => REMAINDER_NAME.test(String(v ?? '').trim()))
 }
 
+const ROAD_NAME = /^road\b/i
+
+/** True when the parcel is a road the surveyor digitised as a parcel ("ROAD", "Road 12 m"), by designation or
+ *  stand. It is road reserve of the land being subdivided, not a new stand. */
+export function isRoadParcel(p: any): boolean {
+  return [p?.designation, p?.stand].some((v) => ROAD_NAME.test(String(v ?? '').trim()))
+}
+
 /** True when the parcel name mentions the computing Outside Figure pseudo-parcel. */
 export function isOutsideFigureParcel(p: any): boolean {
   const joined = `${String(p?.stand ?? '')} ${String(p?.designation ?? '')}`.trim()

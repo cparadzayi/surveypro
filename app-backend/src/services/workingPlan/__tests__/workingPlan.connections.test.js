@@ -221,9 +221,9 @@ describe('SR 237: the arrow and the road read on past the figure', () => {
   test('the connection ray to DB ends in a filled arrowhead', () => {
     expect(entities(generateWorkingPlan(sr237Spec).dxf, 'SOLID', 'CONNECTION')).toHaveLength(1)
   })
-  test('the road is named along SLE-SLC and on each offshoot, before SLE and after SLC', () => {
+  test('the road is named once, along SLE-SLC, not again on its offshoots (as the diagram names it)', () => {
     const roads = entities(generateWorkingPlan(sr237Spec).dxf, 'TEXT', 'ROAD-TEXT').filter((d) => d['1'] === 'Road')
-    expect(roads).toHaveLength(3)
+    expect(roads).toHaveLength(1)
   })
   test('each side of 973 is lettered: State Land on both of its sides', () => {
     expect(entities(generateWorkingPlan(sr237Spec).dxf, 'TEXT', 'PARCEL-TEXT').filter((d) => d['1'] === 'State Land'))

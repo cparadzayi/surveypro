@@ -282,6 +282,26 @@ export function cornerNeighbourPlacements(vertices, subjPt, cornerNeighbours, { 
 
 const normalisedName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toUpperCase()
 
+/**
+ * Whether a ground point ([y, x], on the figure's boundary) lies on a side the surveyor tagged as a road. Within
+ * 5 cm of the side, as `sharedStretch` matches a shared boundary.
+ */
+export function onRoadSide(ptYX, vertices, annotations) {
+  const list = Array.isArray(annotations) ? annotations : []
+  const roads = new Set(list.filter((a) => a?.role === 'road' && a.side).map((a) => a.side))
+  if (!roads.size || !Array.isArray(vertices)) return false
+  const n = vertices.length
+  for (let k = 0; k < n; k++) {
+    const v = vertices[k], w = vertices[(k + 1) % n]
+    if (!roads.has(`${v.letter}${w.letter}`)) continue
+    const ex = w.y - v.y, ey = w.x - v.x, l2 = ex * ex + ey * ey
+    if (!(l2 > 0)) continue
+    const t = Math.max(0, Math.min(1, ((ptYX[0] - v.y) * ex + (ptYX[1] - v.x) * ey) / l2))
+    if (Math.hypot(ptYX[0] - (v.y + t * ex), ptYX[1] - (v.x + t * ey)) <= 0.05) return true
+  }
+  return false
+}
+
 /** The names lettered on contiguous sides of the subject (sideAnnotations), normalised for comparison. */
 export function contiguousLabels(annotations) {
   const names = new Set()
@@ -513,14 +533,13 @@ export function roadOffshootSegments(a, b, offshoots, { fromIsRoadTurn = false, 
   return out
 }
 
-function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbourSegs, labelObstacles }) {
+function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles }) {
   if (!ann.offshoots) return []
   const n = geometry.vertices.length
-  const L = (k) => geometry.vertices[((k % n) + n) % n].letter
   const a = [subjPt[i].px, subjPt[i].py], b = [subjPt[(i + 1) % n].px, subjPt[(i + 1) % n].py]
   const drawn = neighbourSegs.map(([p, q]) => ({ tail: [p.px, p.py], tip: [q.px, q.py] }))
   const all = roadOffshootSegments(a, b, ann.offshoots, {
-    fromIsRoadTurn: roadSides.has(L(i - 1) + L(i)), toIsRoadTurn: roadSides.has(L(i + 1) + L(i + 2)),
+    fromIsRoadTurn: joined(i - 1), toIsRoadTurn: joined(i),
   })
   // Where a neighbour's boundary already runs along the offshoot (SR 237: 1345's side past D), the line is not
   // drawn twice, but the offshoot is still the road's, and its name is still lettered along it.
@@ -604,6 +623,26 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
     while (roadNameAt.get((run[run.length - 1] + 1) % n) === name && run.length < n) run.push((run[run.length - 1] + 1) % n)
     return run
   }
+  // The offshoot setting of each road side, by edge index ('from' = its first corner, 'to' = its second, 'both').
+  const roadOffshootsAt = new Map()
+  for (const x of annotations) {
+    if (!x || x.role !== 'road' || !x.side) continue
+    for (let k = 0; k < n; k++) {
+      if (geometry.vertices[k].letter + geometry.vertices[(k + 1) % n].letter === x.side) roadOffshootsAt.set(k, x.offshoots)
+    }
+  }
+  const wantsEnd = (k, end) => { const o = roadOffshootsAt.get(k); return o === 'both' || o === end }
+  /**
+   * Whether road sides k and k+1 are one band round their shared corner. They are, unless they are DIFFERENT roads
+   * and one of them is carried on past that corner (Masunungure Lot 1: the 31,49 m road along CD runs on past D,
+   * where the 12 m road along DA starts; mitred into one band, CD's colour stopped at D and its offshoot was lost).
+   */
+  const joined = (k) => {
+    const k1 = ((k % n) + n) % n, k2 = (k1 + 1) % n
+    if (!roadIdx.has(k1) || !roadIdx.has(k2)) return false
+    if (roadNameAt.get(k1) === roadNameAt.get(k2)) return true
+    return !(wantsEnd(k1, 'to') || wantsEnd(k2, 'from'))
+  }
 
   for (const ann of annotations) {
     if (!ann || !ann.side || !ann.role) continue
@@ -621,7 +660,6 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
     const a = [p1.px, p1.py]
     const b = [p2.px, p2.py]
     const mid = { px: (p1.px + p2.px) / 2, py: (p1.py + p2.py) / 2 }
-    let offshootSegs = []
 
     if (ann.role === 'road' || ann.role === 'servitude') {
       let q = null
@@ -641,9 +679,9 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         // square at the shared beacon, which left a wedge of white on the outside of every bend.
         // Only the first side of a run draws it; the rest are covered by it.
         const prevIdx = (i - 1 + n) % n
-        const continuesRun = roadIdx.has(prevIdx) && roadIdx.size < n
+        const continuesRun = joined(prevIdx) && roadIdx.size < n
         const chain = [i]
-        while (roadIdx.has((chain[chain.length - 1] + 1) % n) && chain.length < n) chain.push((chain[chain.length - 1] + 1) % n)
+        while (joined(chain[chain.length - 1]) && chain.length < n) chain.push((chain[chain.length - 1] + 1) % n)
         const last = chain[chain.length - 1]
         const flankA = geometry.vertices[prevIdx].letter + geometry.vertices[i].letter
         const flankB = geometry.vertices[(last + 1) % n].letter + geometry.vertices[(last + 2) % n].letter
@@ -676,7 +714,8 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           return (v[0] * axis[0] + v[1] * axis[1]) / (Math.hypot(v[0], v[1]) || 1) > 0.98 // within ~11°
         }
         const inner = []
-        if (!roadSides.has(flankA)) {
+        // Past a corner where another road starts only when this road is carried on there (see `joined`).
+        if (!roadSides.has(flankA) || (wantsEnd(i, 'from') && !joined(prevIdx))) {
           if (contiguousSides.has(flankA)) {
             const prev = subjPt[(i - 1 + n) % n]
             // continuedStubTip: the stub keeps the road's own direction, so the colour runs on past the corner
@@ -692,7 +731,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         }
         for (const k of chain) inner.push([subjPt[k].px, subjPt[k].py])
         inner.push(bEnd)
-        if (!roadSides.has(flankB)) {
+        if (!roadSides.has(flankB) || (wantsEnd(last, 'to') && !joined(last))) {
           if (contiguousSides.has(flankB)) {
             const next = subjPt[(last + 2) % n]
             const stubTip = continuedStubTip(bEnd, aLast, edgeStrip(bEnd, [next.px, next.py], CONTIG_STUB_PT, cen)[3])
@@ -718,7 +757,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           labelObstacles.push([{ px: s[0], py: s[1] }, { px: t[0], py: t[1] }])
         }
       }
-      if (ann.role === 'road') offshootSegs = drawRoadOffshoots(doc, ann, i, { geometry, subjPt, roadSides, neighbourSegs, labelObstacles })
+      if (ann.role === 'road') drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles })
     } else if (ann.role === 'contiguous') {
       // Dashed outward stub at each abutting terminal (both when the neighbour spans the
       // side; one when it abuts near a single terminal). Which ends + the label anchor
@@ -841,49 +880,6 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           doc.text(labelText, lx - nameW / 2, ly - nameFs / 2, { lineBreak: false })
           doc.rotate(-angleDeg, { origin: [lx, ly] })
           boxObstacle(lx, ly, nameW, nameFs, angleDeg)
-        }
-        // The road's name along each of its offshoots too, on the road's own bank, as the working plan letters
-        // it (SR 237: Road before D, along CD, after C). Same size and stand-off as the side's own name.
-        if (ann.role === 'road') {
-          // Lines the name must not sit on: the figure, the neighbours' lines, the colour bands and names already
-          // set, and the connection rays (drawn later, so taken from the marks: SR 237's D -> DB runs straight
-          // through where the name before D would centre).
-          const rays = connMarks.map((m) => { const p = tf(m.fromYX), q = tf(m.toYX); return [p, q] })
-          const blockers = subjSegs.concat(neighbourSegs, labelObstacles, rays)
-          const th = angleDeg * Math.PI / 180, ca = Math.cos(th), sa = Math.sin(th)
-          const pad = VERTEX_CLEARANCE_PT
-          const hits = (cx, cy) => blockers.some(([p, q]) => {
-            // The segment in the name box's own frame, clipped to the box (Liang-Barsky).
-            const tx = (x, y) => [(x - cx) * ca + (y - cy) * sa, -(x - cx) * sa + (y - cy) * ca]
-            const [x0, y0] = tx(p.px, p.py), [x1, y1] = tx(q.px, q.py)
-            const hx = nameW / 2 + pad, hy = nameFs / 2 + pad
-            let t0 = 0, t1 = 1
-            const dx = x1 - x0, dy = y1 - y0
-            for (const [pp, qq] of [[-dx, x0 + hx], [dx, hx - x0], [-dy, y0 + hy], [dy, hy - y0]]) {
-              if (pp === 0) { if (qq < 0) return false; continue }
-              const r = qq / pp
-              if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r } else { if (r < t0) return false; if (r < t1) t1 = r }
-            }
-            return t0 <= t1
-          })
-          for (const [s0, s1] of offshootSegs) {
-            // From the middle of the offshoot outward along it, until the name is clear of every line; the middle
-            // when nothing is clear.
-            const sx = s1[0] - s0[0], sy = s1[1] - s0[1], sl = Math.hypot(sx, sy) || 1
-            let ox = (s0[0] + s1[0]) / 2 + perpX * off, oy = (s0[1] + s1[1]) / 2 + perpY * off
-            for (let k = 0; k <= 12; k++) {
-              const cx = ox + (sx / sl) * k * nameFs * 0.5, cy = oy + (sy / sl) * k * nameFs * 0.5
-              if (!hits(cx, cy)) { ox = cx; oy = cy; break }
-            }
-            doc.rotate(angleDeg, { origin: [ox, oy] })
-            doc.text(labelText, ox - nameW / 2, oy - nameFs / 2, { lineBreak: false })
-            doc.rotate(-angleDeg, { origin: [ox, oy] })
-            const c = ca, sn = sa
-            const corner = (dx, dy) => ({ px: ox + dx * c - dy * sn, py: oy + dx * sn + dy * c })
-            const q = [corner(-nameW / 2, -nameFs / 2), corner(nameW / 2, -nameFs / 2), corner(nameW / 2, nameFs / 2), corner(-nameW / 2, nameFs / 2)]
-            for (let k = 0; k < 4; k++) labelObstacles.push([q[k], q[(k + 1) % 4]])
-            labelObstacles.push([q[0], q[2]], [q[1], q[3]])
-          }
         }
       } else deferred.push(() => {
         // Set AFTER the corner letters (the caller runs `deferred` once they are placed): a letter belongs next to
@@ -1542,8 +1538,13 @@ export async function generateDiagramPDF(options, logger) {
         // At the middle of the side it shares with the figure, set outward from there (as a contiguous side's name
         // is): the strip's centre slid toward a corner where the strip is widest (1344 of Scenic 1, pressed
         // against REMA on stand 1694's diagram).
-        const mid = tf([(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2])
-        neighbourLabels.push({ anchor: mid, text: String(stand), nb, ring: nbRingPt })
+        const midYX = [(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2]
+        // A parcel along a side tagged as a road IS that road (Masunungure Lot 1: the road digitised as a parcel
+        // "ROAD" along DA). The road band and its name already say so; naming the parcel too put a third road
+        // name beside the side.
+        if (!onRoadSide(midYX, geometry.vertices, metadata.sideAnnotations)) {
+          neighbourLabels.push({ anchor: tf(midYX), text: String(stand), nb, ring: nbRingPt })
+        }
       }
     }
   }

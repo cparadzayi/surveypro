@@ -472,15 +472,15 @@ describe('an offshoot part-way along a side', () => {
 })
 
 describe('a road with offshoots', () => {
-  // The working plan letters a road's name along each offshoot as well as along its side (SR 237: Road before
-  // SLE, along SLE-SLC, after SLC); the diagram letters it the same way.
-  test('names the road along each offshoot as well as along the side', async () => {
+  // The road is named once, along its side. Lettering it along each offshoot as well (as the working plan does,
+  // SR 237) put two or three copies of one name beside the figure (Masunungure Lot 1, Dec 2026).
+  test('names the road once, along its side, not along its offshoots', async () => {
     const sheet = {
       ...base,
       metadata: { ...base.metadata, sideAnnotations: [{ side: 'AB', role: 'road', label: 'Road', offshoots: 'both' }] },
     }
     const dxf = (await generateDiagramDXF(sheet, logger)).dxfBuffer.toString('utf8')
     const names = (kind) => entities(dxf, kind, 'DIAGRAM_ROAD').map((d) => (d['1'] || [''])[0]).filter((t) => t === 'Road')
-    expect(names('TEXT').length + names('MTEXT').length).toBe(3)
+    expect(names('TEXT').length + names('MTEXT').length).toBe(1)
   })
 })

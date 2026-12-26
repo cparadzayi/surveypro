@@ -2271,7 +2271,6 @@ const crowded = crowdedClusters(
          side's setting names, a contiguous stub's length, as the diagram draws it (roadOffshootSegments). SR 237:
          the road past SLE is stand 1345's boundary, which nothing else on the sheet drew. Not where a stub
          already leaves that beacon the same way. */
-  const offshootNames = [];   // the road's name lettered along each offshoot, set after the road names
   for (const r of spec.roadOffshoots ?? []) {
     if (!byName.has(r.from) || !byName.has(r.to)) continue;
     const a = G(r.from), b = G(r.to);
@@ -2283,7 +2282,6 @@ const crowded = crowdedClusters(
     if (r.end === 'from' || r.end === 'both') ends.push([A, [-ux, -uy], a.symbol]);
     if (r.end === 'to' || r.end === 'both') ends.push([B, [ux, uy], b.symbol]);
     for (const [at, [vx, vy], symbol] of ends) {
-      if (r.name) offshootNames.push({ name: r.name, at, v: [vx, vy], rr: mm(symbolClearance(symbol)), A, B });
       if (stubsDrawn.some(([p, [wx, wy]]) => Math.hypot(p[0] - at[0], p[1] - at[1]) < 1e-6
         && vx * wx + vy * wy > Math.cos((10 * Math.PI) / 180))) continue;
       const rr = mm(symbolClearance(symbol)), sl = mm(L.contiguousStub);
@@ -2621,35 +2619,8 @@ const crowded = crowdedClusters(
   }
 
 
-  /* ---- the road's name along each of its offshoots, on the road's own bank (away from the figure), so the
-         road reads on past the corner: SR 237's "Road" before SLE, along SLE-SLC, and after SLC. Beside the
-         stub and beyond it, at the size the road names are lettered, a step smaller where that does not fit. */
-  for (const o of offshootNames) {
-    const [vx, vy] = o.v;
-    let ang = Math.atan2(vy, vx);
-    if (ang > Math.PI / 2 || ang <= -Math.PI / 2) ang += ang > 0 ? -Math.PI : Math.PI;
-    const tx = Math.cos(ang), ty = Math.sin(ang), upx = -ty, upy = tx;
-    // The bank: the side of the road's line the figure is not on.
-    const mx = (o.A[0] + o.B[0]) / 2, my = (o.A[1] + o.B[1]) / 2;
-    let nx = -vy, ny = vx;
-    if (nx * (figCx - mx) + ny * (figCy - my) > 0) { nx = -nx; ny = -ny; }
-    const wf = 1;
-    const cands = [];
-    for (const hgt of [mm(L.text.adjoining), mm(SMALLER_THAN_READING_MM)]) {
-      const w = hgt * wf * textWidthInHeights(o.name);
-      for (const along of [o.rr + mm(L.contiguousStub) / 2, o.rr + w / 2, o.rr + mm(L.contiguousStub) + w / 2]) {
-        for (const out of [mm(1), mm(2.5), mm(4)]) {
-          const off = out + hgt / 2;
-          const cx = o.at[0] + vx * along + nx * off, cy = o.at[1] + vy * along + ny * off;
-          cands.push({ hgt, x: cx - tx * w / 2 - upx * hgt / 2, y: cy - ty * w / 2 - upy * hgt / 2 });
-        }
-      }
-    }
-    const chosen = besideOwnLine(o.A, o.B, () => bestOf(cands, (c) => rotatedRect(o.name, c.x, c.y, c.hgt, ang, wf)));
-    occupied.push(chosen.rect);
-    d.text(o.name, [chosen.choice.x, chosen.choice.y], chosen.choice.hgt,
-      { layer: 'ROAD-TEXT', style: 'ARIAL', rotation: ang * 180 / Math.PI, widthFactor: wf });
-  }
+  /* The road is named once, along its side, as the diagram names it: lettered along each offshoot as well, one
+     road read as two or three (Masunungure Lot 1, Dec 2026). */
 
   /* ---- free notes (neighbouring stand numbers etc.) */
   for (const r of noteHolds) { const i = occupied.indexOf(r); if (i >= 0) occupied.splice(i, 1); }

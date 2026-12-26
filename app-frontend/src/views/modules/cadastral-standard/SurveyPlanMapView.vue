@@ -542,7 +542,7 @@ import { subjectSides, annotationsForSubject, hydrateAnnotationsMap, type SideAn
 import { hydrateServitudes, buildPartyWallStatementRows, type PartyWallStatementRow } from './servitudes'
 import type { PartyWallRow } from '@/utils/fieldBookPagination'
 import { makeConnection, upsertConnection, dismissConnection, autoConnections, mergeConnections, connectingDataRows, distanceBetween, bearingSouthBetween, formatBearingDMS, toLoPoint, vertexBeaconNames, type Connection, type StoredConnection, type LoPoint, type ConnectingDataRow } from './connections'
-import { isRemainderParcel } from '@/utils/designationParcels'
+import { isRemainderParcel, isRoadParcel } from '@/utils/designationParcels'
 import { beaconAlignment, describeAlignment, type AlignmentResult } from '../../../../../app-shared/beaconAlignment'
 import { withStandWord } from '../../../../../app-shared/standSubject'
 import { comparisonMethodAnnexurePDF } from '@/utils/beaconComparisonSection'
@@ -733,14 +733,27 @@ const storedConnections = computed<StoredConnection[]>(() => {
  */
 const generatedConnections = computed<Connection[]>(() => {
   if (!isDiagramMode.value || selectedDiagramParcelId.value == null) return []
+/**
+ * The beacons of the remaining extent a new corner may be tied to: the remainder's ring, and the ring of every
+ * road the surveyor digitised as a parcel. Such a road is road reserve of the land being subdivided, not a new
+ * stand (Masunungure, Subdivision C of Lot 4: PG7, the parent beacon at the road's end, is on the ROAD parcel's
+ * ring, and Lot 1's side CD runs on through 1D to it).
+ */
+function remainingExtentNames(rem: any, list: any[]): string[] {
+  const out = ringNames(rem)
+  for (const p of list) if (p !== rem && p?.id !== rem?.id && isRoadParcel(p)) out.push(...ringNames(p))
+  return [...new Set(out)]
+}
+/** A parcel that is a new stand of the subdivision: not the remainder, nor a road digitised as a parcel. */
+const isNewStand = (p: any, rem: any) => p !== rem && p?.id !== rem?.id && !isRoadParcel(p)
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
   if (!rem) return []
-  const remainder = ringNames(rem)
-  if (remainder.length < 3) return []
+  if (ringNames(rem).length < 3) return []
+  const remainder = remainingExtentNames(rem, list)
   const corners = subjectVertexBeacons().map(v => v.beacon)
   const newBeacons = new Set<string>(corners.filter(Boolean))
-  for (const p of list) if (p !== rem && p?.id !== rem?.id) for (const n of ringNames(p)) newBeacons.add(n)
+  for (const p of list) if (isNewStand(p, rem)) for (const n of ringNames(p)) newBeacons.add(n)
   return autoConnections({ corners, remainder, newBeacons, points: loPointsByName() })
 })
 /** What the figure shows and the diagram carries: the generated connections, with the surveyor's own over them. */
@@ -755,8 +768,8 @@ const currentConnections = computed<Connection[]>(() => mergeConnections(generat
 function connectingDataForCalculations(): ConnectingDataRow[] {
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
-  const subjects = list.filter(p => !rem || (p !== rem && p?.id !== rem?.id))
-  const remainder = rem && subjects.length > 0 ? ringNames(rem) : []
+  const subjects = list.filter(p => !rem || isNewStand(p, rem))
+  const remainder = rem && subjects.length > 0 && ringNames(rem).length >= 3 ? remainingExtentNames(rem, list) : []
   const generate = isDiagramMode.value && remainder.length >= 3
   const points = loPointsByName()
   const newBeacons = new Set<string>()
@@ -785,11 +798,11 @@ function workingPlanConnections(): Array<{ from: string; to: string }> {
   }
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
-  const remainder = rem ? ringNames(rem) : []
-  if (rem && remainder.length >= 3) {
+  if (rem && ringNames(rem).length >= 3) {
+    const remainder = remainingExtentNames(rem, list)
     const points = loPointsByName()
     const newBeacons = new Set<string>()
-    const subjects = list.filter(p => p !== rem && p?.id !== rem?.id)
+    const subjects = list.filter(p => isNewStand(p, rem))
     for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
     for (const p of subjects) {
       const ring = p?.geom?.coordinates?.[0]

@@ -58,3 +58,20 @@ test('a cross in an inset keeps its figures clear of the stations\' lettering', 
   for (const g of figures) for (const t of names) if (meet(g.r, t.r)) clashes.push(`${g.text} / ${t.text}`)
   expect(clashes).toEqual([])
 })
+
+// Subdivision G meets Lot 4 at A3 only and Subdivision E at A4 only. A corner of a drawn stand letters no base
+// names, so G was not named at all and E only at A5. They are named in the corner's angle, once each.
+test('land the base says meets the figure at a corner only is named in that corner\'s angle, once', () => {
+  const { model } = generateWorkingPlan(masunungureBaseSpec)
+  const texts = model.doc.ops.filter((o) => o.t === 'text').map((o) => o.str)
+  expect(texts.filter((t) => t === 'Subdivision G')).toHaveLength(1)
+  expect(texts.filter((t) => t === 'Subdivision E')).toHaveLength(1)
+  const at = (name) => model.doc.ops.find((o) => o.t === 'text' && o.str === name).at
+  const beacon = (n) => { const b = masunungureBaseSpec.beacons.find((x) => x.name === n); return [-b.Y, -b.X] }
+  const [ge, gn] = at('Subdivision G'), [ae, an] = beacon('A3')
+  expect(gn).toBeGreaterThan(an)   // above A3, beyond the corner
+  const [ee, en] = at('Subdivision E'), [be, bn] = beacon('A4')
+  expect(ee).toBeGreaterThan(be - 1)   // east of A4, not at A5's place
+  expect(en).toBeGreaterThan(bn)
+  expect(Math.hypot(ee - be, en - bn)).toBeLessThan(40)
+})

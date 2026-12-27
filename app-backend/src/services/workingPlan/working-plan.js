@@ -1232,6 +1232,50 @@ const crowded = crowdedClusters(
     }
     if (out.length) cornerTyped.set(name, out);
   }
+  // The same for land the cadastral base says meets the figure at a corner only (spec.baseAbutters at a corner of a
+  // drawn ring, a name no side tag or drawn parcel letters): Masunungure's Subdivision G at A3 and E at A4 went
+  // unnamed, because a ring's corner letters no base names. Its compass point is the one inside the angle between
+  // the two sides carried on past the corner nearest the bearing toward the parcel. A typed list at the beacon wins.
+  const COMPASS_ORDER = ['E', 'NE', 'N', 'NW', 'W', 'SW', 'S', 'SE'];
+  const cornerBase = new Set();
+  for (const [name, list] of Object.entries(spec.baseAbutters ?? {})) {
+    if (!ringCorners.has(name) || !byName.has(name) || !Array.isArray(list) || Array.isArray(spec.beaconAbutters?.[name])) continue;
+    const b = G(name);
+    const away = [];
+    for (const ring of [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]) {
+      const r = ring.filter((n) => byName.has(n)), i = r.indexOf(name);
+      if (i < 0 || r.length < 3) continue;
+      for (const o of [r[(i - 1 + r.length) % r.length], r[(i + 1) % r.length]]) {
+        const g = G(o);
+        away.push(Math.atan2(b.n - g.n, b.e - g.e));
+      }
+    }
+    if (away.length < 2) continue;
+    const norm = (a) => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
+    // The outward angle: between the first corner's two sides carried on, on the side away from the figure.
+    const [a1, a2] = away;
+    const span = norm(a2 - a1);
+    const inside = (a) => { const t = norm(a - a1); return span > 0 ? t > 0 && t < span : t < 0 && t > span; };
+    const mid = a1 + span / 2;
+    const out = [];
+    for (const e of list) {
+      const label = String(e?.label ?? '').trim();
+      const deg = Number(e?.bearing);
+      if (!label || namedOnSheet.has(label.toLowerCase()) || out.some((o) => o.label === label)) continue;
+      const toward0 = Number.isFinite(deg) ? ((90 - deg) * Math.PI) / 180 : mid;
+      let best = null, bestD = Infinity;
+      for (let k = 0; k < 8; k++) {
+        const a = (k * Math.PI) / 4;
+        if (!inside(a)) continue;
+        const dd = Math.abs(norm(a - toward0));
+        if (dd < bestD) { bestD = dd; best = COMPASS_ORDER[k]; }
+      }
+      if (!best) best = COMPASS_ORDER[((Math.round(mid / (Math.PI / 4)) % 8) + 8) % 8];
+      out.push({ label, toward: best });
+      cornerBase.add(label.toLowerCase());
+    }
+    if (out.length) cornerTyped.set(name, out);
+  }
   const acrossOffshoot = (toward) => {
     const [x, y] = CORNER_DIRS[toward];
     const lx = y !== 0 ? x : -x, ly = y !== 0 ? -y : y;
@@ -1289,13 +1333,67 @@ const crowded = crowdedClusters(
   const cornerNameTexts = [];
   for (const [name, list] of cornerTyped) {
     const b = G(name), ah = mm(L.text.adjoining), gap = signReach(b) + mm(1.0);
+    // The lines leaving the corner: its sides, each side carried on past it, and the base's boundaries leaving it.
+    // The name stands in the angle between the two of them round its compass point, clear of both, as near the
+    // corner as that allows (Masunungure's A3: G's angle is 60 degrees, and a name set square above the corner lay
+    // across both offshoots).
+    const P = [b.e, b.n], reach = mm(L.contiguousStub) + signReach(b) + mm(1);
+    const rays = [];
+    for (const ring of [...spec.parcels.map((p) => p.ring), ...(spec.remainderRing ? [spec.remainderRing] : [])]) {
+      const r = ring.filter((n) => byName.has(n)), i = r.indexOf(name);
+      if (i < 0 || r.length < 3) continue;
+      for (const o of [r[(i - 1 + r.length) % r.length], r[(i + 1) % r.length]]) {
+        const g = G(o), dl = Math.hypot(g.e - b.e, g.n - b.n);
+        if (!(dl > 0)) continue;
+        rays.push({ a: Math.atan2(g.n - b.n, g.e - b.e), len: dl });
+        rays.push({ a: Math.atan2(b.n - g.n, b.e - g.e), len: reach });
+      }
+    }
+    for (const t of spec.baseOffshoots?.[name] ?? []) {
+      const g = loToGround(t);
+      if (Math.hypot(g.e - b.e, g.n - b.n) > 0) rays.push({ a: Math.atan2(g.n - b.n, g.e - b.e), len: reach });
+    }
+    const crosses = (p0, p1, [x0, y0, x1, y1]) => {
+      let t0 = 0, t1 = 1;
+      const dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+      for (const [p, q] of [[-dx, p0[0] - x0], [dx, x1 - p0[0]], [-dy, p0[1] - y0], [dy, y1 - p0[1]]]) {
+        if (p === 0) { if (q < 0) return false; continue; }
+        const r = q / p;
+        if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+      }
+      return true;
+    };
+    const norm = (v) => ((v % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI;
     for (const { label, toward } of list) {
       const [x, y] = CORNER_DIRS[toward];
-      // Wholly in that angle: its near corner clear of the sign on each axis it points along.
       const w = textRect(label, 0, 0, ah, 'left');
       const tw = w[2] - w[0];
-      const px = b.e + (x > 0 ? gap : x < 0 ? -gap - tw : -tw / 2);
-      const py = b.n + (y > 0 ? gap : y < 0 ? -gap - ah : -ah / 2);
+      // Default: its near corner clear of the sign on each axis it points along.
+      let px = b.e + (x > 0 ? gap : x < 0 ? -gap - tw : -tw / 2);
+      let py = b.n + (y > 0 ? gap : y < 0 ? -gap - ah : -ah / 2);
+      const dir = Math.atan2(y, x);
+      // The two lines either side of the compass point bound the angle; the name walks out along its bisector.
+      let lo = null, hi = null;
+      for (const r of rays) {
+        const t = norm(r.a - dir);
+        if (Math.abs(t) < 1e-9) continue;
+        if (t > 0 && (hi === null || t < hi)) hi = t;
+        if (t < 0 && (lo === null || t > lo)) lo = t;
+      }
+      if (lo !== null && hi !== null) {
+        const bis = dir + (lo + hi) / 2;
+        const ux = Math.cos(bis), uy = Math.sin(bis);
+        const segs = rays.map((r) => [P, [b.e + Math.cos(r.a) * r.len, b.n + Math.sin(r.a) * r.len]]);
+        const near = [b.e - signReach(b), b.n - signReach(b), b.e + signReach(b), b.n + signReach(b)];
+        for (let k = 0; k <= 80; k++) {
+          const dist = gap + mm(0.5) * k;
+          const cx = b.e + ux * dist, cy = b.n + uy * dist;
+          const r = textRect(label, cx - tw / 2, cy - ah / 2, ah, 'left');
+          const hit = segs.some(([p0, p1]) => crosses(p0, p1, r))
+            || (r[0] < near[2] && r[2] > near[0] && r[1] < near[3] && r[3] > near[1]);
+          if (!hit) { px = cx - tw / 2; py = cy - ah / 2; break; }
+        }
+      }
       const rect = textRect(label, px, py, ah, 'left');
       occupied.push(rect);
       cornerNameTexts.push({ label, at: [px, py], h: ah });
@@ -2776,6 +2874,7 @@ const crowded = crowdedClusters(
   const sheetNames = [
     ...(spec.notes ?? []).map((t) => t.text), ...(spec.roads ?? []).map((r) => r.name),
     ...(spec.parcels ?? []).map((p) => p.label), spec.remainderLabel,
+    ...[...cornerTyped.values()].flat().map((c) => c.label),
   ].filter(Boolean);
   // Its place is chosen among the beacons that letter names beside them on the main sheet (a found or placed
   // beacon of the figure, off every drawn ring): a beacon on 973's own side letters nothing, and a name homed

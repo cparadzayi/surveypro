@@ -1855,6 +1855,10 @@ export async function generateDiagramPDF(options, logger) {
     const pos = placeVertexLabel(nl.anchor, subjCentroid, {
       beaconR: 0, gap: 1, labelW, labelH: DIAGRAM_FONTS.label, segments: subjSegs.concat(neighbourSegs, labelObstacles),
       figure: subjPt, within: nl.ring,
+      // Out to 48 pt, not 24: a name held inside a narrow parcel may have to go along it to find clear room
+      // (Masunungure Lot 4: ROAD, in the 12 m road strip, was set over the 148,78m of D's connection). Nearest
+      // first, so a name that has room near its anchor stays there.
+      maxSteps: 16,
     })
     doc.text(nl.text, pos.x, pos.y)
     labelObstacles.push(...boxToSegs({ x: pos.x, y: pos.y, w: labelW, h: DIAGRAM_FONTS.label }))

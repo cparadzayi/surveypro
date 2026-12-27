@@ -1172,7 +1172,7 @@ const crowded = crowdedClusters(
   /** The height (layout mm) of a title line. The heading is fixed. A line naming the land is set at the caption size
    *  (3,5) unless it would not fit between the border and the approval box, when it is set smaller, never below 2,5:
    *  a long designation on a narrow sheet used to be 40% wider than it is now and ran off the paper. */
-  const titleLineMm = (line, i) => {
+  const fitTitleLineMm = (line, i) => {
     const base = i === 0 ? L.text.title * L.text.titleLeadFactor : L.text.title;
     if (i === 0 || !L.border) return base;
     const right = L.approval?.box && L.approval.box.x0 > L.title.cx ? L.approval.box.x0 - 3 : L.border.x1 - 3;
@@ -1180,6 +1180,11 @@ const crowded = crowdedClusters(
     const need = 0.7 * base * String(line).length;                  // bold capitals, measured: ~0.68 of the height a letter
     return need <= room || room <= 0 ? base : Math.max(2.5, (base * room) / need);
   };
+  // The lines naming the land are one statement and are set at ONE size: the smallest any of them needs, so a
+  // long first line set smaller does not leave the line under it larger (Masunungure: "LOTS 1-4 OF SUBDIVISION
+  // C" over "OF PORTION OF LOT 4 ...", Dec 2026). The heading keeps its own size.
+  const landLineMm = Math.min(Infinity, ...(spec.title ?? []).slice(1, 4).map((line, k) => fitTitleLineMm(line, k + 1)));
+  const titleLineMm = (line, i) => (i === 0 ? fitTitleLineMm(line, 0) : landLineMm);
 
   /** Where a beacon's name sits for a given compass point and distance step. */
   const namePlace = (b, p, k = 1) => {

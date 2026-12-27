@@ -30,4 +30,9 @@ describe('the remainder\'s dashed sides', () => {
     expect(sides).not.toContain('2A-RD')
     expect(sides).toContain('2B-3B')
   })
+  it('the road, drawn as a parcel, is not named in the title', () => {
+    const { spec } = buildWorkingPlanSpec({ kind: 'diagrams', beacons, parcels, config: { scale: 'auto' },
+      projectInfo: { surveyOf: 'Subdivision C of Portion of Lot 4' } } as any)
+    expect(spec.title[1]).toBe('LOTS 2, 4 OF SUBDIVISION C')
+  })
 })

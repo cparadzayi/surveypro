@@ -4,6 +4,7 @@ import { insetScaleToFit } from '../../../../../app-shared/insetScales'
 import { isReferenceMarkName } from '../../../../../app-shared/beaconName'
 import { displayTrigName } from '../../../../../app-shared/trigName'
 import { isNamedLand, withStandWord } from '../../../../../app-shared/standSubject'
+import { isRoadName } from '../../../../../app-shared/roadParcel'
 import { designationPhrase, formatStandRanges } from '@/utils/planDesignation'
 import { isRemainderParcel } from '@/utils/designationParcels'
 /**
@@ -1542,7 +1543,9 @@ export function buildWorkingPlanSpec(
       orientation: general || ctx.config?.orientation === 'portrait' ? 'portrait' : 'landscape',
       beacons: onSheet,
       parcels,
-      title: workingPlanTitle(ctx.projectInfo, general ? standNames : parcels.map(p => p.label)),
+      // A road digitised as a parcel is drawn, but it is no stand and is not named in the title (Masunungure:
+      // "LOTS 1-4, ROAD OF ..." read "LOTS 1-4 OF ...").
+      title: workingPlanTitle(ctx.projectInfo, (general ? standNames : parcels.map(p => p.label)).filter(n => !isRoadName(n))),
       certificate: certificateFrom(ctx.config),
       approvalBox: true,
       // Omitted, not empty: an empty inset box would assert there was no

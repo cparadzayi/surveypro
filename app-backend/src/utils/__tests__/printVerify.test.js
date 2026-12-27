@@ -3,7 +3,7 @@
  * Run: cd app-backend && node --experimental-vm-modules node_modules/jest/bin/jest.js printVerify
  */
 import { describe, test, expect } from '@jest/globals'
-import { verifyPrinted, printedCoordinates, allowedFigures, printedConnections, letteredDistances, alignmentFindings, srNumberFindings } from '../printVerify.js'
+import { verifyPrinted, printedCoordinates, allowedFigures, printedConnections, letteredDistances, alignmentFindings, srNumberFindings, mostProbableFigures } from '../printVerify.js'
 
 const points = [
   { name: '86B', status: 'F', y: -85728.702, x: 2143972.144 },
@@ -173,5 +173,54 @@ describe('connecting data of a parcel that is not a stand', () => {
     expect(printedConnections(`LOT B: R1 to FSB${row}`)).toMatchObject([{ stand: 'LOT B', from: 'R1', to: 'FSB', distance: 2303.81 }])
     expect(printedConnections(`Stand LOT B: R1 to FSB${row}`)).toMatchObject([{ stand: 'LOT B' }])
     expect(printedConnections(`Stand 403: SD2 to 87C${row}`)).toMatchObject([{ stand: '403' }])
+  })
+})
+
+// Masunungure (Dec 2026): a Beacon Comparison against S.R. 3411 (1947), whose co-ordinates are in a local system, with
+// A9 set aside. The record printed three figures 1-2 cm off a beacon's (the carried co-ordinates of the fit) and the
+// schedule's dY/dX, and the check failed it.
+describe('figures the record works out from the comparison', () => {
+  const comparison = [
+    ['A10', 16347.77, 14833.59, -91494.97, 2148438.69], ['A11', 16337.89, 14817.49, -91505.00, 2148422.71],
+    ['A1', 16459.81, 15016.17, -91381.19, 2148620.22], ['A5', 16137.54, 15213.38, -91701.45, 2148820.48],
+    ['A4', 16218.11, 15164.08, -91621.34, 2148770.48], ['A9', 16267.20, 14882.90, -91574.84, 2148488.63],
+    ['PG7', 16410.72, 15297.35, -91427.58, 2148901.77], ['PG6', 16330.15, 15346.66, -91507.47, 2148952.07],
+  ].map(([name, yH, xH, yS, xS]) => ({ name, yH, xH, yS, xS }))
+  const pts = comparison.map((c) => ({ name: c.name, status: 'F', y: c.yS, x: c.xS }))
+  const page = [
+    'Most probable position of beacons set aside',
+    'Swing -0°33\'41" Shift dY -107987.31 dX +2133766.03',
+    'Beacons adopted Beacon Survey Y Survey X Carried Y Carried X dY dX Diff. m',
+    'A11 -91505.00 +2148422.71 -91505.00 +2148422.72 +0.00 -0.01 0.01',
+    'A5 -91701.45 +2148820.48 -91701.47 +2148820.55 +0.02 -0.07 0.07',
+    'A4 -91621.34 +2148770.48 -91621.38 +2148770.46 +0.04 +0.02 0.05',
+    ...['A10', 'A1', 'PG7', 'PG6'].map((n) => `${n} -1.00 +1.00 -1.00 +1.00 +0.00 +0.00 0.00`),
+    'A9 Original Y +16267.20 X +14882.90 Most probable position Y -91575.05 X +2148488.82',
+  ].join('\n')
+  const r2 = (v) => (Math.sign(v) * Math.round(Math.abs(v) * 100) / 100).toFixed(2)
+
+  test('the carried co-ordinates, the shift and the most probable position are worked out again', () => {
+    const figs = mostProbableFigures(page, comparison).map(r2)
+    expect(figs).toEqual(expect.arrayContaining(['-107987.31', '2133766.03', '-91621.38', '2148770.46', '-91575.05', '2148488.82']))
+  })
+
+  test('with them the page is clean; without them its figures read as near misses', () => {
+    const without = verifyPrinted({ text: page, points: pts, comparison })
+    expect(codes(without, 'error')).toContain('NEAR_MISS')
+    const withFigs = verifyPrinted({ text: page, points: pts, comparison, extraFigures: mostProbableFigures(page, comparison) })
+    expect(codes(withFigs)).not.toContain('NEAR_MISS')
+    expect(codes(withFigs)).not.toContain('UNKNOWN_FIGURE')
+  })
+
+  test('no page, or a page whose adopted beacons are not the comparison, gives nothing', () => {
+    expect(mostProbableFigures('Co-ordinate List', comparison)).toEqual([])
+    expect(mostProbableFigures('Most probable position of beacons set aside\nX1 -1.00 +1.00 -1.00 +1.00', comparison)).toEqual([])
+  })
+
+  test("the schedule's dY and dX against a local system are not flagged", () => {
+    const text = 'BEACON COMPARISON REPORT\nA10 16347.77 14833.59 -91494.97 2148438.69 -107842.74 2133605.10 0.059'
+    const f = verifyPrinted({ text, points: pts, comparison, comparisonNames: comparison.map((c) => c.name) })
+    expect(codes(f)).not.toContain('UNKNOWN_FIGURE')
+    expect(codes(f)).not.toContain('NEAR_MISS')
   })
 })

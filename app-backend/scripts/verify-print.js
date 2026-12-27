@@ -13,7 +13,7 @@ import pg from 'pg'
 import os from 'node:os'
 import path from 'node:path'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { verifyPrinted, extractPdfText, printedConnections, alignmentFindings, srNumberFindings } from '../src/utils/printVerify.js'
+import { verifyPrinted, extractPdfText, mostProbableFigures, printedConnections, alignmentFindings, srNumberFindings } from '../src/utils/printVerify.js'
 import { beaconAlignment } from '../../app-shared/beaconAlignment.js'
 import { recordFreshness } from '../../app-shared/recordFreshness.js'
 import { bankersRound } from '../src/utils/zim-geo.js'
@@ -89,6 +89,9 @@ try {
   }
   collect(stepData['control-point-selection'])
   collect(stepData['site-calibration'])
+  // The Calculations' most-probable-position page prints figures computed from the comparison (the carried
+  // co-ordinates and the shift), worked out again here.
+  extraFigures.push(...mostProbableFigures(text, comparison))
   const findings = verifyPrinted({ text, points, comparisonNames, comparison, extraPoints, extraFigures })
 
   // SI 727 para (5): new beacons on the parent boundary, from the parcels' rings and the record's connections.

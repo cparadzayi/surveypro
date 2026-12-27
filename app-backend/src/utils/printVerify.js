@@ -13,6 +13,7 @@ import { bankersRound } from './zim-geo.js'
 import { describeAlignment } from '../../../app-shared/beaconAlignment.js'
 import { sideBearing } from '../../../app-shared/straightLine.js'
 import { withStandWord } from '../../../app-shared/standSubject.js'
+import { mostProbablePositions } from '../../../app-shared/coordinateComparison67.js'
 
 /** Names the template and sample data use. They are never a real beacon. */
 const TEMPLATE_NAME = /^BM\s?\d{3}$/i
@@ -164,6 +165,13 @@ export function verifyPrinted({
   const allowed = allowedFigures([...points, ...extraPoints.map((p, i) => ({ name: `control ${i + 1}`, ...p }))])
   // The comparison's own figures are printed in its table (to 3 dp); they are checked in step 0, not here.
   for (const r of comparison) for (const v of [r.yH, r.xH, r.yS, r.xS]) extraFigures = [...extraFigures, Number(v)]
+  // So are its dY and dX, survey less previous at 2 dp: against an original in a local system they are as large as
+  // a co-ordinate (Masunungure: dY -107842.74, dX +2133605.10 for A10).
+  const c2 = (v) => Math.sign(v) * bankersRound(Math.abs(v), 2)
+  for (const r of comparison) {
+    const d = [[r.yS, r.yH], [r.xS, r.xH]].map(([sv, hv]) => c2(Number(sv)) - c2(Number(hv)))
+    extraFigures = [...extraFigures, ...d]
+  }
   for (const v of extraFigures) {
     if (!Number.isFinite(v)) continue
     allowed.set(fix(v, 3), 'control')
@@ -313,4 +321,41 @@ export async function extractPdfText(path) {
     pages.push(lines.join('\n'))
   }
   return pages.join('\n')
+}
+
+/**
+ * The figures the Calculations' "Most probable position of beacons set aside" page prints, worked out again from
+ * the saved comparison: the common shift, each adopted beacon's carried co-ordinates and each set-aside beacon's
+ * most probable position. They are computed, not survey co-ordinates, so they differ from the survey's by design
+ * (Masunungure: A4 carried to +2148770.46 against the survey's +2148770.48), and without them the check read them
+ * as the survey's figures printed a centimetre or two off. The beacons the page lists as adopted are the fit; the
+ * rest of the comparison is set aside. Co-ordinates at 2 dp, banker's, as the record compares them. Only a figure
+ * this recomputation gives is accepted, so a page drawn from other data is still reported.
+ *
+ * @returns {number[]} the figures, unrounded; empty when the page is absent or cannot be reproduced.
+ */
+export function mostProbableFigures(doc, comparison) {
+  const text = String(doc ?? '')
+  const at = text.search(/Most probable position of beacons set aside/i)
+  if (at < 0 || !Array.isArray(comparison) || comparison.length === 0) return []
+  const page = text.slice(at)
+  const end = page.search(/\bOriginal\b/)
+  const table = end > 0 ? page.slice(0, end) : page
+  const names = new Set(comparison.map((p) => String(p.name)))
+  const num = String.raw`[-+]?\d[\d.]*`
+  const row = new RegExp(String.raw`(?:^|\s)(\S+)\s+${num}\s+${num}\s+${num}\s+${num}`, 'g')
+  const adopted = new Set()
+  for (const m of table.matchAll(row)) if (names.has(m[1])) adopted.add(m[1])
+  if (adopted.size < 2) return []
+  const r2 = (v) => Math.sign(v) * bankersRound(Math.abs(v), 2)
+  const pts = comparison.map((p) => ({
+    name: String(p.name), yH: r2(Number(p.yH)), xH: r2(Number(p.xH)), yS: r2(Number(p.yS)), xS: r2(Number(p.xS)),
+  }))
+  const fit = mostProbablePositions(pts, pts.filter((p) => !adopted.has(p.name)).map((p) => p.name))
+  if (!fit) return []
+  return [
+    fit.shift.dY, fit.shift.dX,
+    ...fit.kept.flatMap((k) => [k.yF, k.xF]),
+    ...fit.positions.flatMap((p) => [p.yP, p.xP]),
+  ]
 }

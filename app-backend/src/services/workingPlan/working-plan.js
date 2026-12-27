@@ -2795,6 +2795,32 @@ const crowded = crowdedClusters(
   }
   const onSheetBase = (b, a) => !sheetNames.some((t) => wordIn(t, a.label))
     && baseHome.get(a.label.toLowerCase())?.beacon === b.name;
+  /**
+   * The same rule inside an inset: a base name the main sheet letters (or names otherwise) is not lettered again,
+   * and one the main sheet does not is lettered once, at the inset's beacon nearest the parcel's middle.
+   * Masunungure's outlying-marks map had lettered Subdivision H at A1, A9 and A10, and "Road" over A9.
+   */
+  const insetBaseHome = (beacons) => {
+    const home = new Map();
+    for (const b of beacons) {
+      if (!b?.name || Array.isArray(spec.beaconAbutters?.[b.name])) continue;
+      for (const e of spec.baseAbutters?.[b.name] ?? []) {
+        const key = String(e?.label ?? '').trim().toLowerCase();
+        const dist = Number.isFinite(Number(e?.distanceM)) ? Number(e.distanceM) : Infinity;
+        if (!key) continue;
+        const cur = home.get(key);
+        if (!cur || dist < cur.d) home.set(key, { beacon: b.name, d: dist });
+      }
+    }
+    return home;
+  };
+  const inInsetOnce = (home, b, a) => {
+    if (Array.isArray(spec.beaconAbutters?.[b.name])) return true;   // the surveyor's own words
+    if (!baseAbuttersOf(b).some((o) => o.label === a.label)) return true;   // not a base name
+    const key = a.label.toLowerCase();
+    if (sheetNames.some((t) => wordIn(t, a.label)) || baseHome.has(key)) return false;   // the main sheet has it
+    return home?.get(key)?.beacon === b.name;
+  };
   /** [{ label, bearing? }] -- bearing in radians, ground axes (east 0, north +pi/2). */
   const abuttersOf = (b, { mainSheet = false } = {}) => {
     const typed = Array.isArray(spec.beaconAbutters?.[b.name]);
@@ -3174,6 +3200,7 @@ const crowded = crowdedClusters(
     // the outlying-marks map always, and a detail whenever its marks can be told apart at some round scale.
     // Only marks recorded at one identical position cannot be, and that detail says so.
 
+    const baseHomeHere = insetBaseHome([...(ins.far ?? []), ...(ins.beacons ?? [])]);
     const iSym = mm(1.0);
     // Every round sign in an inset is drawn at this radius, so it is the
     // inset's own idea of how big a beacon is.
@@ -3346,8 +3373,9 @@ const crowded = crowdedClusters(
       // A plain station (the trig map draws no wedge diagrams) letters only the names the surveyor gave it, and
       // none at a corner of the figure: the main figure already letters the land round it, and at the trig map's
       // scale those names only crowd the control's lettering (SR 237's site SLE: "1345", "973", "Road").
-      const loose = plain ? (onAnyRing(b.name) ? [] : manualAbuttersOf(b)) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
-        : wedges.length ? manualAbuttersOf(b).filter((a) => !wedgeLabels.has(a.label)) : abuttersOf(b);
+      const loose = (plain ? (onAnyRing(b.name) ? [] : manualAbuttersOf(b)) : !ABUT_SYMBOLS.has(b.symbol ?? 'peg') ? []
+        : wedges.length ? manualAbuttersOf(b).filter((a) => !wedgeLabels.has(a.label)) : abuttersOf(b))
+        .filter((a) => inInsetOnce(baseHomeHere, b, a));
       if (loose.length) {
         // Measured with a wide letter more than is drawn, so two labels that measure as touching are never
         // drawn overlapping. (textRect measures the printed width now; it used to be 0.63 of the height a
@@ -3356,8 +3384,11 @@ const crowded = crowdedClusters(
         // What else this inset has lettered or signed (`taken`) is avoided too, other marks' names included.
         const near = [...(taken ?? []), roomFor(b.name, nameAt.x, nameAt.y, nameAt.align)];
         if (b.cpName) near.push(roomFor(b.cpName, cpAt[0], cpAt[1], cpPlace.cpAlign));
+        // ...and inside the inset's cell: a name set off the edge crossed the frame (Subdivision H, Masunungure).
+        const lo = S(B.x0 + 1, B.y1 - 1), hi = S(B.x1 - 1, B.y0 + 1);
+        const inCell = (r) => r[0] >= lo[0] && r[2] <= hi[0] && r[1] >= lo[1] && r[3] <= hi[1];
         const clear = (r) => !near.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])
-          && !lines.some((sg) => segCrossesRect(sg[0], sg[1], r));
+          && !lines.some((sg) => segCrossesRect(sg[0], sg[1], r)) && inCell(r);
         const reach = (wedges.length ? R : iRing) + mm(1.1);
         const turns = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6];
         const radii = [1, 1.8, 2.6];   // the nearest ring first, a wider one when every side of it is taken
@@ -3408,8 +3439,14 @@ const crowded = crowdedClusters(
     // two ("INSET 2" over "(1:3000)") when it is not: the trig map keeps three quarters of the box, so the
     // cells beside it are narrow.
     const oneLine = (B.x1 - B.x0) >= 0.63 * tH * widest.length + 5 + 10;
-    const capWidth = oneLine ? 0.63 * tH * widest.length : 0.63 * tH * '(1:2000000)'.length;
-    const capLines = oneLine ? 1 : 2;
+    // Two lines too when one line would not clear the north point at its real bold width, as caption() decides:
+    // the reservation had assumed one, and Masunungure's 170/P was lettered on the trig map's "(1:500000)".
+    // Measured at the longest scale this kind of inset can be drawn at: the trig map's run to 1:2000000, the
+    // outlying-marks map's to the sheet ladder's coarsest (a longer guess there made Masunungure's map coarser).
+    const longestCaption = ins.kind === 'locality' ? widest
+      : ins.kind === 'merged' ? `INSET ${number} (1:${Math.max(...STANDARD_SCALES)})` : null;
+    const capLines = oneLine && (!longestCaption || textWidthInHeights(longestCaption, { bold: true }) * tH <= ncx - 3 - (B.x0 + 5)) ? 1 : 2;
+    const capWidth = capLines === 1 ? 0.63 * tH * widest.length : 0.63 * tH * '(1:2000000)'.length;
     const CAPTION_LINE = 1.6;   // line to line, in cap heights: the brackets of two bold lines touched at 1.15
     // The caption is drawn by its real printed width: "INSET 2 (NOT TO SCALE)" in bold capitals is wider than
     // the estimate above, and on one line it crossed the north point and the frame (Hertfordshire 525).
@@ -3564,10 +3601,18 @@ const crowded = crowdedClusters(
 
       // The farthest marks, signs at their conventional inset sizes and the
       // inscriptions around them exactly as the main figure renders its own.
+      // Every sign first, then each mark's lettering on the first side clear of what is set (as the trig map):
+      // A10 and A11 of Masunungure, 18 m apart, are 1.8 mm apart at 1:10000, and their names were printed on
+      // each other, with Subdivision H over A9's.
+      const farLettered = [];
       for (const b of ins.far) {
         const at = I(b.e, b.n);
         drawSign(at, b.symbol);
-        letter(at, b, { ties: tieAngles(I, b) });
+        const r = mm(symbolClearance(b.symbol));
+        farLettered.push([at[0] - r, at[1] - r, at[0] + r, at[1] + r]);
+      }
+      for (const b of ins.far) {
+        letter(I(b.e, b.n), b, { ties: tieAngles(I, b), taken: farLettered });
       }
       // The ties from the survey out to these marks (SLE -> DB), both ends drawn here.
       connectionLines(I, [...ins.far, ...figureBeacons()], ins.far);
@@ -3586,6 +3631,10 @@ const crowded = crowdedClusters(
       ];
       const xs = plotted.map((p) => p[0]), ys = plotted.map((p) => p[1]);
       const pad = { side: mm(4), top: mm(6), bottom: mm(4) };
+      // ...and the lettering round the far marks, which may reach past the padding (sheet mm from model units).
+      const toMm = ([X, Y]) => [(X - originE) / mm(1), (originN - Y) / mm(1)];
+      const lettering = farLettered.flatMap((r) => [toMm([r[0], r[1]]), toMm([r[2], r[3]])]);
+      const lx0 = Math.min(Infinity, ...lettering.map((p) => p[0] - 1)), lx1 = Math.max(-Infinity, ...lettering.map((p) => p[0] + 1));
       // The tick goes on clear ground in the cell: not on the footprint (the survey is drawn in it) nor on a
       // far mark's inscription. The frame then takes it in, so it is inside the map.
       const mergedTick = placeTick(
@@ -3597,8 +3646,8 @@ const crowded = crowdedClusters(
           { x0: B.x0, y0: B.y0, x1: B.x1, y1: Math.min(...ys) },
         ]);
       const tb = mergedTick.ticks[0].box;
-      const fx0 = Math.max(B.x0, Math.min(...xs, tb.x0) - pad.side);
-      const fx1 = Math.min(B.x1, Math.max(Math.max(...xs, tb.x1) + pad.side, fx0 + 6 + capWidth));
+      const fx0 = Math.max(B.x0, Math.min(Math.min(...xs, tb.x0) - pad.side, lx0));
+      const fx1 = Math.min(B.x1, Math.max(Math.max(...xs, tb.x1) + pad.side, fx0 + 6 + capWidth, lx1));
       const fy0 = Math.max(B.y0, Math.min(...ys) - pad.top);
       const fy1 = Math.min(B.y1, Math.max(...ys, tb.y1) + pad.bottom);
       d.polyline([S(fx0, fy0), S(fx1, fy0), S(fx1, fy1), S(fx0, fy1)],

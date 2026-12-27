@@ -14,7 +14,7 @@ import { offsetPolygonPt } from './diagram/offsetPolygon.js'
 import { recordPdfOps } from './diagram/pdfOps.js'
 import { blackInk } from './diagram/blackInk.js'
 import { bufferRing, clipRingToPolygon, ringExtent, isOutsideFigureFeature, isRemainderFeature, neighbourBoundaryEdges, sharesSide, sharedStretch, contactPoints } from './diagram/neighbourBuffer.js'
-import { sharpVertices, insetDenominator, planDetailInset } from './diagram/detailInset.js'
+import { sharpVertices, insetDenominator, planDetailInset, segmentHitsBox, boxesOverlap } from './diagram/detailInset.js'
 import { placeVertexLabel } from './diagram/vertexLabel.js'
 import { edgeStrip } from './diagram/edgeStrip.js'
 import {
@@ -277,6 +277,62 @@ export function cornerNeighbourPlacements(vertices, subjPt, cornerNeighbours, { 
     // or its east/west part where it has none.
     const lx = d[1] !== 0 ? d[0] : -d[0], ly = d[1] !== 0 ? -d[1] : d[1]
     out.push({ text, vertex: i, letterBearing: Math.atan2(ly, lx), box: { x: bx, y: by, w, h } })
+  }
+  return out
+}
+
+const ptXY = (p) => (Array.isArray(p) ? p : [p.px, p.py])
+
+/**
+ * Corner-only neighbours from the cadastral base: a parcel sharing no side with the figure whose boundary passes
+ * within 0.20 m (the base's precision) of a corner, and not at a corner the surveyor typed names at. For each, the
+ * page directions of its own boundaries leaving that corner (`rays`, its offshoots) and the bisector of its own angle
+ * there (`bisector`, into the parcel), where its name is set. Masunungure Lot 4: Subdivision G at A, and at B both
+ * Subdivision E (north-east) and Subdivision D (south-east), split by their common boundary running east.
+ *
+ * @returns {Array<{ label: string, vertex: number, rays: number[], bisector: number }>}
+ */
+export function baseCornerNeighbours(vertices, subjPt, parcels, typed, tf) {
+  const out = []
+  const subjYX = vertices.map((v) => [v.y, v.x])
+  const segT = (p, a, b) => {
+    const ex = b[0] - a[0], ey = b[1] - a[1], l2 = ex * ex + ey * ey
+    const t = l2 > 0 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ey) / l2)) : 0
+    return { t, d: Math.hypot(p[0] - (a[0] + t * ex), p[1] - (a[1] + t * ey)) }
+  }
+  const norm = (a) => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI
+  for (const par of parcels) {
+    const ring = par.ringYX
+    if (ring.length < 3 || sharesSide(par.raw, subjYX)) continue
+    for (let i = 0; i < vertices.length; i++) {
+      const v = vertices[i], P = [v.y, v.x]
+      if (!subjPt[i]) continue
+      if ((typed ?? []).some((c) => Math.hypot(Number(c?.y) - v.y, Number(c?.x) - v.x) <= 0.02)) continue
+      // Its corner at the beacon, or the side of it the beacon stands on.
+      const m = ring.length
+      let k = -1, side = -1, best = 0.2
+      for (let j = 0; j < m; j++) {
+        const dv = Math.hypot(ring[j][0] - P[0], ring[j][1] - P[1])
+        if (dv <= best) { best = dv; k = j; side = -1 }
+      }
+      if (k < 0) {
+        for (let j = 0; j < m; j++) { const r = segT(P, ring[j], ring[(j + 1) % m]); if (r.d <= 0.2) { side = j; break } }
+        if (side < 0) continue
+      }
+      const p = subjPt[i]
+      const dirTo = (q) => { const t = tf(q); return Math.atan2(t.py - p.py, t.px - p.px) }
+      const rays = k >= 0 ? [dirTo(ring[(k - 1 + m) % m]), dirTo(ring[(k + 1) % m])]
+        : [dirTo(ring[side]), dirTo(ring[(side + 1) % m])]
+      // The bisector of the parcel's own angle: of the two between its rays, the one holding its middle.
+      const pts = ring.map((q) => tf(q))
+      const mid = Math.atan2(pts.reduce((s, q) => s + q.py, 0) / m - p.py, pts.reduce((s, q) => s + q.px, 0) / m - p.px)
+      const span = norm(rays[1] - rays[0])
+      let bis = rays[0] + span / 2
+      const inSpan = (a) => { const t = norm(a - rays[0]); return span > 0 ? t >= 0 && t <= span : t <= 0 && t >= span }
+      if (!inSpan(mid)) bis += Math.PI
+      out.push({ label: par.label, vertex: i, rays, bisector: norm(bis) })
+      break
+    }
   }
   return out
 }
@@ -1658,11 +1714,96 @@ export async function generateDiagramPDF(options, logger) {
   ].map((a) => normalisedName(a?.label)).filter(Boolean))
   for (const n of contiguousLabels(metadata.sideAnnotations)) alreadyNamed.add(n)
   for (const own of [subject?.properties?.stand, subject?.properties?.designation]) if (own) alreadyNamed.add(normalisedName(own))
-  const cornerNames = cornerNeighbourPlacements(geometry.vertices, subjPt,
-    (metadata.cornerNeighbours ?? []).filter((c) => !alreadyNamed.has(normalisedName(c?.label))), {
-      beaconR, labelH: DIAGRAM_FONTS.label, widthOf: (t) => doc.widthOfString(t),
-    })
+  // And land the cadastral base says meets the figure at a corner only (no side shared): Masunungure Lot 4's
+  // Subdivision G at A and Subdivisions E and D at B went unnamed, because only a parcel sharing a side is named.
+  // Each is named in its own angle at the corner, between its boundaries leaving it. A name typed there wins.
+  const typedCorners = (metadata.cornerNeighbours ?? []).filter((c) => !alreadyNamed.has(normalisedName(c?.label)))
+  const baseCorners = baseCornerNeighbours(geometry.vertices, subjPt, baseNeighbours.map((f) => ({
+    label: String(f?.properties?.stand ?? '').trim(), ringYX: ringYX(f), raw: f?.geometry?.coordinates?.[0] ?? [],
+  })).filter((n) => n.label && !alreadyNamed.has(normalisedName(n.label))), typedCorners, tf)
+  const placeOpts = { beaconR, labelH: DIAGRAM_FONTS.label, widthOf: (t) => doc.widthOfString(t) }
+  const baseCornerStubs = []
+  const cornerNames = cornerNeighbourPlacements(geometry.vertices, subjPt, typedCorners, placeOpts)
+  // A typed name, wholly in its angle: walked out from the corner while a line leaving it (a side, an offshoot)
+  // runs through it.
+  {
+    const segs = subjSegs.concat(neighbourSegs).map(([a, b]) => [ptXY(a), ptXY(b)])
+    const walk = (c) => {
+      const p = subjPt[c.vertex]
+      const cx = c.box.x + c.box.w / 2 - p.px, cy = c.box.y + c.box.h / 2 - p.py
+      const l = Math.hypot(cx, cy) || 1, ux = cx / l, uy = cy / l
+      for (let k = 0; k < 120 && segs.some(([a, b]) => segmentHitsBox(a, b, c.box, 0.5)); k++) {
+        c.box = { ...c.box, x: c.box.x + ux * 0.5, y: c.box.y + uy * 0.5 }
+      }
+      return c
+    }
+    const fig = layout.figure
+    // Inside the figure's band of the sheet, out to the border at the sides (the paper right of the figure box is
+    // clear: Lot 4's B stands 55 pt from the box's edge and 105 pt from the border).
+    const within = (b) => !fig || (b.x >= margins.left + 3 && b.y >= fig.y && b.x + b.w <= dims.width - margins.right - 3
+      && b.y + b.h <= fig.y + fig.height
+      && !(layout.northArrow && boxesOverlap(b, { x: layout.northArrow.x, y: layout.northArrow.y, w: layout.northArrow.width, h: layout.northArrow.height }, 3)))
+    cornerNames.forEach(walk)
+    // A base corner name walks out from the beacon along the bisector of its parcel's own angle, on one line or
+    // broken at its last space, until it is clear of every line (the figure, the offshoots, the parcel's own
+    // boundaries leaving the corner), of the names set and inside the drawing area; the nearest such place wins.
+    const lh = DIAGRAM_FONTS.label
+    for (const bc of baseCorners) {
+      const p = subjPt[bc.vertex]
+      for (const a of bc.rays) {
+        const s0 = [p.px + Math.cos(a) * beaconR, p.py + Math.sin(a) * beaconR]
+        const s1 = [p.px + Math.cos(a) * (beaconR + CONTIG_STUB_PT), p.py + Math.sin(a) * (beaconR + CONTIG_STUB_PT)]
+        segs.push([s0, s1])
+        // Drawn unless a stub already leaves the corner within 10 degrees of it.
+        const along = neighbourSegs.some(([u, w]) => {
+          const U = ptXY(u), W = ptXY(w)
+          const near = Math.hypot(U[0] - p.px, U[1] - p.py) < beaconR + 2 ? [U, W] : Math.hypot(W[0] - p.px, W[1] - p.py) < beaconR + 2 ? [W, U] : null
+          return near && Math.cos(Math.atan2(near[1][1] - near[0][1], near[1][0] - near[0][0]) - a) > Math.cos((10 * Math.PI) / 180)
+        })
+        if (!along) baseCornerStubs.push([s0, s1])
+      }
+    }
+    const nrm = (a) => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI
+    for (const bc of baseCorners) {
+      const p = subjPt[bc.vertex]
+      // Directions inside the parcel's own angle, the bisector first: Lot 4's B stands 60 pt from the border and
+      // E's 45-degree wedge points at it, so E fits only turned toward its northern offshoot.
+      const half = Math.abs(nrm(bc.rays[0] - bc.bisector))
+      const dirs = [0, 0.3, -0.3, 0.6, -0.6, 0.8, -0.8].map((f) => bc.bisector + f * half)
+      const words = bc.label.split(' ')
+      const shapes = [[bc.label]]
+      if (words.length > 1) shapes.push([words.slice(0, -1).join(' '), words.at(-1)])
+      let chosen = null
+      // Full size first, then smaller, never under the 6 pt floor: Lot 3's A stands 44 pt from the border, and
+      // Subdivision E (east of it) fits only at 7 pt on two lines.
+      for (const size of [lh, 8, 7, 6]) {
+      if (chosen) break
+      doc.fontSize(size)
+      for (let k = 0; k <= 160 && !chosen; k++) {
+        const dist = beaconR + 2 + k * 0.5
+        for (const dir of dirs) {
+        if (chosen) break
+        const ux = Math.cos(dir), uy = Math.sin(dir)
+        for (const lines of shapes) {
+          const w = Math.max(...lines.map((t) => doc.widthOfString(t))), h = size * lines.length
+          const box = { x: p.px + ux * dist - w / 2, y: p.py + uy * dist - h / 2, w, h }
+          // Its near edge at least clear of the sign: the centre walks, so a wide box starts further out.
+          if (Math.hypot(box.x + w / 2 - p.px, box.y + h / 2 - p.py) < beaconR + 2 + Math.min(w, h) / 2) continue
+          if (!within(box) || segs.some(([u, v]) => segmentHitsBox(u, v, box, 0.5))) continue
+          if (cornerNames.some((c) => boxesOverlap(c.box, box, 1))) continue
+          chosen = { text: lines.join(' '), lines, size, vertex: bc.vertex, letterBearing: null, box }
+          break
+        }
+        }
+      }
+      }
+      doc.fontSize(lh)
+      if (chosen) cornerNames.push(chosen)
+    }
+  }
   for (const c of cornerNames) labelObstacles.push(...boxToSegs(c.box))
+  // The base's offshoots at a corner are lines the letters keep off, as every other stub is.
+  for (const [a, b] of baseCornerStubs) labelObstacles.push([{ px: a[0], py: a[1] }, { px: b[0], py: b[1] }])
 
   doc.layer('FIGURE_LABELS')
   geometry.vertices.forEach((v, i) => {
@@ -1680,7 +1821,18 @@ export async function generateDiagramPDF(options, logger) {
   for (const setName of neighbourNames) setName()
   doc.layer('NEIGHBOURS')
   doc.font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
-  for (const c of cornerNames) doc.text(c.text, c.box.x, c.box.y, { lineBreak: false })
+  for (const c of cornerNames) {
+    if (c.lines) {
+      doc.fontSize(c.size ?? DIAGRAM_FONTS.label)
+      c.lines.forEach((t, k) => doc.text(t, c.box.x + (c.box.w - doc.widthOfString(t)) / 2, c.box.y + k * (c.size ?? DIAGRAM_FONTS.label), { lineBreak: false }))
+      doc.fontSize(DIAGRAM_FONTS.label)
+    } else doc.text(c.text, c.box.x, c.box.y, { lineBreak: false })
+  }
+  if (baseCornerStubs.length) {
+    doc.save().dash(4, { space: 2.5 }).lineWidth(1).strokeColor('#000000')
+    for (const [a, b] of baseCornerStubs) doc.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke()
+    doc.undash().restore()
+  }
   doc.layer('FIGURE_LABELS')
   doc.layer('FIGURE_LABELS')
 

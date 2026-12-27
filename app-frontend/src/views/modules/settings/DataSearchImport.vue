@@ -169,6 +169,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import api from '@/services/api'
 import { listCoordinatePoints } from '@/services/spatial'
 import { listAdoptedBeacons } from '@/services/adoptedBeacons'
+import { loadBeaconComparisonPoints } from '@/services/beaconComparisonPersistence'
+import { compareCoordinates67 } from '../../../../../app-shared/coordinateComparison67'
 import { createBaseParcel, baseError, type BaseParcel } from '@/services/cadastralBase'
 import type { CapeUnit, Frame } from '@/utils/capeToLo'
 import {
@@ -190,6 +192,10 @@ const searchFile = ref<File | null>(null)
 const listFile = ref<File | null>(null)
 const reference = ref(''), sgNo = ref(''), gpNo = ref(''), srNo = ref('')
 const cls = ref<'A' | 'B' | 'C'>('B')
+/** the project's own Beacon Comparison network, when one is saved: the beacons it sets aside keep the search's figure */
+const surveyComparison = ref<{ name: string; yH: number; xH: number; yS: number; xS: number }[] | null>(null)
+const surveySetAside = computed<string[] | null>(() => surveyComparison.value
+  ? [...(compareCoordinates67(surveyComparison.value, cls.value).setAside ?? [])] : null)
 const unit = ref<CapeUnit>('foot'), frame = ref<Frame>('lo')
 const listText = ref(''), parcelsText = ref('')
 const saving = ref(false), error = ref('')
@@ -208,7 +214,9 @@ onMounted(async () => {
 
 watch(projectId, async (id) => {
   error.value = ''
+  surveyComparison.value = null
   if (id == null) { if (fieldFrom.value !== 'the CSV') { field.value = []; fieldFrom.value = '' } return }
+  loadBeaconComparisonPoints(id).then(p => { if (projectId.value === id) surveyComparison.value = p as any }).catch(() => {})
   const p = projects.value.find(x => x.id === id)
   zone.value = zoneOf(p?.central_meridian) ?? zone.value
   fieldLoading.value = true
@@ -249,7 +257,7 @@ const list = computed(() => {
 })
 const result = computed<{ t?: SearchTransform; error?: string }>(() => {
   if (!list.value.points.length || !field.value.length) return {}
-  try { return { t: transformSearch({ points: list.value.points, unit: unit.value, frame: frame.value, field: field.value, cls: cls.value }) } }
+  try { return { t: transformSearch({ points: list.value.points, unit: unit.value, frame: frame.value, field: field.value, cls: cls.value, surveySetAside: surveySetAside.value }) } }
   catch (e: any) { return { error: e?.message ?? 'The search could not be placed on the survey' } }
 })
 const defs = computed(() => parseParcelLines(parcelsText.value))

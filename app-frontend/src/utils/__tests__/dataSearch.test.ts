@@ -37,6 +37,23 @@ describe('the search on the survey (Harben Park)', () => {
     const a1 = t.points.find(p => p.name === 'A1')!
     expect(Math.hypot(a1.y + 91381.19, a1.x - 2148620.22)).toBeLessThan(0.07)
   })
+  it('takes the survey\'s co-ordinates at the beacons the fit used and the one this survey placed', () => {
+    for (const c of t.common.filter(c => c.name !== 'A9')) {
+      const p = t.points.find(q => q.name === c.name)!
+      expect(p).toMatchObject({ y: c.field[0], x: c.field[1], fromSurvey: true })
+    }
+    expect(t.points.find(p => p.name === 'A7')!.fromSurvey).toBeUndefined()
+    expect(t.points.find(p => p.name === 'A9')!.fromSurvey).toBeUndefined()   // set aside: the search's figure stands
+    expect(t.note).toMatch(/the survey's co-ordinates/)
+  })
+  it('with the survey\'s own Beacon Comparison, keeps the search\'s figure only where that comparison set a beacon aside', () => {
+    // The 1947 list sets A4 aside, the survey accepted it: its corner is the survey's A4. The survey set A9 aside.
+    const field = parseFieldCsv(harbenFieldCsv)
+    const t2 = transformSearch({ points, unit: 'foot', frame: 'lo', field, surveySetAside: ['A4'] })
+    expect(t2.points.find(p => p.name === 'A9')).toMatchObject({ fromSurvey: true })
+    expect(t2.points.find(p => p.name === 'A4')!.fromSurvey).toBeUndefined()
+    expect(t2.note).toMatch(/not at A4, set aside by the survey's Beacon Comparison/)
+  })
   it('refuses a search with fewer than two found beacons in common', () => {
     expect(() => transformSearch({ points, unit: 'foot', frame: 'lo', field: field.filter(f => f.name === 'A1' || f.status === 'P') }))
       .toThrow(/at least two found beacons/)

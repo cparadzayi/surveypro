@@ -30,6 +30,19 @@ transformed onto the survey that found the search's beacons, so the base holds t
    with the search's original figures (`original_ring`), the fit (`source_ref`) and a precision of its largest
    misfit. What was added leaves the list; what failed stays to be corrected.
 
+## Which co-ordinates a shared beacon takes
+
+A beacon the search shares with the survey is a corner on the ground, so the parcel takes the survey's co-ordinates
+there, not the fitted figure. A neighbour whose corner sat a fit's misfit off it would not be seen to share the
+survey's sides (S.R. 3411's figures are 0.25 m off at A3 and A4). The exception is a beacon the project's own
+Beacon Comparison sets aside (A9): that mark does not stand where the earlier surveys put it, so the search's
+figure stands. A beacon only the search's own fit sets aside, but which the survey accepted, takes the survey's
+figures (A4 for S.R. 3411). Without a saved comparison, the beacons the fit used and those placed again take the
+survey's figures.
+
+Base parcels holding 90% or more of a stand's area are its parent (S.R. 3411's Subdivision C, round the 2026
+lots), and are never named as its neighbours, on the derivation, the working plan or the diagram.
+
 ## Where it lives
 
 - Rules: `app-frontend/src/utils/dataSearch.ts` (`transformSearch`, `parseParcelLines`, `searchParcel`,

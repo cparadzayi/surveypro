@@ -45,7 +45,7 @@ describe('Data search screen (Harben Park)', () => {
     await set(root.querySelector<HTMLTextAreaElement>('[aria-label="Parcels"]')!, harbenParcels)
     const rows = root.querySelectorAll('section:last-of-type tbody tr')
     expect(rows.length).toBe(8)
-    expect(root.textContent).toMatch(/2\.0230/)
+    expect(root.textContent).toMatch(/2\.0232/)   // Subdivision F; the search gives 2.0234
     const add = Array.from(root.querySelectorAll('button')).find(b => /Add 8 parcels/.test(b.textContent!))!
     expect(add.disabled).toBe(false)
     add.click(); await flush()

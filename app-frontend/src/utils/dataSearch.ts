@@ -69,7 +69,14 @@ export interface SearchTransform {
   setAside: string[]
   /** lines over para 7(5) that the lines alone cannot attribute to one end */
   unresolved: { from: string; to: string }[]
-  points: { name: string; y: number; x: number; common: boolean }[]
+  /**
+   * The search's points on the survey. At a beacon the search shares with the survey the survey's own co-ordinates
+   * are taken (`fromSurvey`): the mark on the ground is the corner, and a neighbour whose corner sat a fit's misfit
+   * off it would not be seen to share the survey's sides. Not at one the survey's own Beacon Comparison set aside
+   * (`surveySetAside`): that mark does not stand where the earlier surveys put it, so the search's figure stands.
+   * Without the survey's comparison, the fit's verdict is taken instead (the beacons it used and those placed).
+   */
+  points: { name: string; y: number; x: number; common: boolean; fromSurvey?: boolean }[]
   scale: number
   swingSec: number
   residualMaxM: number
@@ -80,7 +87,7 @@ export interface SearchTransform {
  * The search on the survey. Throws, in the surveyor's words, when fewer than two found beacons are shared or the
  * shared ones cannot be fitted.
  */
-export function transformSearch(args: { points: Pt[]; unit: CapeUnit; frame: Frame; field: FieldPoint[]; cls?: 'A' | 'B' | 'C' }): SearchTransform {
+export function transformSearch(args: { points: Pt[]; unit: CapeUnit; frame: Frame; field: FieldPoint[]; cls?: 'A' | 'B' | 'C'; surveySetAside?: string[] | null }): SearchTransform {
   const { points, unit, frame } = args
   const cls = args.cls ?? 'B'
   if (points.length < 3) throw new Error('The search needs at least three points')
@@ -116,12 +123,21 @@ export function transformSearch(args: { points: Pt[]; unit: CapeUnit; frame: Fra
   for (const c of kept) c.residual = res.get(c.name)
   const residualMaxM = Math.max(0, ...res.values())
   const swingSec = swingSeconds(sim)
+  const rejected = args.surveySetAside ? new Set(args.surveySetAside.map(n => n.trim().toLowerCase())) : null
+  const snapped = rejected ? common.filter(c => !rejected.has(c.name.toLowerCase())) : common.filter(c => c.used || c.reason === 'placed')
+  const keptOff = rejected ? common.filter(c => rejected.has(c.name.toLowerCase())).map(c => c.name) : []
+  const atSurvey = new Map(snapped.map(c => [c.name, c.field]))
   const note = `${unitName(unit)} to Lo through ${kept.map(c => c.name).join(', ')}`
     + (setAside.length ? ` (${setAside.join(', ')} set aside by para 7(5))` : '')
     + `; scale ${sim.scale.toFixed(6)}, largest residual ${residualMaxM.toFixed(3)} m`
+    + `; at ${snapped.map(c => c.name).join(', ')} the survey's co-ordinates`
+    + (keptOff.length ? ` (not at ${keptOff.join(', ')}, set aside by the survey's Beacon Comparison)` : '')
   return {
     common, setAside, unresolved: cmp.unresolved ?? [],
-    points: lo.map(p => ({ name: p.name, y: p.Y, x: p.X, common: p.isControl })),
+    points: lo.map(p => {
+      const f = atSurvey.get(p.name)
+      return f ? { name: p.name, y: f[0], x: f[1], common: p.isControl, fromSurvey: true } : { name: p.name, y: p.Y, x: p.X, common: p.isControl }
+    }),
     scale: sim.scale, swingSec, residualMaxM, note,
   }
 }

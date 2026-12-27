@@ -10,8 +10,7 @@ import { fileURLToPath } from 'url'
 import {
   deriveAbutters, toSideAnnotations, abutterLabel, groundBearing, normaliseRing, abuttersAtBeacons,
   parcelIdentifier, baseSidesOfSheet, baseOffshootsAtBeacons,
-  basePiecesOfSheet, baseDivisionsOnSheet,
-} from '../../../../app-shared/abutters.js'
+  basePiecesOfSheet, baseDivisionsOnSheet, parentOrPart } from '../../../../app-shared/abutters.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const { parcels: SCENIC } = JSON.parse(fs.readFileSync(path.join(here, 'fixtures', 'scenicAbutters.json'), 'utf8'))
@@ -161,6 +160,18 @@ describe('synthetic cases (§10)', () => {
     expect(d.sides.flatMap((s) => s.pieces)).toEqual([])
     expect(d.corners.every((c) => c.touching.length === 0)).toBe(true)
     expect(d.findings).toEqual([{ code: 'encloses-subject', baseId: 'of', label: 'OUTSIDE FIGURE' }])
+  })
+
+  test('a parent fitted from an old search a few decimetres off is still the parent (S.R. 3411 Subdivision C)', () => {
+    // The lots' corner sits 0.3 m outside the old figure: not within the corner tolerance, but nearly all the subject is inside it.
+    const parent = { id: 'c', kind: 'stand', designation: 'Subdivision C', ring: [[0.3, 0.3], [300, 0], [300, 300], [0, 300]] }
+    const d = deriveAbutters({ subject: { ring: SQ }, base: [parent] })
+    expect(d.sides.flatMap((s) => s.pieces)).toEqual([])
+    expect(d.findings).toEqual([{ code: 'encloses-subject', baseId: 'c', label: 'Subdivision C' }])
+    expect(parentOrPart(SQ, parent.ring)).toBe('parent')
+    expect(parentOrPart(parent.ring, SQ)).toBe('part')
+    // a neighbour wrapping round a corner shares no area with the subject
+    expect(parentOrPart(SQ, [[0, 0], [0, -50], [150, -50], [150, 100], [100, 100], [100, 0]])).toBeNull()
   })
 
   test('a stand lying within the subject (the subject is its outside figure) is its child', () => {

@@ -33,6 +33,7 @@ import { offsetPolyline, clearLayoutAlongPath, glyphHits } from './diagram/textA
 import { buildBeaconDescription } from './diagram/beaconDescription.js'
 import { formatSI } from './diagram/numberFormat.js'
 import { resolveLoSystem } from '../../../app-shared/block-definitions.js'
+import { parentOrPart } from '../../../app-shared/abutters.js'
 import { scaleBarLayout, scaleBarFrame } from '../../../app-shared/scaleBar.js'
 
 // SI 727 figure styling.
@@ -1270,7 +1271,11 @@ export async function generateDiagramPDF(options, logger) {
   // The surveyor's cadastral base adds the outlines of parcels the project does not hold (another
   // survey's stands: SR 236's 1345, 1344 and 1694 beside SR 237's 973). Who abuts is still decided by
   // touching the figure, below; the base only supplies outlines (docs/ABUTTING_BASE_LAYER_DESIGN.md §9 step 3).
-  const baseNeighbours = (options.baseParcels ?? []).filter((f) => String(f?.properties?.id) !== subjectId)
+  // A base parcel holding the subject (the land it was cut from) or lying within it is not a neighbour.
+  const ringYX = (f) => (f?.geometry?.coordinates?.[0] ?? []).map((c) => normalizeCapeLoYX(c[0], c[1]))
+  const subjectYX = ringYX(subject)
+  const baseNeighbours = (options.baseParcels ?? []).filter((f) => String(f?.properties?.id) !== subjectId
+    && !parentOrPart(subjectYX, ringYX(f)))
   const neighbours = features.filter((f) => f !== subject).concat(baseNeighbours)
 
   const dims = pageDimsPt(sheetSize)

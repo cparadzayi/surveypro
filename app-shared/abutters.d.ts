@@ -104,3 +104,4 @@ export function baseDivisionsOnSheet(args: {
   base: Array<{ id: any; kind?: string; status?: string; designation?: string; stand?: string; township?: string; roadName?: string; ring: any[]; precisionM?: number }>
   options?: { includeLodged?: boolean; precisionM?: number }
 }): Array<{ y: number; x: number; dirs: Array<{ y: number; x: number; bearing: number }> }>
+export function parentOrPart(subject: Array<[number, number] | { y: number; x: number }>, ring: Array<[number, number] | { y: number; x: number }>): 'parent' | 'part' | null

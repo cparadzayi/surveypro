@@ -86,6 +86,41 @@ function distToRing(p, pts) {
   return d;
 }
 
+/** The share of ring A's area that lies inside ring B, by a 32 x 32 grid of sample points over A. */
+function shareInside(A, B) {
+  let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity;
+  for (const p of A) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); }
+  const N = 32;
+  let inA = 0, inBoth = 0;
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < N; j++) {
+      const p = { y: y0 + ((i + 0.5) / N) * (y1 - y0), x: x0 + ((j + 0.5) / N) * (x1 - x0) };
+      if (!pointInRing(p, A)) continue;
+      inA++;
+      if (pointInRing(p, B)) inBoth++;
+    }
+  }
+  return inA ? inBoth / inA : 0;
+}
+
+/** At least this share of a parcel's area inside another makes it that one's part (or that one its parent). */
+const KIN_SHARE = 0.9;
+
+/**
+ * Is `ring` the parent of `subject` (it holds nearly all of the subject) or a part of it (nearly all of it lies
+ * in the subject)? Neither is a neighbour. Judged by area, not by every corner, so a parcel from a search fitted
+ * onto the survey with a misfit of a few decimetres (S.R. 3411's Subdivision C round the 2026 lots) is still the
+ * land the lots were cut from, while a neighbour wrapping round a corner shares no area and stays a neighbour.
+ * Rings as [y, x] or { y, x }.
+ */
+export function parentOrPart(subject, ring) {
+  const S = normaliseRing(subject), R = normaliseRing(ring);
+  if (S.length < 3 || R.length < 3) return null;
+  if (shareInside(S, R) >= KIN_SHARE) return 'parent';
+  if (shareInside(R, S) >= KIN_SHARE) return 'part';
+  return null;
+}
+
 /** Is the parcel a numbered stand of a township other than the subject's? */
 function ofAnotherTownship(parcel, townshipOfSubject) {
   return (parcel.kind || 'stand') === 'stand' && parcel.stand != null && String(parcel.stand).trim() !== ''
@@ -163,12 +198,13 @@ export function deriveAbutters({ subject, base = [], options = {} }) {
     if (sameVertexSet(ring, S, tol)) continue; // the subject itself, from another source
     // A parcel holding the whole subject is its parent (an outside figure, the farm
     // it was cut from), not a neighbour.
-    if (S.every((v) => pointInRing(v, ring) || distToRing(v, ring) <= tol)) {
+    const kin = parentOrPart(S, ring);
+    if (kin === 'parent' || S.every((v) => pointInRing(v, ring) || distToRing(v, ring) <= tol)) {
       findings.push({ code: 'encloses-subject', baseId: raw.id, label: abutterLabel(raw, options.townshipOfSubject) });
       continue;
     }
     // ...and one lying wholly within the subject is its child (a stand of an outside figure).
-    if (ring.every((v) => pointInRing(v, S) || distToRing(v, S) <= tol)) {
+    if (kin === 'part' || ring.every((v) => pointInRing(v, S) || distToRing(v, S) <= tol)) {
       findings.push({ code: 'within-subject', baseId: raw.id, label: abutterLabel(raw, options.townshipOfSubject) });
       continue;
     }

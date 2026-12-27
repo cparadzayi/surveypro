@@ -31,3 +31,27 @@ describe('a lot is not a stand (Hertfordshire 525)', () => {
     expect(withStandWord('403', 'Stands')).toBe('Stands 403')
   })
 })
+
+import { groupLots } from '../../../../app-shared/standSubject'
+
+describe('two or more lots are named once, in ranges (Masunungure, Dec 2026)', () => {
+  it('LOT 1, LOT 2, LOT 3, LOT 4 is LOTS 1-4', () => {
+    expect(groupLots(['LOT 1', 'LOT 2', 'LOT 3', 'LOT 4'])).toEqual(['LOTS 1-4'])
+    expect(withStandWord('LOT 3, LOT 1, LOT 4, LOT 2')).toBe('LOTS 1-4')
+  })
+  it('a gap breaks the range, lettered lots follow, the case is kept', () => {
+    expect(withStandWord('Lot 1, Lot 2, Lot 5, Lot B')).toBe('Lots 1-2, 5, B')
+  })
+  it('one lot is left alone; stands keep their word', () => {
+    expect(withStandWord('LOT B')).toBe('LOT B')
+    expect(withStandWord('403 - 405, LOT 1, LOT 2')).toBe('Stands 403 - 405, LOTS 1-2')
+  })
+  it('the Masunungure designation', () => {
+    const land = 'Subdivision C of Portion of Lot 4 of Portion of the Umsungwe Block'
+    expect(designationPhrase(land, ['LOT 1', 'LOT 2', 'LOT 3', 'LOT 4'])).toBe('LOTS 1-4 OF SUBDIVISION C')
+    expect(fullDesignationPhrase(land, ['LOT 1', 'LOT 2', 'LOT 3', 'LOT 4']))
+      .toBe('LOTS 1-4 OF SUBDIVISION C OF PORTION OF LOT 4 OF PORTION OF THE UMSUNGWE BLOCK')
+    expect(composeReportSurveyOf({ standNames: ['LOT 2', 'LOT 1', 'LOT 4', 'LOT 3'], township: land }))
+      .toBe(`LOTS 1-4 of ${land}`)
+  })
+})

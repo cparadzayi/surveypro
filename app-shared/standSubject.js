@@ -18,10 +18,36 @@ export function isNamedLand(name) {
 export function withStandWord(list, word) {
   const parts = String(list ?? '').split(',').map((p) => p.trim()).filter(Boolean)
   const stands = parts.filter((p) => !isNamedLand(p))
-  const named = parts.filter(isNamedLand)
+  const named = groupLots(parts.filter(isNamedLand))
   if (!stands.length) return named.join(', ')
   const w = word ?? (stands.length > 1 || / - /.test(stands[0]) ? 'Stands' : 'Stand')
   return [`${w} ${stands.join(', ')}`, ...named].join(', ')
+}
+
+const ONE_LOT = /^(lot)\s+(\S+)$/i
+
+/**
+ * Two or more lots are named once, numbered in ranges: "LOT 1, LOT 2, LOT 3, LOT 4" is "LOTS 1-4" (surveyor's
+ * instruction, Dec 2026, Masunungure), "Lot 1, Lot 2, Lot 5" is "Lots 1-2, 5". Numbered lots are sorted and run
+ * together; lettered ones (Lot B) follow in their own order. The word keeps the case it was written in. A single
+ * lot, and every other kind of named land, is left as it is.
+ */
+export function groupLots(parts) {
+  const lots = parts.map((p) => ONE_LOT.exec(p)).filter(Boolean)
+  if (lots.length < 2) return parts
+  const word = lots[0][1] === 'LOT' ? 'LOTS' : lots[0][1] === 'lot' ? 'lots' : 'Lots'
+  const nums = [...new Set(lots.map((m) => m[2]).filter((n) => /^\d+$/.test(n)).map(Number))].sort((a, b) => a - b)
+  const others = [...new Set(lots.map((m) => m[2]).filter((n) => !/^\d+$/.test(n)))]
+  const ranges = []
+  for (let i = 0; i < nums.length;) {
+    let j = i
+    while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++
+    ranges.push(j === i ? String(nums[i]) : `${nums[i]}-${nums[j]}`)
+    i = j + 1
+  }
+  const grouped = `${word} ${[...ranges, ...others].join(', ')}`
+  const first = parts.findIndex((p) => ONE_LOT.test(p))
+  return parts.flatMap((p, i) => (i === first ? [grouped] : ONE_LOT.test(p) ? [] : [p]))
 }
 
 /**

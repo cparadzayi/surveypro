@@ -10,7 +10,7 @@ import type { jsPDF } from 'jspdf';
 import { roundComparisonRow, formatComparisonCoordinate, listCoordinate } from './comparisonPrecision';
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { srReference } from './srNumber';
-import { layoutComparisonSchematic } from './beaconComparisonSchematic';
+import { layoutComparisonSketch, drawComparisonSketch, comparisonSketchLegend } from './beaconComparisonSchematicDraw';
 import { formatDMS } from './surveyMath.js';
 import { edgeCompliance } from './si727.js';
 import {
@@ -586,83 +586,12 @@ function renderBeaconComparisonSketch(
 
   cursor.y += cursor.lineHeight;
   const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: SKETCH_HEIGHT_MM - 20 };
-  const FIG_PT = 6.5, NAME_PT = 7;
-  const measureAt = (pt: number) => (t: string) => {
-    cursor.doc.setFontSize(pt);
-    return cursor.doc.getTextWidth(t);
-  };
-  const layout = layoutComparisonSchematic(
-    points,
-    rows.map((r) => ({ from: r.from, to: r.to, above: r.dS.toFixed(3), below: r.dH.toFixed(3) })),
-    box,
-    { measure: measureAt(FIG_PT), measureName: measureAt(NAME_PT), capMm: FIG_PT * 0.3528 * 0.72, nameCapMm: NAME_PT * 0.3528 * 0.72 },
-  );
-  const okOf = new Map(rows.map((r) => [`${r.from}|${r.to}`, r.distOk !== false]));
-  const drawPolyline = (pl: { mmX: number; mmY: number }[]) => {
-    if (pl.length < 2) return;
-    cursor.doc.lines(pl.slice(1).map((p, k) => [p.mmX - pl[k].mmX, p.mmY - pl[k].mmY]), pl[0].mmX, pl[0].mmY);
-  };
-
-  // Lines: black; a line outside para 7(5) dashed and heavier (red stays "this survey").
-  cursor.doc.setDrawColor(...BLACK);
-  for (const e of layout.edges) {
-    const ok = okOf.get(`${e.from}|${e.to}`) ?? true;
-    cursor.doc.setLineWidth(ok ? 0.2 : 0.35);
-    if (!ok) (cursor.doc as any).setLineDashPattern?.([1.2, 0.8], 0);
-    drawPolyline(e.polyline);
-    if (!ok) (cursor.doc as any).setLineDashPattern?.([], 0);
-  }
-
-  // Beacons over the line ends, then their names.
-  cursor.doc.setLineWidth(0.2);
-  cursor.doc.setFillColor(255, 255, 255);
-  for (const [, p] of layout.beacons) cursor.doc.circle(p.mmX, p.mmY, 1.3, 'FD');
-  cursor.doc.setFontSize(NAME_PT);
-  cursor.doc.setTextColor(...BLACK);
-  const nameCap = NAME_PT * 0.3528 * 0.72;
-  for (const nm of layout.names) {
-    cursor.doc.text(nm.name, nm.at.mmX - measureAt(NAME_PT)(nm.name) / 2, nm.at.mmY + nameCap / 2);
-  }
-
-  // Figures along each line, upright: this survey's distance (red) above it, the original survey's (black) below.
-  const cap = FIG_PT * 0.3528 * 0.72, gap = 0.8;
-  cursor.doc.setFontSize(FIG_PT);
-  for (const e of layout.edges) {
-    const L = e.label;
-    const ok = okOf.get(`${e.from}|${e.to}`) ?? true;
-    const row = rows.find((r) => r.from === e.from && r.to === e.to)!;
-    const above = row.dS.toFixed(3), below = row.dH.toFixed(3);
-    const start = (w: number, off: number) => ({ x: L.at.mmX - L.u.mmX * (w / 2) + L.n.mmX * off, y: L.at.mmY - L.u.mmY * (w / 2) + L.n.mmY * off });
-    const pa = start(L.aboveWidth, gap);
-    cursor.doc.setTextColor(...RED);
-    cursor.doc.text(above, pa.x, pa.y, { angle: L.angleDeg });
-    const pb = start(L.belowWidth, -(gap + cap));
-    cursor.doc.setTextColor(...BLACK);
-    cursor.doc.text(below, pb.x, pb.y, { angle: L.angleDeg });
-    if (!ok) {
-      // a red ellipse round this survey's figure, turned with the line
-      const c = { x: L.at.mmX + L.n.mmX * (gap + cap / 2), y: L.at.mmY + L.n.mmY * (gap + cap / 2) };
-      const ra = L.aboveWidth / 2 + 1, rb = cap / 2 + 0.9;
-      const pts = Array.from({ length: 25 }, (_, k) => {
-        const t = (k / 24) * 2 * Math.PI;
-        return { mmX: c.x + L.u.mmX * ra * Math.cos(t) + L.n.mmX * rb * Math.sin(t), mmY: c.y + L.u.mmY * ra * Math.cos(t) + L.n.mmY * rb * Math.sin(t) };
-      });
-      cursor.doc.setDrawColor(...RED);
-      cursor.doc.setLineWidth(0.15);
-      drawPolyline(pts);
-      cursor.doc.setDrawColor(...BLACK);
-    }
-  }
+  drawComparisonSketch(cursor.doc, layoutComparisonSketch(cursor.doc, points, rows, box), rows);
 
   cursor.y = box.y + box.height + 6;
   cursor.doc.setTextColor(...BLACK);
   cursor.doc.setFontSize(8);
-  const legend = [
-    'Red, above the line: distance by this survey (m). Black, below the line: distance by the original survey (m).',
-    `Circled, and the line dashed: difference outside Second Schedule para 7(5), Class ${ec.surveyClass}.`,
-    'Lines are curved only to keep the figures clear; every distance is the straight horizontal distance.',
-    'Swings are listed in the comparison table, for judgement (SI 727 sets no limit on directions).',
-  ];
+  const legend = comparisonSketchLegend(String(ec.surveyClass));
   for (const line of legend) { cursor.doc.text(line, cursor.margin, cursor.y); cursor.y += cursor.lineHeight - 1; }
   cursor.y += 1;
 

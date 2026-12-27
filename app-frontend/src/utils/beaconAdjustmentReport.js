@@ -5,8 +5,7 @@ import autoTable from 'jspdf-autotable'
 import { f3, f4, f4s, f3s, formatDMS } from '@/utils/surveyMath'
 import { formatComparisonCoordinate } from '@/utils/comparisonPrecision'
 import { planScaleMmPerM, chooseExaggeration, scaleBarMetres, sanitizeReportFilename } from '@/utils/beaconReportGeometry'
-import { computeSketchLayout, SKETCH_LINE_GAP } from '@/utils/beaconComparisonSketchLayout'
-import { formatSignedDMS } from '@/utils/beaconComparisonSection'
+import { layoutComparisonSketch, drawComparisonSketch, comparisonSketchLegend } from '@/utils/beaconComparisonSchematicDraw'
 
 const NAVY = [30, 58, 92]
 
@@ -527,158 +526,50 @@ class BeaconAdjustmentReport {
     const edges = result.edges
     if (!edges || !edges.rows.length) return
 
+    // A diagram NOT TO SCALE, drawn as the Complete Survey Record draws it (beaconComparisonSchematicDraw.ts): this
+    // survey's distance in red above each line, the original's in black below, lines curved only to keep them clear.
     const byName = {}
     for (const p of result.pts) byName[p.name] = { y: p.yH, x: p.xH }
     const names = new Set()
     for (const row of edges.rows) { names.add(row.from); names.add(row.to) }
-    const points = Array.from(names)
-      .map((name) => ({ name, pt: byName[name] }))
-      .filter((p) => !!p.pt)
+    const points = Array.from(names).filter((n) => !!byName[n]).map((name) => ({ name, ...byName[name] }))
     if (points.length < 2) return
+    const drawn = new Set(points.map((p) => p.name))
+    const rows = edges.rows.filter((r) => drawn.has(r.from) && drawn.has(r.to))
 
-    // Build every annotation's text once, up front -- text-width measurement (needed to
-    // size each annotation's collision box) only depends on the currently-set font/size,
-    // never on page dimensions, so this is identical across every paper-size candidate
-    // below and the eventual real render; no need to rebuild it per candidate.
-    this.doc.setFontSize(5.5)
-    const edgeSpecs = edges.rows.map((row) => {
-      const histText = row.dH.toFixed(3), survText = row.dS.toFixed(3)
-      const distDiffText = `(${f3s(row.dDiff)})`
-      const brgHText = formatDMS(row.brgH), brgSText = formatDMS(row.brgS)
-      const dirDiffText = `(${formatSignedDMS(row.dirDiffSec / 3600)})`
-      return {
-        from: row.from, to: row.to,
-        line1: `${histText} -> ${survText} ${distDiffText}`,
-        line2: `${brgHText} -> ${brgSText} ${dirDiffText}`,
-        histText, survText, distDiffText, brgHText, brgSText, dirDiffText,
-      }
-    })
-    const measureText = (s) => this.doc.getTextWidth(s)
-
-    // The title always lands at the same offset regardless of which page size is
-    // eventually chosen (sectionTitle's own +5 advance is fixed), so the box's
-    // page-relative origin is known before any page exists -- every candidate below
-    // shares this same origin; only the available width/height budget changes.
-    const boxOrigin = { x: this.margin, y: this.margin + 5 }
-
-    // Try the ISO paper ladder smallest-first, both orientations at each size, and keep
-    // the first candidate that renders every ray and every annotation collision-free (or,
-    // failing that by A0, whichever candidate came closest). Nothing here touches a real
-    // jsPDF page or draws anything -- computeSketchLayout is pure. See
-    // docs/superpowers/specs/2026-08-04-beacon-sketch-paper-sizing-design.md.
-    //
-    // Known performance limit: for a very dense all-pairs network (20+ beacons, 190+
-    // edges), evaluating all 10 candidates is synchronous and can take several seconds
-    // with no user feedback, since no candidate ever reaches zero violations at that
-    // density (measured ~9s at 30 beacons/435 edges) -- bestSoFarViolations below prunes
-    // clearly-losing candidates early, but only saves a few percent in practice, since
-    // violations accumulate at close to one per edge across most of each candidate's
-    // loop rather than concentrating late where pruning would help. Realistic SI 727
-    // comparisons (8-12 beacons) stay well under a second and are unaffected. A real fix
-    // (spatial indexing instead of the current brute-force O(edges) collision scans, or
-    // a UI-level progress indicator in the calling component) is a deliberately deferred
-    // follow-up, not addressed here.
+    // The smallest sheet on which nothing overprints (else the one with fewest clashes): the box is the page less
+    // its margins, the title above and the legend below.
+    const top = this.margin + 5 + 8, legendH = 48
     let best = null
-    for (const c of SHEET_CANDIDATES) {
-      const maxAreaMm = { width: c.w - 2 * this.margin, height: c.h - boxOrigin.y - 40 }
-      const layout = computeSketchLayout(
-        points, edgeSpecs, boxOrigin, maxAreaMm, measureText, best ? best.layout.violations : Infinity,
-      )
-      if (!best || layout.violations < best.layout.violations) best = { fmt: c.fmt, orientation: c.orientation, layout }
-      if (layout.violations === 0) break
+    for (const c of SHEET_CANDIDATES.slice(0, 6)) {
+      const box = { x: this.margin, y: top, width: c.w - 2 * this.margin, height: c.h - top - legendH }
+      const layout = layoutComparisonSketch(this.doc, points, rows, box)
+      if (!best || layout.clashes < best.layout.clashes) best = { fmt: c.fmt, orientation: c.orientation, box, layout }
+      if (layout.clashes === 0) break
     }
 
     this.doc.addPage(best.fmt, best.orientation); this.y = this.margin
     this.sectionTitle('Comparison Sketch — SI 727 §67(5)')
+    this.doc.setFont('helvetica', 'bold'); this.doc.setFontSize(8); this.doc.setTextColor(20)
+    this.doc.text('DIAGRAM NOT TO SCALE', this.margin, this.y + 1)
+    this.doc.setFont('helvetica', 'normal')
 
-    const pageW = this.doc.internal.pageSize.getWidth()
-    const { denom, label, boxX, boxYtop, boxW, boxH, pad, positioned, edgeGeom, annotations } = best.layout
-    this.doc.setDrawColor(120); this.doc.setLineWidth(0.3); this.doc.rect(boxX, boxYtop, boxW, boxH)
-
-    // Rays -- curved (cubic Bezier), always plain black, drawn before annotations so text
-    // sits on top. Geometry (control points, sampled polyline) was already computed by
-    // computeSketchLayout during the trial above; drawing it here does no new math.
-    this.doc.setDrawColor(0, 0, 0); this.doc.setLineWidth(0.25)
-    edgeGeom.forEach((geom) => {
-      if (!geom) return
-      this.doc.moveTo(geom.a.mmX, geom.a.mmY)
-      this.doc.curveTo(geom.cp1.mmX, geom.cp1.mmY, geom.cp2.mmX, geom.cp2.mmY, geom.b.mmX, geom.b.mmY)
-      this.doc.stroke()
-    })
-
-    // Sketch-wide colour convention: historical black, survey red, arrows grey.
-    const ARROW_GREY = [130, 130, 130], BLACK = [0, 0, 0], RED = [220, 0, 0]
-    const BEACON_BLACK = [20, 20, 20]
-
-    // Beacon points + outward-offset name labels. A beacon rejected by EITHER test is
-    // drawn red but keeps its place and all its rays: those failing rays ARE the evidence
-    // for rejecting it, so dropping it from the sketch would hide the reason.
+    const { box, layout } = best
     const rejectedNames = new Set(result.pts.filter(p => p.finalStatus === 'REJECT').map(p => p.name))
-    const cx = points.reduce((s, p) => s + (positioned.get(p.name)?.mmX ?? 0), 0) / points.length
-    const cy = points.reduce((s, p) => s + (positioned.get(p.name)?.mmY ?? 0), 0) / points.length
-    this.doc.setFontSize(7)
-    for (const p of points) {
-      const pos = positioned.get(p.name)
-      const rgb = rejectedNames.has(p.name) ? RED : BEACON_BLACK
-      this.doc.setDrawColor(rgb[0], rgb[1], rgb[2])
-      this.doc.circle(pos.mmX, pos.mmY, 1.3, 'S')
-      let ux = pos.mmX - cx, uy = pos.mmY - cy
-      const ulen = Math.hypot(ux, uy) || 1
-      ux /= ulen; uy /= ulen
-      this.doc.setTextColor(rgb[0], rgb[1], rgb[2])
-      this.doc.text(p.name, pos.mmX + ux * 3.5, pos.mmY + uy * 3.5)
-    }
+    drawComparisonSketch(this.doc, layout, rows, rejectedNames)
 
-    // Per-ray annotations: anchors were already found (avoiding every ray and every
-    // earlier annotation) by computeSketchLayout during the trial above -- just draw the
-    // colour-coded text at them. old/historical black, new/survey red, arrow grey, and
-    // the parenthesised difference black when within SI 727 tolerance, red when outside.
-    this.doc.setFontSize(5.5)
-    edges.rows.forEach((row, idx) => {
-      const ann = annotations[idx]
-      const spec = edgeSpecs[idx]
-      if (!ann) return
-      this._drawColoredLine(ann.anchor.mmX, ann.anchor.mmY, [
-        { text: spec.histText, color: BLACK },
-        { text: ' -> ', color: ARROW_GREY },
-        { text: spec.survText, color: RED },
-        { text: ' ' + spec.distDiffText, color: row.distOk ? BLACK : RED },
-      ])
-      this._drawColoredLine(ann.anchor.mmX, ann.anchor.mmY + SKETCH_LINE_GAP, [
-        { text: spec.brgHText, color: BLACK },
-        { text: ' -> ', color: ARROW_GREY },
-        { text: spec.brgSText, color: RED },
-        // Black always: SI 727 sets no limit on a direction.
-        { text: ' ' + spec.dirDiffText, color: BLACK },
-      ])
-    })
-
-    // Tick-marked scale bar (bottom-left), matching addDisplacementPlot's own style.
-    const mmPerM = 1000 / denom
-    const barM = scaleBarMetres(mmPerM, 40), barMm = barM * mmPerM
-    const sbx = boxX + pad, sby = boxYtop + boxH - 8
-    this.doc.setDrawColor(40); this.doc.setLineWidth(0.5)
-    this.doc.line(sbx, sby, sbx + barMm, sby)
-    this.doc.line(sbx, sby - 1.2, sbx, sby + 1.2)
-    this.doc.line(sbx + barMm, sby - 1.2, sbx + barMm, sby + 1.2)
-    this.doc.setFontSize(7); this.doc.setTextColor(40)
-    this.doc.text('0', sbx, sby + 4); this.doc.text(`${barM} m`, sbx + barMm, sby + 4, { align: 'right' })
-
-    // South arrow (bottom-right), matching addDisplacementPlot's own style.
-    const ax = boxX + boxW - pad - 4
-    const ay0 = boxYtop + boxH - pad - 16, ay1 = boxYtop + boxH - pad
+    // South arrow (bottom-right of the box): south is down the page, as on the ground.
+    const ax = box.x + box.width - 4
+    const ay0 = box.y + box.height - 16, ay1 = box.y + box.height
     this.doc.setDrawColor(40); this.doc.setLineWidth(0.6); this.doc.line(ax, ay0, ax, ay1)
     this._arrowhead(ax, ay0, ax, ay1, false, [40, 40, 40])
     this.doc.setFontSize(8); this.doc.setTextColor(40); this.doc.text('S', ax, ay1 + 4, { align: 'center' })
 
-    // Callout + SI 727 summary under the box.
-    this.y = boxYtop + boxH + 6
+    this.y = box.y + box.height + 8
     this.doc.setFontSize(8); this.doc.setFont('helvetica', 'normal'); this.doc.setTextColor(60)
-    this.doc.text(
-      `Scale ${label}. Black = historical, Red = current survey. Differences black = within Second Schedule para 7(5), red = distance outside; directions for judgement (SI 727 sets no limit on them). `
-      + 'Beacons circled and named in red were rejected.',
-      this.margin, this.y, { maxWidth: pageW - 2 * this.margin })
-    this.y += 6
+    const legend = [...comparisonSketchLegend(result.surveyClass || 'B'), 'Beacons crossed and named in red were rejected.']
+    for (const line of legend) { this.doc.text(line, this.margin, this.y); this.y += 4 }
+    this.y += 2
     const s = edges.summary
     this.doc.setTextColor(20)
     this.doc.text(

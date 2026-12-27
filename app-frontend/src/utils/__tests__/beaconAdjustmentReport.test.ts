@@ -90,7 +90,7 @@ function renderCapturing(result: any) {
   // Save prior own-property state of jsPDF.API for each patched key so we can restore
   // it exactly afterward (present-with-value vs. absent) rather than mutating the shared,
   // global plugin registry permanently for later test files.
-  const patchedKeys = ['text', 'setDrawColor', 'setTextColor', 'moveTo', 'curveTo', 'stroke', 'circle', 'ellipse', 'save'] as const;
+  const patchedKeys = ['text', 'setDrawColor', 'setTextColor', 'moveTo', 'curveTo', 'stroke', 'circle', 'ellipse', 'save', 'lines'] as const;
   const priorState = new Map<string, { had: boolean; value: any }>();
   for (const k of patchedKeys) {
     priorState.set(k, { had: Object.prototype.hasOwnProperty.call(jsPDF.API, k), value: (jsPDF.API as any)[k] });
@@ -128,6 +128,18 @@ function renderCapturing(result: any) {
     return this;
   };
   (jsPDF.API as any).stroke = function () { return this; };
+  // The diagram sketch draws each line (curved or straight) as one polyline (doc.lines), and the ring round a
+  // failing figure as a red polyline: a red one is that ring, any other a line of the network.
+  (jsPDF.API as any).lines = function (segs: number[][], x: number, y: number) {
+    // jsPDF draws a triangle (the south arrowhead) through lines() too: a sketch line is sampled finer than that
+    if (segs.length < 4) return this;
+    const page = this.internal.getCurrentPageInfo().pageNumber;
+    const isRed = currentDrawColor[0] === 220 && currentDrawColor[1] === 0 && currentDrawColor[2] === 0;
+    if (isRed) { rawEllipses.push({ color: currentDrawColor, page }); return this; }
+    const [ex, ey] = segs.reduce(([cx, cy], [dx, dy]) => [cx + dx, cy + dy], [x, y]);
+    rawCurves.push({ color: currentDrawColor, x1: x, y1: y, x2: ex, y2: ey, page });
+    return this;
+  };
   // jsPDF's own circle() is implemented internally as this.ellipse(x,y,r,r,style) -- without
   // this guard, every beacon-marker circle (drawn via doc.circle, AND the historical/survey
   // dots this file's OWN addDisplacementPlot draws elsewhere) would also land in the
@@ -199,9 +211,10 @@ describe('addEdgeComplianceSketch (via generateBeaconAdjustmentReport)', () => {
     expect(curves.every((l) => l.color[0] === 0 && l.color[1] === 0 && l.color[2] === 0)).toBe(true);
   });
 
-  it('draws no tolerance-violation circles any more -- colour on the diff text carries that signal instead', () => {
+  it('rings the survey figure of the one line outside para 7(5) (86B-87B), in red', () => {
     const { ellipses } = renderCapturing(makeResult());
-    expect(ellipses.length).toBe(0);
+    expect(ellipses.length).toBe(1);
+    expect(ellipses[0].color).toEqual([220, 0, 0]);
   });
 
   it('colours the historical distance black and the survey distance red', () => {
@@ -217,32 +230,13 @@ describe('addEdgeComplianceSketch (via generateBeaconAdjustmentReport)', () => {
     expect(surv.every((t) => t.color[0] === 220 && t.color[1] === 0 && t.color[2] === 0)).toBe(true);
   });
 
-  it('colours the distance-difference figure black when within tolerance and red when outside it', () => {
-    // makeResult()'s 3 edges all carry the same dDiff (0.05 -> "+0.050"); 86B-87A and
-    // 87A-87B pass (distOk=true), 86B-87B fails (distOk=false) -- so the SAME text should
-    // appear 3 times, split 2 black / 1 red.
+  it('is a diagram not to scale carrying distances only: no scale, no directions or swings', () => {
     const { textsColored } = renderCapturing(makeResult());
-    const diffs = textsColored.filter((t) => t.text === ' (+0.050)');
-    expect(diffs.length).toBe(3);
-    const black = diffs.filter((t) => t.color[0] === 0 && t.color[1] === 0 && t.color[2] === 0);
-    const red = diffs.filter((t) => t.color[0] === 220 && t.color[1] === 0 && t.color[2] === 0);
-    expect(black.length).toBe(2);
-    expect(red.length).toBe(1);
-  });
-
-  it('prints every direction difference black: SI 727 sets no direction limit for a comparison', () => {
-    // All 3 edges share dirDiffSec=-7200 (-2 deg -> "-2°00'00.0""); one of them carries an old saved
-    // dirOk=false, which must no longer colour it.
-    const { textsColored } = renderCapturing(makeResult());
-    const diffs = textsColored.filter((t) => t.text === ` (-2°00'00.0")`);
-    expect(diffs.length).toBe(3);
-    expect(diffs.every((t) => t.color[0] === 0 && t.color[1] === 0 && t.color[2] === 0)).toBe(true);
-  });
-
-  it('renders a negative direction difference with an explicit minus sign, not wrapped into [0,360)', () => {
-    const { written } = renderCapturing(makeResult());
-    expect(written.some((w) => w.includes("(-2°"))).toBe(true);
-    expect(written.some((w) => w.includes('357°') || w.includes('358°'))).toBe(false);
+    expect(textsColored.some((t) => t.text === 'DIAGRAM NOT TO SCALE')).toBe(true);
+    expect(textsColored.some((t) => /^Scale 1/.test(t.text))).toBe(false);
+    // directions and swings are in the edge compliance table, not on the sketch
+    expect(textsColored.some((t) => /°/.test(t.text))).toBe(false);
+    expect(textsColored.some((t) => /Swings are listed in the comparison table/.test(t.text))).toBe(true);
   });
 
   it('does nothing (no sketch heading) when there are no edges', () => {
@@ -441,7 +435,7 @@ describe('rejected beacons stay in the comparison', () => {
     const { textsColored } = renderCapturing(withScheduleReject());
     const label = (name: string) => textsColored.find((t) => t.text === name);
     expect(label('87B')!.color).toEqual([220, 0, 0]);
-    expect(label('86B')!.color).toEqual([20, 20, 20]);
+    expect(label('86B')!.color).toEqual([0, 0, 0]);
   });
 
 it('records which test rejected each beacon in the comparison schedule', () => {

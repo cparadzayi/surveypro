@@ -1,7 +1,7 @@
 import { test, expect } from '@jest/globals'
 import { generateWorkingPlan } from '../working-plan.js'
 import { textWidthInHeights } from '../textWidth.js'
-import { masunungureSpec } from './fixtures/masunungureSpec.js'
+import { masunungureBaseSpec } from './fixtures/masunungureBaseSpec.js'
 
 /** INSET-layer texts as rectangles (DXF units), from the insertion or alignment point and the printed width. */
 function insetTextRects(dxf) {
@@ -26,7 +26,7 @@ const meet = (a, b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]
 // A10 and A11, all in the outlying-marks map. The map lettered H three times, "Road" over A9, and A10's and A11's
 // names, 1.8 mm apart at 1:10000, on each other.
 test('the outlying-marks map names each base parcel once, clear of the marks, and none the main sheet names', () => {
-  const rects = insetTextRects(generateWorkingPlan(masunungureSpec).dxf)
+  const rects = insetTextRects(generateWorkingPlan(masunungureBaseSpec).dxf)
   const texts = rects.map((t) => t.text)
   expect(texts.filter((t) => t === 'Subdivision H')).toHaveLength(1)
   expect(texts.filter((t) => t === 'Subdivision J')).toHaveLength(1)

@@ -526,7 +526,10 @@ function renderBeaconComparisonTable(
   cursor.y += 3;
 }
 
-const SKETCH_HEIGHT_MM = 170;
+/** The sketch box: at least this tall (a page of its own on A4), the legend below it. With a direction beside each
+ *  distance, a dense network (Masunungure, 28 lines) needs about 200 mm to lay out with nothing overprinted. */
+const SKETCH_MIN_BOX_MM = 195;
+const SKETCH_LEGEND_MM = 42;
 const RED: [number, number, number] = [220, 0, 0];
 const BLACK: [number, number, number] = [0, 0, 0];
 
@@ -561,7 +564,7 @@ function renderBeaconComparisonSketch(
   const drawn = new Set(points.map((p) => p.name));
   const rows = ec.rows.filter((r) => drawn.has(r.from) && drawn.has(r.to));
 
-  checkPageBreak(cursor, SKETCH_HEIGHT_MM + 20);
+  checkPageBreak(cursor, 2 * cursor.lineHeight + SKETCH_MIN_BOX_MM + SKETCH_LEGEND_MM);
 
   cursor.doc.setFont('helvetica', 'bold');
   cursor.doc.setFontSize(10);
@@ -585,7 +588,7 @@ function renderBeaconComparisonSketch(
   cursor.doc.text('N', naX + 2, naYTop + 1);
 
   cursor.y += cursor.lineHeight;
-  const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: SKETCH_HEIGHT_MM - 20 };
+  const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: cursor.pageHeight - cursor.margin - SKETCH_LEGEND_MM - cursor.y };
   drawComparisonSketch(cursor.doc, layoutComparisonSketch(cursor.doc, points, rows, box), rows);
 
   cursor.y = box.y + box.height + 6;

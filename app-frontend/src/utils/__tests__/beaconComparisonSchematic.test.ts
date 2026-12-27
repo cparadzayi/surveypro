@@ -50,3 +50,29 @@ describe('the beacon comparison sketch, drawn as a diagram not to scale', () => 
     expect(L.edges.every((e) => e.bowMm === 0)).toBe(true)
   })
 })
+
+describe('the sketch as drawn, distances and directions on every line (Masunungure, 28 lines)', () => {
+  it('prints nothing over anything: no line through figures, no figures on figures or beacons, no ring cut', async () => {
+    const { layoutComparisonSketch, drawComparisonSketch } = await import('../beaconComparisonSchematicDraw')
+    const { masunungureRows } = await import('./fixtures/masunungureComparison')
+    const { recordSketch, overwrites } = await import('./helpers/sketchAudit')
+    const page = new jsPDF({ unit: 'mm', format: 'a4' })
+    // the record's box: a page of its own, under the heading, above the legend
+    const L = layoutComparisonSketch(page, masunungurePoints, masunungureRows, { x: 20, y: 30, width: 170, height: 205 })
+    expect(L.clashes).toBe(0)
+    const stop = recordSketch(page)
+    drawComparisonSketch(page, L, masunungureRows)
+    const drawn = stop()
+    // every line carries its distance AND its direction, both surveys
+    expect(drawn.texts.filter((t) => /^\d+\.\d{3} {3}\d+°\d\d'\d\d"$/.test(t.s))).toHaveLength(56)
+    expect(overwrites(drawn, (t) => /\d/.test(t.s) && !/^[A-Z]/.test(t.s))).toEqual([])
+  }, 60000)
+
+  it('states a direction to the whole second, banker\'s, and carries 60" into the minute', async () => {
+    const { sketchDirection } = await import('../beaconComparisonSchematicDraw')
+    expect(sketchDirection(211.5359670103937)).toBe('211°32\'09"')
+    expect(sketchDirection(10 + 59 / 60 + 59.6 / 3600)).toBe('11°00\'00"')
+    expect(sketchDirection(359.99999)).toBe('0°00\'00"')
+    expect(sketchDirection(-1)).toBe('359°00\'00"')
+  })
+})

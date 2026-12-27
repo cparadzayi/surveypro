@@ -256,8 +256,8 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
     expect(written.some((w) => w.startsWith('Scale 1 : '))).toBe(false);
     expect(written).toContain('85c');
     expect(written).toContain('86B');
-    expect(written).toContain('67.190'); // historical distance
-    expect(written).toContain('67.210'); // survey distance
+    expect(written.some((w) => w.startsWith('67.190'))); // historical distance
+    expect(written.some((w) => w.startsWith('67.210'))); // survey distance
     expect(written.some((w) => /SI 727 Class B/.test(w))).toBe(true);
   });
 
@@ -276,8 +276,8 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
   it('still renders (no crash) when a failing edge is present, distinct from the passing case', () => {
     const { written } = renderCapturing(makeReportDataWithFailingEdge());
     expect(written).toContain('BEACON COMPARISON SKETCH');
-    expect(written).toContain('67.190');
-    expect(written).toContain('67.210');
+    expect(written.some((w) => w.startsWith('67.190')));
+    expect(written.some((w) => w.startsWith('67.210')));
   });
 
   it('advances the cursor past the tabulation position', () => {
@@ -305,13 +305,15 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
     expect(failing.ellipses.length).toBe(1);
   });
 
-  it('sets this survey\'s distance above its line and the original\'s below, and no swing on the sketch', () => {
+  it('gives each line its distance and direction by both surveys, and no swing on the sketch', () => {
     const data = makeReportDataWithEdges();
     data.beaconComparison!.edgeCompliance!.rows[0] = { ...data.beaconComparison!.edgeCompliance!.rows[0], dirDiffSec: -7200 };
     const { written } = renderCapturing(data);
-    // swings are in the comparison table; the sketch carries distances only
+    // distance, then the direction from the first beacon to the second, to the whole second
+    expect(written.some((w) => /^\d+\.\d{3} {3}\d+°\d\d'\d\d"$/.test(w))).toBe(true);
+    // swings are in the comparison table, not on the sketch
     expect(written.some((w) => w.startsWith('-2°'))).toBe(false);
-    expect(written.some((w) => /Swings are listed in the comparison table/.test(w))).toBe(true);
+    expect(written.some((w) => /swings are in the comparison table/.test(w))).toBe(true);
   });
 
 });

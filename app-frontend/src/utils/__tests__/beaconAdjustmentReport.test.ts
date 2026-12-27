@@ -222,21 +222,22 @@ describe('addEdgeComplianceSketch (via generateBeaconAdjustmentReport)', () => {
     // per edge (3 times total) regardless of pass/fail -- only the diff figure (below)
     // varies by tolerance.
     const { textsColored } = renderCapturing(makeResult());
-    const hist = textsColored.filter((t) => t.text === '140.000');
-    const surv = textsColored.filter((t) => t.text === '140.050');
+    const hist = textsColored.filter((t) => t.text.startsWith('140.000'));
+    const surv = textsColored.filter((t) => t.text.startsWith('140.050'));
     expect(hist.length).toBe(3);
     expect(surv.length).toBe(3);
     expect(hist.every((t) => t.color[0] === 0 && t.color[1] === 0 && t.color[2] === 0)).toBe(true);
     expect(surv.every((t) => t.color[0] === 220 && t.color[1] === 0 && t.color[2] === 0)).toBe(true);
   });
 
-  it('is a diagram not to scale carrying distances only: no scale, no directions or swings', () => {
+  it('is a diagram not to scale carrying distances and directions, no swings', () => {
     const { textsColored } = renderCapturing(makeResult());
     expect(textsColored.some((t) => t.text === 'DIAGRAM NOT TO SCALE')).toBe(true);
     expect(textsColored.some((t) => /^Scale 1/.test(t.text))).toBe(false);
-    // directions and swings are in the edge compliance table, not on the sketch
-    expect(textsColored.some((t) => /°/.test(t.text))).toBe(false);
-    expect(textsColored.some((t) => /Swings are listed in the comparison table/.test(t.text))).toBe(true);
+    // each line: distance, then direction (brgH 130.5 -> 130°30'00"); the swing (-2°) stays in the edge table
+    expect(textsColored.some((t) => t.text === '140.000   130°30\'00"')).toBe(true);
+    expect(textsColored.some((t) => /\(-2°|^-2°/.test(t.text))).toBe(false);
+    expect(textsColored.some((t) => /swings are in the comparison table/.test(t.text))).toBe(true);
   });
 
   it('does nothing (no sketch heading) when there are no edges', () => {

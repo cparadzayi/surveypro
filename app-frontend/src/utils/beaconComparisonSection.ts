@@ -269,20 +269,27 @@ export function renderBeaconComparison(
   if (judged) renderLineCheck(cursor, judged,
     comparisonOptions(comparison).edges ? edgeCompliance(comparisonPoints(reportData), coords!, comparisonOptions(comparison)).rows as EdgeRow[] : undefined);
 
-  renderBeaconComparisonSketch(cursor, reportData);
-
+  // The conclusion (the statement adopting the beacons) is set on the sketch's page: measured first, at the size it
+  // prints at, and its room kept below the sketch.
   const conclusion = judged ? comparisonConclusion(judged) : comparison.conclusion;
+  const conclusionPt = cursor.doc.getFontSize();
+  const conclusionLines: string[] = conclusion
+    ? cursor.doc.splitTextToSize(conclusion, cursor.pageWidth - cursor.margin * 2 - 10)
+    : [];
+  const conclusionMm = conclusion ? 5 + cursor.lineHeight * (1 + conclusionLines.length) + 2 : 0;
+
+  renderBeaconComparisonSketch(cursor, reportData, conclusionMm);
+
   if (conclusion) {
     cursor.y += 5;
+    cursor.doc.setFontSize(conclusionPt);
+    cursor.doc.setTextColor(...BLACK);
     cursor.doc.setFont('helvetica', 'bold');
     cursor.doc.text('Conclusion:', cursor.margin + 5, cursor.y);
     cursor.y += cursor.lineHeight;
 
     cursor.doc.setFont('helvetica', 'normal');
-    const lines = cursor.doc.splitTextToSize(
-      conclusion,
-      cursor.pageWidth - cursor.margin * 2 - 10
-    );
+    const lines = conclusionLines;
     lines.forEach((line: string) => {
       checkPageBreak(cursor, 10);
       cursor.doc.text(line, cursor.margin + 10, cursor.y);
@@ -527,9 +534,10 @@ function renderBeaconComparisonTable(
   cursor.y += 3;
 }
 
-/** The sketch box: at least this tall (a page of its own on A4), the legend below it. With a direction beside each
- *  distance, a dense network (Masunungure, 28 lines) needs about 200 mm to lay out with nothing overprinted. */
-const SKETCH_MIN_BOX_MM = 195;
+/** The sketch box: at least this tall (a page of its own on A4, shared with the legend and the conclusion). With a
+ *  direction beside each distance, Masunungure's 28 lines lay out with nothing overprinted down to 170 mm (more
+ *  lines broken under figures as it shrinks: 3 at 185 mm, 7 at 170 mm). */
+const SKETCH_MIN_BOX_MM = 170;
 const SKETCH_LEGEND_MM = 42;
 const RED: [number, number, number] = [220, 0, 0];
 const BLACK: [number, number, number] = [0, 0, 0];
@@ -545,6 +553,8 @@ export function formatSignedDMS(deg: number): string {
 function renderBeaconComparisonSketch(
   cursor: BeaconComparisonCursor,
   reportData: ReportOnSurveyData,
+  /** room to keep below the sketch's legend on its page (the conclusion that follows it) */
+  keepBelowMm = 0,
 ): void {
   const comparison = reportData.beaconComparison;
   const ec = comparison?.edgeCompliance;
@@ -565,7 +575,7 @@ function renderBeaconComparisonSketch(
   const drawn = new Set(points.map((p) => p.name));
   const rows = ec.rows.filter((r) => drawn.has(r.from) && drawn.has(r.to));
 
-  checkPageBreak(cursor, 2 * cursor.lineHeight + SKETCH_MIN_BOX_MM + SKETCH_LEGEND_MM);
+  checkPageBreak(cursor, 2 * cursor.lineHeight + SKETCH_MIN_BOX_MM + SKETCH_LEGEND_MM + keepBelowMm);
 
   cursor.doc.setFont('helvetica', 'bold');
   cursor.doc.setFontSize(10);
@@ -589,7 +599,7 @@ function renderBeaconComparisonSketch(
   cursor.doc.text('N', naX + 2, naYTop + 1);
 
   cursor.y += cursor.lineHeight;
-  const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: cursor.pageHeight - cursor.margin - SKETCH_LEGEND_MM - cursor.y };
+  const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: cursor.pageHeight - cursor.margin - SKETCH_LEGEND_MM - keepBelowMm - cursor.y };
   drawComparisonSketch(cursor.doc, layoutComparisonSketch(cursor.doc, points, rows, box), rows);
 
   cursor.y = box.y + box.height + 6;

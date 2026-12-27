@@ -154,6 +154,26 @@ export function placeSchematicBeacons(
   return new Map(points.map((p, i) => [p.name, pos[i]]))
 }
 
+/** The line less its first and last `mm` (measured from each beacon), cut exactly there: what may not cross its own
+ *  beacons' names. (Dropping whole sample points instead left the stretch beside a name unchecked on a curve.) */
+function clipEnds(pl: PointMm[], mm: number): PointMm[] {
+  const cutFrom = (pts: PointMm[]): PointMm[] => {
+    const o = pts[0]
+    for (let k = 0; k + 1 < pts.length; k++) {
+      const p = pts[k], q = pts[k + 1], dp = len(sub(p, o)), dq = len(sub(q, o))
+      if (dq < mm) continue
+      // the point on p->q at distance mm from the beacon (bisection: the distance grows along it here)
+      let lo = 0, hi = 1
+      if (dp < mm) for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (len(sub(add(p, sub(q, p), m), o)) < mm) lo = m; else hi = m }
+      else hi = 0
+      return [add(p, sub(q, p), hi), ...pts.slice(k + 1)]
+    }
+    return []
+  }
+  const head = cutFrom(pl)
+  return head.length < 2 ? [] : cutFrom(head.slice().reverse()).reverse()
+}
+
 function quad(a: PointMm, q: PointMm, b: PointMm, t: number): PointMm {
   const m = 1 - t
   return { mmX: m * m * a.mmX + 2 * m * t * q.mmX + t * t * b.mmX, mmY: m * m * a.mmY + 2 * m * t * q.mmY + t * t * b.mmY }
@@ -329,7 +349,7 @@ function layoutAt(
           add(add(at, u, -w2 / 2 - 0.3), n, lo), add(add(at, u, w2 / 2 + 0.3), n, lo),
           add(add(at, u, w2 / 2 + 0.3), n, hi), add(add(at, u, -w2 / 2 - 0.3), n, hi)]
         const own = [strip(aw, gap - 0.25, gap + cap + 0.3), strip(bw, -(gap + cap + 0.3), -(gap - 0.25))]
-        const trimmed = polyline.filter((p) => len(sub(p, a)) > 2.5 && len(sub(p, b)) > 2.5)
+        const trimmed = clipEnds(polyline, 1.6)
         out.push({ bow, t, polyline, trimmed, own, label: { at, u, n, angleDeg, aboveWidth: aw, belowWidth: bw, corners, strips: own } })
       }
     }

@@ -57,15 +57,15 @@ describe('the sketch as drawn, distances and directions on every line (Masunungu
     const { masunungureRows } = await import('./fixtures/masunungureComparison')
     const { recordSketch, overwrites } = await import('./helpers/sketchAudit')
     const page = new jsPDF({ unit: 'mm', format: 'a4' })
-    // the record's box: a page of its own, under the heading, above the legend
-    const L = layoutComparisonSketch(page, masunungurePoints, masunungureRows, { x: 20, y: 30, width: 170, height: 205 })
+    // the record's box: its own page, under the heading, above the legend and the conclusion
+    const L = layoutComparisonSketch(page, masunungurePoints, masunungureRows, { x: 20, y: 30, width: 170, height: 183 })
     expect(L.clashes).toBe(0)
     const stop = recordSketch(page)
     drawComparisonSketch(page, L, masunungureRows)
     const drawn = stop()
     // every line carries its distance AND its direction, both surveys
     expect(drawn.texts.filter((t) => /^\d+\.\d{3} {3}\d+°\d\d'\d\d"$/.test(t.s))).toHaveLength(56)
-    expect(overwrites(drawn, (t) => /\d/.test(t.s) && !/^[A-Z]/.test(t.s))).toEqual([])
+    expect(overwrites(drawn, () => true)).toEqual([])   // the beacon names as well as the figures
   }, 60000)
 
   it('states a direction to the whole second, banker\'s, and carries 60" into the minute', async () => {

@@ -565,7 +565,8 @@ class BeaconAdjustmentReport {
     this.y = box.y + box.height + 8
     this.doc.setFontSize(8); this.doc.setFont('helvetica', 'normal'); this.doc.setTextColor(60)
     const legend = [...comparisonSketchLegend(result.surveyClass || 'B'), 'Beacons crossed and named in red were rejected.']
-    for (const line of legend) { this.doc.text(line, this.margin, this.y); this.y += 4 }
+    // one paragraph, wrapped to the page, then the count on a line of its own
+    for (const line of this.doc.splitTextToSize(legend.join(' '), this.doc.internal.pageSize.getWidth() - 2 * this.margin)) { this.doc.text(line, this.margin, this.y); this.y += 4 }
     this.y += 2
     const s = edges.summary
     this.doc.setTextColor(20)

@@ -606,7 +606,10 @@ function renderBeaconComparisonSketch(
   cursor.doc.setTextColor(...BLACK);
   cursor.doc.setFontSize(8);
   const legend = comparisonSketchLegend(String(ec.surveyClass));
-  for (const line of legend) { cursor.doc.text(line, cursor.margin, cursor.y); cursor.y += cursor.lineHeight - 1; }
+  // one paragraph, wrapped to the page, then the count on a line of its own
+  for (const line of cursor.doc.splitTextToSize(legend.join(' '), cursor.pageWidth - cursor.margin * 2) as string[]) {
+    cursor.doc.text(line, cursor.margin, cursor.y); cursor.y += cursor.lineHeight - 1;
+  }
   cursor.y += 1;
 
   // Counted from the rows, so a comparison saved when directions were also judged prints the para 7(5) count.

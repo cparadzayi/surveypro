@@ -10,7 +10,7 @@ import type { jsPDF } from 'jspdf';
 import { roundComparisonRow, formatComparisonCoordinate, listCoordinate } from './comparisonPrecision';
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { srReference } from './srNumber';
-import { computeExtent, pickSketchScale, makeSketchTransform, midpointOffset } from './beaconComparisonSketchLayout';
+import { layoutComparisonSchematic } from './beaconComparisonSchematic';
 import { formatDMS } from './surveyMath.js';
 import { edgeCompliance } from './si727.js';
 import {
@@ -526,7 +526,7 @@ function renderBeaconComparisonTable(
   cursor.y += 3;
 }
 
-const SKETCH_HEIGHT_MM = 140;
+const SKETCH_HEIGHT_MM = 170;
 const RED: [number, number, number] = [220, 0, 0];
 const BLACK: [number, number, number] = [0, 0, 0];
 
@@ -546,8 +546,7 @@ function renderBeaconComparisonSketch(
   const ec = comparison?.edgeCompliance;
   if (!ec || ec.rows.length === 0) return;
 
-  // Resolve each ray endpoint to its beacon's HISTORICAL position — the ray geometry is the
-  // nominal network; the actual discrepancy is expressed entirely through the annotations.
+  // The diagram is arranged from the beacons' HISTORICAL positions; the figures carry the comparison.
   const byName = new Map<string, { y: number; x: number }>();
   for (const b of reportData.beacons || []) {
     if (b.originalData?.coordinates) byName.set(b.beaconId, b.originalData.coordinates);
@@ -556,27 +555,24 @@ function renderBeaconComparisonSketch(
   for (const row of ec.rows) { names.add(row.from); names.add(row.to); }
   const points = Array.from(names)
     .map((name) => ({ name, pt: byName.get(name) }))
-    .filter((p): p is { name: string; pt: { y: number; x: number } } => !!p.pt);
+    .filter((p): p is { name: string; pt: { y: number; x: number } } => !!p.pt)
+    .map((p) => ({ name: p.name, y: p.pt.y, x: p.pt.x }));
   if (points.length < 2) return;
+  const drawn = new Set(points.map((p) => p.name));
+  const rows = ec.rows.filter((r) => drawn.has(r.from) && drawn.has(r.to));
 
   checkPageBreak(cursor, SKETCH_HEIGHT_MM + 20);
-
-  const areaWidth = cursor.pageWidth - cursor.margin * 2;
-  const extent = computeExtent(points.map((p) => p.pt));
-  const areaMm = { width: areaWidth, height: SKETCH_HEIGHT_MM - 20 };
-  const { denom, label } = pickSketchScale(extent, areaMm);
 
   cursor.doc.setFont('helvetica', 'bold');
   cursor.doc.setFontSize(10);
   cursor.doc.setTextColor(...BLACK);
   cursor.doc.text('BEACON COMPARISON SKETCH', cursor.margin, cursor.y);
   cursor.y += cursor.lineHeight;
-
-  cursor.doc.setFont('helvetica', 'normal');
   cursor.doc.setFontSize(8);
-  cursor.doc.text(`Scale ${label}`, cursor.margin, cursor.y);
+  cursor.doc.text('DIAGRAM NOT TO SCALE', cursor.margin, cursor.y);
+  cursor.doc.setFont('helvetica', 'normal');
 
-  // North arrow, top-right of the sketch band.
+  // North point, top-right of the sketch band: the diagram keeps north up, though not its scale.
   const naX = cursor.pageWidth - cursor.margin - 8;
   const naYTop = cursor.y - 3;
   const naYBottom = naYTop + 10;
@@ -589,73 +585,86 @@ function renderBeaconComparisonSketch(
   cursor.doc.text('N', naX + 2, naYTop + 1);
 
   cursor.y += cursor.lineHeight;
-  const sketchTop = cursor.y;
-  const originMm = { x: cursor.margin, y: sketchTop };
-  const transform = makeSketchTransform(extent, areaMm, denom, originMm);
-  const positioned = new Map(points.map((p) => [p.name, transform(p.pt)]));
+  const box = { x: cursor.margin, y: cursor.y, width: cursor.pageWidth - cursor.margin * 2, height: SKETCH_HEIGHT_MM - 20 };
+  const FIG_PT = 6.5, NAME_PT = 7;
+  const measureAt = (pt: number) => (t: string) => {
+    cursor.doc.setFontSize(pt);
+    return cursor.doc.getTextWidth(t);
+  };
+  const layout = layoutComparisonSchematic(
+    points,
+    rows.map((r) => ({ from: r.from, to: r.to, above: r.dS.toFixed(3), below: r.dH.toFixed(3) })),
+    box,
+    { measure: measureAt(FIG_PT), measureName: measureAt(NAME_PT), capMm: FIG_PT * 0.3528 * 0.72, nameCapMm: NAME_PT * 0.3528 * 0.72 },
+  );
+  const okOf = new Map(rows.map((r) => [`${r.from}|${r.to}`, r.distOk !== false]));
+  const drawPolyline = (pl: { mmX: number; mmY: number }[]) => {
+    if (pl.length < 2) return;
+    cursor.doc.lines(pl.slice(1).map((p, k) => [p.mmX - pl[k].mmX, p.mmY - pl[k].mmY]), pl[0].mmX, pl[0].mmY);
+  };
 
-  // Rays — always plain black, drawn before annotations so text sits on top.
+  // Lines: black; a line outside para 7(5) dashed and heavier (red stays "this survey").
   cursor.doc.setDrawColor(...BLACK);
+  for (const e of layout.edges) {
+    const ok = okOf.get(`${e.from}|${e.to}`) ?? true;
+    cursor.doc.setLineWidth(ok ? 0.2 : 0.35);
+    if (!ok) (cursor.doc as any).setLineDashPattern?.([1.2, 0.8], 0);
+    drawPolyline(e.polyline);
+    if (!ok) (cursor.doc as any).setLineDashPattern?.([], 0);
+  }
+
+  // Beacons over the line ends, then their names.
   cursor.doc.setLineWidth(0.2);
-  for (const row of ec.rows) {
-    const a = positioned.get(row.from);
-    const b = positioned.get(row.to);
-    if (!a || !b) continue;
-    cursor.doc.line(a.mmX, a.mmY, b.mmX, b.mmY);
-  }
-
-  // Beacon circles + outward-offset name labels.
-  const cx = points.reduce((s, p) => s + (positioned.get(p.name)?.mmX ?? 0), 0) / points.length;
-  const cy = points.reduce((s, p) => s + (positioned.get(p.name)?.mmY ?? 0), 0) / points.length;
-  cursor.doc.setFontSize(8);
+  cursor.doc.setFillColor(255, 255, 255);
+  for (const [, p] of layout.beacons) cursor.doc.circle(p.mmX, p.mmY, 1.3, 'FD');
+  cursor.doc.setFontSize(NAME_PT);
   cursor.doc.setTextColor(...BLACK);
-  for (const p of points) {
-    const pos = positioned.get(p.name)!;
-    cursor.doc.setDrawColor(...BLACK);
-    cursor.doc.circle(pos.mmX, pos.mmY, 1.5, 'S');
-    let ux = pos.mmX - cx, uy = pos.mmY - cy;
-    const ulen = Math.hypot(ux, uy) || 1;
-    ux /= ulen; uy /= ulen;
-    cursor.doc.text(p.name, pos.mmX + ux * 4, pos.mmY + uy * 4);
+  const nameCap = NAME_PT * 0.3528 * 0.72;
+  for (const nm of layout.names) {
+    cursor.doc.text(nm.name, nm.at.mmX - measureAt(NAME_PT)(nm.name) / 2, nm.at.mmY + nameCap / 2);
   }
 
-  // Per-ray annotations: historical distance (black), survey distance (red), swing (black),
-  // stacked beside the ray midpoint, alternating sides to reduce overlap in a dense network.
-  cursor.doc.setFontSize(6);
-  ec.rows.forEach((row, idx) => {
-    const a = positioned.get(row.from);
-    const b = positioned.get(row.to);
-    if (!a || !b) return;
-    const side: 1 | -1 = idx % 2 === 0 ? 1 : -1;
-    const base = midpointOffset(a, b, 2.5, side);
-
-    const histText = row.dH.toFixed(3);
-    const survText = row.dS.toFixed(3);
-    const swingText = formatSignedDMS(row.dirDiffSec / 3600);
-
-    cursor.doc.setTextColor(...BLACK);
-    cursor.doc.text(histText, base.mmX, base.mmY);
+  // Figures along each line, upright: this survey's distance (red) above it, the original survey's (black) below.
+  const cap = FIG_PT * 0.3528 * 0.72, gap = 0.8;
+  cursor.doc.setFontSize(FIG_PT);
+  for (const e of layout.edges) {
+    const L = e.label;
+    const ok = okOf.get(`${e.from}|${e.to}`) ?? true;
+    const row = rows.find((r) => r.from === e.from && r.to === e.to)!;
+    const above = row.dS.toFixed(3), below = row.dH.toFixed(3);
+    const start = (w: number, off: number) => ({ x: L.at.mmX - L.u.mmX * (w / 2) + L.n.mmX * off, y: L.at.mmY - L.u.mmY * (w / 2) + L.n.mmY * off });
+    const pa = start(L.aboveWidth, gap);
     cursor.doc.setTextColor(...RED);
-    cursor.doc.text(survText, base.mmX, base.mmY + 2.2);
+    cursor.doc.text(above, pa.x, pa.y, { angle: L.angleDeg });
+    const pb = start(L.belowWidth, -(gap + cap));
     cursor.doc.setTextColor(...BLACK);
-    cursor.doc.text(swingText, base.mmX, base.mmY + 4.4);
-
-    if (!row.distOk) {
-      const w = cursor.doc.getTextWidth(survText);
+    cursor.doc.text(below, pb.x, pb.y, { angle: L.angleDeg });
+    if (!ok) {
+      // a red ellipse round this survey's figure, turned with the line
+      const c = { x: L.at.mmX + L.n.mmX * (gap + cap / 2), y: L.at.mmY + L.n.mmY * (gap + cap / 2) };
+      const ra = L.aboveWidth / 2 + 1, rb = cap / 2 + 0.9;
+      const pts = Array.from({ length: 25 }, (_, k) => {
+        const t = (k / 24) * 2 * Math.PI;
+        return { mmX: c.x + L.u.mmX * ra * Math.cos(t) + L.n.mmX * rb * Math.sin(t), mmY: c.y + L.u.mmY * ra * Math.cos(t) + L.n.mmY * rb * Math.sin(t) };
+      });
       cursor.doc.setDrawColor(...RED);
       cursor.doc.setLineWidth(0.15);
-      cursor.doc.ellipse(base.mmX + w / 2, base.mmY + 2.2 - 1, w / 2 + 1, 1.8, 'S');
+      drawPolyline(pts);
+      cursor.doc.setDrawColor(...BLACK);
     }
-    // A swing is never circled: SI 727 sets no limit on directions (a save from Nov-Dec 2026 may carry an
-    // across-the-line verdict, sideOk, which is not read).
-  });
+  }
 
-  cursor.y = sketchTop + areaMm.height + 6;
-
+  cursor.y = box.y + box.height + 6;
   cursor.doc.setTextColor(...BLACK);
   cursor.doc.setFontSize(8);
-  cursor.doc.text('Black = historical, Red = current survey, Circled = distance outside Second Schedule para 7(5); swings for judgement (SI 727 sets no limit)', cursor.margin, cursor.y);
-  cursor.y += cursor.lineHeight;
+  const legend = [
+    'Red, above the line: distance by this survey (m). Black, below the line: distance by the original survey (m).',
+    `Circled, and the line dashed: difference outside Second Schedule para 7(5), Class ${ec.surveyClass}.`,
+    'Lines are curved only to keep the figures clear; every distance is the straight horizontal distance.',
+    'Swings are listed in the comparison table, for judgement (SI 727 sets no limit on directions).',
+  ];
+  for (const line of legend) { cursor.doc.text(line, cursor.margin, cursor.y); cursor.y += cursor.lineHeight - 1; }
+  cursor.y += 1;
 
   // Counted from the rows, so a comparison saved when directions were also judged prints the para 7(5) count.
   const within = ec.rows.filter((r) => r.distOk).length;

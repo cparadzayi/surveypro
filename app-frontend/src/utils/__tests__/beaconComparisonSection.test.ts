@@ -130,6 +130,21 @@ function renderCapturing(reportData: ReportOnSurveyData): {
     return (originalLine as any)(x1, y1, x2, y2, ...rest);
   };
 
+  // The schematic sketch draws its lines (curved or straight) and the ring round a failing figure as polylines
+  // (doc.lines): a red one is that ring, any other a line of the network.
+  const originalLines = (doc as any).lines.bind(doc);
+  (doc as any).lines = (segs: number[][], x: number, y: number, ...rest: any[]) => {
+    const isRed = currentDrawColor[0] === 220 && currentDrawColor[1] === 0 && currentDrawColor[2] === 0;
+    if (isRed) ellipses.push({ color: currentDrawColor });
+    else {
+      let px = x, py = y;
+      const [ex, ey] = segs.reduce(([cx, cy], [dx, dy]) => [cx + dx, cy + dy], [px, py]);
+      lines.push({ color: currentDrawColor, x1: px, y1: py, x2: ex, y2: ey });
+      px = ex; py = ey;
+    }
+    return originalLines(segs, x, y, ...rest);
+  };
+
   // jsPDF's own `circle()` is implemented as `this.ellipse(x, y, r, r, style)` internally, so
   // without this guard every beacon marker (drawn via doc.circle) would also land in the
   // `ellipses` capture meant only for tolerance-violation circling. Track "inside a circle()
@@ -236,7 +251,9 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
   it('renders the sketch heading, scale caption, beacon names and distance figures when edgeCompliance is present', () => {
     const { written } = renderCapturing(makeReportDataWithEdges());
     expect(written).toContain('BEACON COMPARISON SKETCH');
-    expect(written.some((w) => w.startsWith('Scale 1 : '))).toBe(true);
+    // a diagram, not a plan to scale: no scale is stated
+    expect(written).toContain('DIAGRAM NOT TO SCALE');
+    expect(written.some((w) => w.startsWith('Scale 1 : '))).toBe(false);
     expect(written).toContain('85c');
     expect(written).toContain('86B');
     expect(written).toContain('67.190'); // historical distance
@@ -266,7 +283,9 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
   it('advances the cursor past the tabulation position', () => {
     const { cursor: cursorWithSketch } = renderCapturing(makeReportDataWithEdges());
     const { cursor: cursorWithoutSketch } = renderCapturing(makeReportData());
-    expect(cursorWithSketch.y).toBeGreaterThan(cursorWithoutSketch.y);
+    // the sketch may start a new page, so compare (page, y)
+    const pages = (c: BeaconComparisonCursor) => c.doc.getNumberOfPages();
+    expect(pages(cursorWithSketch) > pages(cursorWithoutSketch) || cursorWithSketch.y > cursorWithoutSketch.y).toBe(true);
   });
 
   it('draws every ray in plain black regardless of pass/fail, and circles only a distance outside para 7(5)', () => {
@@ -286,16 +305,15 @@ describe('renderBeaconComparisonSketch (via renderBeaconComparison)', () => {
     expect(failing.ellipses.length).toBe(1);
   });
 
-  it('renders a negative swing with an explicit minus sign, not wrapped into [0,360)', () => {
+  it('sets this survey\'s distance above its line and the original\'s below, and no swing on the sketch', () => {
     const data = makeReportDataWithEdges();
-    data.beaconComparison!.edgeCompliance!.rows[0] = {
-      ...data.beaconComparison!.edgeCompliance!.rows[0],
-      dirDiffSec: -7200, // -2 degrees exactly
-    };
+    data.beaconComparison!.edgeCompliance!.rows[0] = { ...data.beaconComparison!.edgeCompliance!.rows[0], dirDiffSec: -7200 };
     const { written } = renderCapturing(data);
-    expect(written.some((w) => w.startsWith('-2°'))).toBe(true);
-    expect(written.some((w) => w.startsWith('357°') || w.startsWith('358°'))).toBe(false);
+    // swings are in the comparison table; the sketch carries distances only
+    expect(written.some((w) => w.startsWith('-2°'))).toBe(false);
+    expect(written.some((w) => /Swings are listed in the comparison table/.test(w))).toBe(true);
   });
+
 });
 
 describe('stampSequentialPageNumbers', () => {

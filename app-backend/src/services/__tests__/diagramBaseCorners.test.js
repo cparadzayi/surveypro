@@ -30,3 +30,16 @@ test('a name typed at the corner wins over the base', () => {
   const typed = [{ y: A3[0], x: A3[1], label: 'State Land', toward: 'N' }]
   expect(baseCornerNeighbours(vertices, subjPt, parcels, typed, tf).map((o) => o.label)).not.toContain('Subdivision G')
 })
+
+test("a ring closed at the corner gives the parcel's own boundaries there, not a direction to the corner itself", () => {
+  // The base's rings repeat their first point at the end. Subdivision D's starts at A4, so its closing copy is A4
+  // too; taken as the corner, its next point was A4 itself and the offshoot ran due east from B, along no boundary.
+  const dPts = [A4, [-91700, 2148790], [-91610, 2148900], [-91540, 2148880]]
+  const closedD = { label: 'Subdivision D', ringYX: [...dPts, A4], raw: [...dPts, A4] }
+  const [d] = baseCornerNeighbours(vertices, subjPt, [closedD], [], tf)
+  const p = tf(A4)
+  const dir = (q) => Math.atan2(tf(q).py - p.py, tf(q).px - p.px)
+  const want = [dir([-91700, 2148790]), dir([-91540, 2148880])].sort()
+  expect([...d.rays].sort()).toEqual(want.map((w) => expect.closeTo(w, 9)))
+  expect(d.rays.some((r) => Math.abs(r) < 1e-9)).toBe(false)
+})

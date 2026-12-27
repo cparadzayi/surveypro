@@ -302,7 +302,12 @@ export function baseCornerNeighbours(vertices, subjPt, parcels, typed, tf) {
   }
   const norm = (a) => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI
   for (const par of parcels) {
-    const ring = par.ringYX
+    // Without the closing copy of the first point: found as the corner, its "next" point was the corner itself, and a
+    // direction to itself reads 0, due east (Masunungure Lot 4: Subdivision D's ring starts and ends at A4, and a
+    // false offshoot ran east from B).
+    const raw = par.ringYX ?? []
+    const closed = raw.length > 1 && raw[0][0] === raw[raw.length - 1][0] && raw[0][1] === raw[raw.length - 1][1]
+    const ring = closed ? raw.slice(0, -1) : raw
     if (ring.length < 3 || sharesSide(par.raw, subjYX)) continue
     for (let i = 0; i < vertices.length; i++) {
       const v = vertices[i], P = [v.y, v.x]

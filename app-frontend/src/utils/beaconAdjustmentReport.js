@@ -1,6 +1,7 @@
 // app-frontend/src/utils/beaconAdjustmentReport.js
 // SI 727 §67(5) beacon comparison examination report (client-side jsPDF).
 import { jsPDF } from 'jspdf'
+import { formatSwing, formatDirectionWhole, printedSwingSec } from '@/utils/dms'
 import autoTable from 'jspdf-autotable'
 import { f3, f4, f4s, f3s, formatDMS } from '@/utils/surveyMath'
 import { formatComparisonCoordinate } from '@/utils/comparisonPrecision'
@@ -9,12 +10,8 @@ import { layoutComparisonSketch, drawComparisonSketch, comparisonSketchLegend } 
 
 const NAVY = [30, 58, 92]
 
-// Signed network-swing renderer for the edge-compliance note lines: "+12.3 sec" (the report's font has no ″).
-const fmtNetSwing = (s) => {
-  if (s.networkSwingSec == null) return '-'
-  const v = s.networkSwingSec.toFixed(1)
-  return `${s.networkSwingSec >= 0 ? '+' : ''}${v} sec`
-}
+// Signed network swing for the edge-compliance note lines, in degrees, minutes and whole seconds: "+0°31'49"".
+const fmtNetSwing = (s) => (s.networkSwingSec == null ? '-' : formatSwing(s.networkSwingSec))
 
 // Which test condemned a beacon. 'coords' is Second Schedule para 7(5) on the lines between the beacons
 // (the comparison of co-ordinates and the edge-compliance mode both decide by it); 'si727' is the old
@@ -305,8 +302,8 @@ class BeaconAdjustmentReport {
       const c = result.comparison67
       const w = `Second Schedule para 7(5), class ${cls}: ${c.lines.length - c.linesFailing} of ${c.lines.length} lines between the found beacons within the limit. `
         + (c.otherSystem
-          ? `The original co-ordinates are in a different co-ordinate system (about ${(Math.hypot(c.shift.dY, c.shift.dX) / 1000).toFixed(1)} km away, turned ${(Math.abs(c.swingSec) / 3600).toFixed(1)} degrees); distances do not depend on it.`
-          : `Common shift ${f4s(c.shift.dY)} m (Y), ${f4s(c.shift.dX)} m (X); swing ${Math.abs(c.swingSec).toFixed(1)} sec (information only: section 67(5) sets no co-ordinate limit).`)
+          ? `The original co-ordinates are in a different co-ordinate system (about ${(Math.hypot(c.shift.dY, c.shift.dX) / 1000).toFixed(1)} km away, turned ${formatSwing(Math.abs(c.swingSec)).replace(/^\+/, '')}); distances do not depend on it.`
+          : `Common shift ${f4s(c.shift.dY)} m (Y), ${f4s(c.shift.dX)} m (X); swing ${formatSwing(Math.abs(c.swingSec)).replace(/^\+/, '')} (information only: section 67(5) sets no co-ordinate limit).`)
       para(w)
     }
     if (es && !(method === 'coords' && result.comparison67)) {
@@ -485,13 +482,13 @@ class BeaconAdjustmentReport {
     const body = edges.rows.map(e => [
       `${e.from} - ${e.to}`, f3(e.dH), f3(e.dS), f4s(e.dDiff), f4(e.dAllow),
       e.distOk ? 'PASS' : 'FAIL',
-      formatDMS(e.brgH), formatDMS(e.brgS),
-      e.dirDiffSec.toFixed(1), e.swingResidSec.toFixed(1),
+      formatDirectionWhole(e.brgH), formatDirectionWhole(e.brgS),
+      formatSwing(printedSwingSec(e.brgH, e.brgS)), formatSwing(e.swingResidSec),
     ])
     autoTable(this.doc, {
       startY: 18, margin: { left: 14, right: 14 },
       head: [['Line', 'd Hist (m)', 'd Surv (m)', 'dd (m)', 'dist tol (m)', 'dist',
-              'Hist dir (S)', 'Survey dir (S)', 'swing (sec)', 'swing less common (sec)']],
+              'Hist dir (S)', 'Survey dir (S)', 'swing', 'swing less common']],
       body,
       styles: { fontSize: 7.5, cellPadding: 1, halign: 'right' },
       columnStyles: { 0: { halign: 'left' }, 5: { halign: 'center' } },
@@ -509,7 +506,7 @@ class BeaconAdjustmentReport {
         : `SI 727 mean scale ${s.meanScale != null ? s.meanScale.toFixed(8) : '-'}, network swing ${fmtNetSwing(s)}  (common swing of the beacons kept; no scale fitted).`,
       ...reductionLines(result),
       `dist tol = K x sqrt(0,075f + 0,000 15f^2) m, K = ${({ A: '0,01', B: '0,04', C: '0,06' })[result.surveyClass || 'B'] || '0,04'} for class ${result.surveyClass || 'B'}, f = the distance in metres (Second Schedule para 7(5)).`,
-      'swing (sec) = Survey direction - Hist direction; swing less common = that minus the common swing of the beacons kept (a rigid fit of them, so a beacon set aside cannot pull it).',
+      'Directions to the whole second; swing = Survey direction - Hist direction as printed; swing less common = that minus the common swing of the beacons kept (a rigid fit of them, so a beacon set aside cannot pull it).',
       'A whole network swung against the original is not a fault. A line passes when its distance is within dist tol.',
       `${DIRECTIONS_NOTE}.`,
     ]

@@ -326,7 +326,7 @@
           <div class="flex flex-wrap justify-between items-center mb-3 gap-2 text-xs text-gray-500">
             <span>
               <template v-if="checkMethod === 'wtest'">σ₀ = {{ sigma0.toFixed(3) }} m · Critical W = {{ critW }} ·</template>
-              <template v-else-if="checkMethod === 'coords' || checkMethod === 'edges'">SI 727 class {{ surveyClass }} · para 7(5): <template v-if="result.comparison67">{{ result.comparison67.lines.length - result.comparison67.linesFailing }} of {{ result.comparison67.lines.length }} lines within the limit · <template v-if="result.comparison67.networkWide"><b class="text-red-600">disagreement runs through the network: no beacon singled out</b> · </template><template v-if="result.comparison67.otherSystem">original data in another co-ordinate system ·</template><template v-else>shift {{ f4s(result.comparison67.shift.dY) }} / {{ f4s(result.comparison67.shift.dX) }} m · swing {{ Math.abs(result.comparison67.swingSec).toFixed(1) }}″ ·</template></template></template>
+              <template v-else-if="checkMethod === 'coords' || checkMethod === 'edges'">SI 727 class {{ surveyClass }} · para 7(5): <template v-if="result.comparison67">{{ result.comparison67.lines.length - result.comparison67.linesFailing }} of {{ result.comparison67.lines.length }} lines within the limit · <template v-if="result.comparison67.networkWide"><b class="text-red-600">disagreement runs through the network: no beacon singled out</b> · </template><template v-if="result.comparison67.otherSystem">original data in another co-ordinate system ·</template><template v-else>shift {{ f4s(result.comparison67.shift.dY) }} / {{ f4s(result.comparison67.shift.dX) }} m · swing {{ formatSwing(Math.abs(result.comparison67.swingSec)).replace(/^\+/, '') }} ·</template></template></template>
               <template v-else>SI 727 class {{ surveyClass }} · Second Schedule limits (paras 7(1), 8) ·</template>
               <b class="text-blue-600">{{ acceptedCount }} Accepted</b>
               <template v-if="rejectedCount > 0">
@@ -664,7 +664,7 @@
               · directions for judgement (SI 727 sets no limit on them) ·
               SI 727 mean scale {{ result.edges.summary.meanScale != null ? result.edges.summary.meanScale.toFixed(8) : '—' }},
               common swing ω̂ =
-              {{ result.edges.summary.networkSwingSec != null ? (result.edges.summary.networkSwingSec >= 0 ? '+' : '') + result.edges.summary.networkSwingSec.toFixed(1) + '″' : '—' }}
+              {{ result.edges.summary.networkSwingSec != null ? formatSwing(result.edges.summary.networkSwingSec) : '—' }}
               (of the beacons kept)
               <template v-if="result.reduction"> · survey distances reduced to ground ×{{ result.reduction.gridToGround.toFixed(8) }} (point scale {{ result.reduction.pointScale.toFixed(8) }}, height {{ result.reduction.heightM }} m)</template>
             </div>
@@ -680,8 +680,8 @@
                     <th class="text-center px-2 py-1.5">dist</th>
                     <th class="text-right px-2 py-1.5">Hist dir (S)</th>
                     <th class="text-right px-2 py-1.5">Survey dir (S)</th>
-                    <th class="text-right px-2 py-1.5">swing (″)</th>
-                    <th class="text-right px-2 py-1.5">swing − ω̂ (″)</th>
+                    <th class="text-right px-2 py-1.5">swing</th>
+                    <th class="text-right px-2 py-1.5">swing − ω̂</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -696,10 +696,10 @@
                     <td class="px-2 py-1.5 text-right">{{ f4s(e.dDiff) }}</td>
                     <td class="px-2 py-1.5 text-right text-gray-500">{{ f4(e.dAllow) }}</td>
                     <td class="px-2 py-1.5 text-center" :class="e.distOk ? 'text-blue-600' : 'text-red-600 font-medium'">{{ e.distOk ? '✓' : '✗' }}</td>
-                    <td class="px-2 py-1.5 text-right whitespace-nowrap text-gray-900">{{ formatDMS(e.brgH) }}</td>
-                    <td class="px-2 py-1.5 text-right whitespace-nowrap text-red-600">{{ formatDMS(e.brgS) }}</td>
-                    <td class="px-2 py-1.5 text-right">{{ e.dirDiffSec.toFixed(1) }}</td>
-                    <td class="px-2 py-1.5 text-right">{{ e.swingResidSec.toFixed(1) }}</td>
+                    <td class="px-2 py-1.5 text-right whitespace-nowrap text-gray-900">{{ formatDirectionWhole(e.brgH) }}</td>
+                    <td class="px-2 py-1.5 text-right whitespace-nowrap text-red-600">{{ formatDirectionWhole(e.brgS) }}</td>
+                    <td class="px-2 py-1.5 text-right">{{ formatSwing(printedSwingSec(e.brgH, e.brgS)) }}</td>
+                    <td class="px-2 py-1.5 text-right">{{ formatSwing(e.swingResidSec) }}</td>
                   </tr>
                 </tbody>
               </table>
@@ -775,6 +775,7 @@ import { useLiteWorkingPointsStore } from '@/stores/liteWorkingPoints'
 import { f3, f4, f4s, formatDMS, SAMPLE_DATA } from '@/utils/surveyMath'
 import { roundComparisonRow, alignSurveyToCoordinateList, formatComparisonCoordinate } from '@/utils/comparisonPrecision'
 import { listCoordinatePoints } from '@/services/spatial'
+import { formatSwing, formatDirectionWhole, printedSwingSec } from '@/utils/dms'
 import { listAdoptedBeacons } from '@/services/adoptedBeacons'
 import { withAdoptedPoints } from '@/utils/adoptedPoints'
 import { generateBeaconAdjustmentReport } from '@/utils/beaconAdjustmentReport'

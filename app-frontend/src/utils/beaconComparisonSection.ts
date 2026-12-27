@@ -12,6 +12,7 @@ import type { ReportOnSurveyData } from '../types/cadastral';
 import { srReference } from './srNumber';
 import { layoutComparisonSketch, drawComparisonSketch, comparisonSketchLegend } from './beaconComparisonSchematicDraw';
 import { formatDMS } from './surveyMath.js';
+import { formatSwing, formatDirectionWhole, printedSwingSec } from './dms';
 import { edgeCompliance } from './si727.js';
 import {
   compareCoordinates67, comparisonConclusion, PARA_7_5_K, mostProbablePositions, type ComparisonResult67,
@@ -328,10 +329,10 @@ function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
   // When the original co-ordinates are in another system (a local one, say), the "shift" and "swing" describe
   // that system, not the survey: they are not reported as the survey's.
   const info = r.otherSystem
-    ? `For information: the original co-ordinates are in a different co-ordinate system from this survey's (they lie about ${(Math.hypot(r.shift.dY, r.shift.dX) / 1000).toFixed(1)} km away, turned ${(Math.abs(r.swingSec) / 3600).toFixed(1)} degrees). `
+    ? `For information: the original co-ordinates are in a different co-ordinate system from this survey's (they lie about ${(Math.hypot(r.shift.dY, r.shift.dX) / 1000).toFixed(1)} km away, turned ${formatSwing(Math.abs(r.swingSec)).replace(/^\+/, '')}). `
       + 'Distances do not depend on the system, which is why the beacons are compared by their distances below. The Residual column above is each beacon\'s difference after the two are fitted together, for information only.'
     : `For information: this survey sits ${signed3(r.shift.dY)} m in Y and ${signed3(r.shift.dX)} m in X `
-      + `from the original data, with a swing of ${Math.abs(r.swingSec).toFixed(1)} seconds. `
+      + `from the original data, with a swing of ${formatSwing(Math.abs(r.swingSec)).replace(/^\+/, '')}. `
       + 'The Residual column above is each beacon\'s difference once that shift and swing are removed. No limit applies to either.';
   cursor.doc.splitTextToSize(info, width).forEach((line: string) => {
     cursor.doc.text(line, left, cursor.y);
@@ -390,9 +391,9 @@ function renderLineCheck(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
       : r.setAside.length ? `set aside: ${r.setAside.join(', ')}.` : 'no beacon set aside.')
     + ' The limit is worked out with f the shorter of the two distances.'
     + (edges?.length
-      ? ' Directions are south-oriented, from the printed co-ordinates; Swing (seconds) is the survey direction less the original, and Less common is that swing once the common swing of the beacons kept is taken out. SI 727 sets no limit on directions: they are for the surveyor\'s and the examiner\'s judgement, and no beacon is set aside by a direction.'
+      ? ' Directions are south-oriented, from the printed co-ordinates, to the whole second; Swing is the survey direction less the original as printed, and Less common is that swing once the common swing of the beacons kept is taken out. SI 727 sets no limit on directions: they are for the surveyor\'s and the examiner\'s judgement, and no beacon is set aside by a direction.'
       : r.sideways
-      ? (edges?.length ? ' Directions are south-oriented, from the printed co-ordinates; Swing (seconds) is the survey direction less the original, and Less common is that swing once the common swing of the beacons kept is taken out (for information: no limit is applied to a direction).' : '') + ` Sideways is how far one end moved across the line relative to the other once the common swing of the beacons kept (${Math.abs(r.keptSwingSec ?? 0).toFixed(1)} seconds) is taken out; it is held to the same limit. SI 727 states para 7(5) along the line only: applying it across the line is this record's extension, because a beacon's error has no preferred direction.`
+      ? (edges?.length ? ' Directions are south-oriented, from the printed co-ordinates, to the whole second; Swing is the survey direction less the original as printed, and Less common is that swing once the common swing of the beacons kept is taken out (for information: no limit is applied to a direction).' : '') + ` Sideways is how far one end moved across the line relative to the other once the common swing of the beacons kept (${formatSwing(Math.abs(r.keptSwingSec ?? 0)).replace(/^\+/, '')}) is taken out; it is held to the same limit. SI 727 states para 7(5) along the line only: applying it across the line is this record's extension, because a beacon's error has no preferred direction.`
       : '');
   cursor.doc.splitTextToSize(tally, width).forEach((line: string) => {
     cursor.doc.text(line, left, cursor.y);
@@ -411,7 +412,7 @@ function renderEdgeTable(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
   const cols: number[] = [];
   widths.reduce((x, w) => { cols.push(left + x); return x + w; }, 0);
   const heads = [['Line', ''], ['Original', '(m)'], ['Survey', '(m)'], ['Diff.', '(m)'], ['Limit', '(m)'], ['Along', ''],
-    ['Original', 'direction'], ['Survey', 'direction'], ['Swing', '(sec)'], ['Less', 'common']];
+    ['Original', 'direction'], ['Survey', 'direction'], ['Swing', ''], ['Less', 'common']];
   const head = () => {
     cursor.doc.setFont('helvetica', 'bold');
     cursor.doc.setFontSize(7);
@@ -432,7 +433,7 @@ function renderEdgeTable(cursor: BeaconComparisonCursor, r: ComparisonResult67, 
       head();
     }
     [`${e.from} - ${e.to}`, e.dH.toFixed(3), e.dS.toFixed(3), signed(e.dDiff, 3), e.dAllow.toFixed(3), ok(e.distOk),
-      formatDMS(e.brgH), formatDMS(e.brgS), signed(e.dirDiffSec, 1), signed(e.swingResidSec, 1)]
+      formatDirectionWhole(e.brgH), formatDirectionWhole(e.brgS), formatSwing(printedSwingSec(e.brgH, e.brgS)), formatSwing(e.swingResidSec)]
       .forEach((c, i) => cursor.doc.text(c, cols[i], cursor.y));
     cursor.y += 4.2;
   }

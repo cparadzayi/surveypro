@@ -6,17 +6,12 @@
  */
 import type { jsPDF } from 'jspdf'
 import { layoutComparisonSchematic, type SchematicBox, type SchematicLayout } from './beaconComparisonSchematic'
-import { bankersRound } from './dms'
+import { formatDirectionWhole } from './dms'
 
 export interface ComparisonSketchRow { from: string; to: string; dH: number; dS: number; brgH?: number; brgS?: number; distOk?: boolean }
 
-/** A direction to the whole second (banker's), as 211°32'10". */
-export function sketchDirection(deg: number): string {
-  let total = bankersRound((((deg % 360) + 360) % 360) * 3600, 0)
-  if (total >= 360 * 3600) total -= 360 * 3600
-  const d = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60
-  return `${d}°${String(m).padStart(2, '0')}'${String(s).padStart(2, '0')}"`
-}
+/** A direction to the whole second (banker's), as 211°32'10": the same figure as the comparison table. */
+export const sketchDirection = formatDirectionWhole
 const SEP = '   '
 /** The figures of one line: distance, then the direction from `from` to `to` where the row has one. */
 export function sketchFigures(row: ComparisonSketchRow): { above: string; below: string; aboveDist: string; belowDist: string } {

@@ -11,7 +11,7 @@ import type { AlignmentResult } from '../../../app-shared/beaconAlignment'
 import type { MostProbableResult67 } from '../../../app-shared/coordinateComparison67'
 import { isLinePoint } from './beaconStatus'
 import { withStandWord } from '../../../app-shared/standSubject'
-import { bankersRound } from './dms'
+import { bankersRound, formatSwing } from './dms'
 import { loSystemPhrase } from './reportOnSurveyNarrativeGenerator'
 
 /** What the Calculations state beyond their own computations. */
@@ -1197,7 +1197,7 @@ export class CalculationsPart1Generator {
       + 'from the fit show how well the position is known; SI 727 sets no limit on them.';
     for (const line of pdf.splitTextToSize(intro, width)) { pdf.text(line, left, y); y += 4.5; }
     y += 2;
-    pdf.text(`Swing ${swing >= 0 ? '+' : '-'}${Math.abs(swing).toFixed(1)}"    Shift  dY ${c2(mp.shift.dY)}   dX ${c2(mp.shift.dX)}`
+    pdf.text(`Swing ${formatSwing(swing)}    Shift  dY ${c2(mp.shift.dY)}   dX ${c2(mp.shift.dX)}`
       + '    (survey = shift + original turned through the swing)', left, y);
     y += 9;
 

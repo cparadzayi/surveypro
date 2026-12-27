@@ -93,3 +93,38 @@ export function bankersRound(value: number, decimals = 0): number {
   }
   return Math.round(n) / factor
 }
+
+/**
+ * A swing (a difference of directions) as the Surveyor-General asks for it: signed degrees, minutes and whole
+ * seconds, banker's rounded, never wrapped into [0, 360): +1908.9" -> +0°31'49", -95.7" -> -0°01'36". A swing that
+ * rounds to nothing has no sign.
+ */
+export function formatSwing(seconds: number): string {
+  const total = bankersRound(Math.abs(seconds), 0)
+  if (total === 0) return `0°00'00"`
+  const d = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60
+  return `${seconds < 0 ? '-' : '+'}${d}°${String(m).padStart(2, '0')}'${String(s).padStart(2, '0')}"`
+}
+
+/**
+ * A direction to the whole second (banker's), in [0, 360): 170.0967778 -> 170°05'48". The Beacon Comparison's
+ * directions are printed so, as its swings are (the Surveyor-General's form).
+ */
+export function formatDirectionWhole(deg: number): string {
+  let total = bankersRound((((deg % 360) + 360) % 360) * 3600, 0)
+  if (total >= 360 * 3600) total -= 360 * 3600
+  const d = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60
+  return `${d}°${String(m).padStart(2, '0')}'${String(s).padStart(2, '0')}"`
+}
+
+/**
+ * The swing of a line as its two printed directions give it (survey less original, each to the whole second), in
+ * seconds within (-180°, 180°]: so the table's Swing column is always its two direction columns' difference.
+ */
+export function printedSwingSec(origDeg: number, surveyDeg: number): number {
+  const sec = (deg: number) => bankersRound((((deg % 360) + 360) % 360) * 3600, 0) % (360 * 3600)
+  let d = sec(surveyDeg) - sec(origDeg)
+  if (d > 180 * 3600) d -= 360 * 3600
+  if (d <= -180 * 3600) d += 360 * 3600
+  return d
+}

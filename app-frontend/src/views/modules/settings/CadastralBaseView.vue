@@ -28,6 +28,8 @@
       </p>
     </form>
 
+    <DataSearchImport @added="load" />
+
     <CadastralBaseEntry :projects="projects" @added="load" />
 
     <div v-if="report" class="mb-6 rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm" role="status">
@@ -108,6 +110,7 @@
 import { onMounted, ref } from 'vue'
 import api from '@/services/api'
 import CadastralBaseEntry from './CadastralBaseEntry.vue'
+import DataSearchImport from './DataSearchImport.vue'
 import {
   listBase, addFromProject, updateBaseParcel, refreshBaseParcel, deleteBaseParcel, baseError,
   type BaseParcel, type BaseKind, type BaseStatus, type AddFromProjectResult,

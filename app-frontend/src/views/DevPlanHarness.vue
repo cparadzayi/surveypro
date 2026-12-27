@@ -21,14 +21,24 @@ onMounted(async () => {
   try {
     const { data } = await api.get(`/survey-projects/${projectId.value}`)
     const p = data.project
+    // The project's own land fields, as the workflow fills them (CadastralStandardView, onProjectChange and the
+    // Project Setup step): without them the working plan's title named no land ("WORKING PLAN OF / GWELO
+    // DISTRICT"), the record's DSG check composed "LOTS 1-4 OF WALKTHROUGH" from a placeholder township, and
+    // the diagrams printed Lo 31° on a Lo 29 project (the meridian is the project's central_meridian).
+    const designation = p.designation ?? ''
     info.value = {
       name: p.name,
+      designation,
+      surveyOf: designation,
+      township: p.township ?? '',
+      parentProperty: p.parent_property ?? p.parentProperty ?? '',
+      wholePortion: p.whole_portion ?? p.wholePortion ?? 'the whole',
       district: p.district,
       surveyType: p.survey_type ?? p.surveyType,
       surveyDate: p.survey_date ?? p.surveyDate,
+      srNo: p.sr_no ?? p.srNo,
       workingDirectory: p.working_directory ?? p.workingDirectory,
-      centralMeridian: Number(p.control_points?.meridian ?? p.controlPoints?.meridian ?? 31),
-      township: 'Walkthrough',
+      centralMeridian: Number(p.central_meridian ?? p.centralMeridian ?? p.control_points?.meridian ?? p.controlPoints?.meridian ?? 31),
     }
   } catch (e: any) {
     error.value = e?.response?.data?.error ?? e?.message ?? 'Could not load the project'

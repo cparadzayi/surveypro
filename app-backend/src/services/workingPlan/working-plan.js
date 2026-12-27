@@ -3761,8 +3761,15 @@ const crowded = crowdedClusters(
       connectionLines(I, ib, ins.beacons.filter((b) => extensionNames.has(b.name)));
       caption([B.x0 + 5, B.y0 + 6], `(1:${D})`);
       const Tl = (e, n) => [fit.cx + ((e - ic.e) / D) * 1000, fit.cy - ((n - ic.n) / D) * 1000];
+      // Clear of what was actually lettered, not only of each station's estimated box: a name set beside its sign
+      // lies outside that box (Masunungure: the Y figure of the cross ran through "(Christmas Gift)" and
+      // "(Thornhill)"). Model units back to sheet millimetres.
+      const letteredMm = lettered.map((r) => ({
+        x0: (r[0] - originE) / mm(1), x1: (r[2] - originE) / mm(1),
+        y0: (originN - r[3]) / mm(1), y1: (originN - r[1]) / mm(1),
+      }));
       placeTick(Tl, (x, y) => [ic.e + ((x - fit.cx) * D) / 1000, ic.n - ((y - fit.cy) * D) / 1000], D,
-        ib.map((b) => stationBox(Tl, b, true)));
+        [...ib.map((b) => stationBox(Tl, b, true)), ...letteredMm]);
       return;
     }
 

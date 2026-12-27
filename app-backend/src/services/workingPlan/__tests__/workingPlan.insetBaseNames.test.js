@@ -38,3 +38,23 @@ test('the outlying-marks map names each base parcel once, clear of the marks, an
   }
   expect(clashes).toEqual([])
 })
+
+/** The recorded text of a layer as rectangles (model units): upright, or turned -90 as a grid cross's Y figure. */
+function opRects(model, layer) {
+  return model.doc.ops.filter((o) => o.t === 'text' && o.layer === layer).map((o) => {
+    const h = o.height, w = h * textWidthInHeights(o.str), [x, y] = o.at
+    if (Math.round(o.rotation ?? 0) === -90) return { text: o.str, r: [x - 0.15 * h, y - w, x + h, y] }
+    const x0 = o.align === 'center' ? x - w / 2 : o.align === 'right' ? x - w : x
+    return { text: o.str, r: [x0, y - 0.15 * h, x0 + w, y + h] }
+  })
+}
+
+// The trig map's cross was kept clear of each station's estimated box, not of the lettering actually set, so its
+// Y figure ran through "(Christmas Gift)" and "(Thornhill)", lettered beside their signs.
+test('a cross in an inset keeps its figures clear of the stations\' lettering', () => {
+  const { model } = generateWorkingPlan(masunungureBaseSpec)
+  const names = opRects(model, 'INSET'), figures = opRects(model, 'GRID-TEXT')
+  const clashes = []
+  for (const g of figures) for (const t of names) if (meet(g.r, t.r)) clashes.push(`${g.text} / ${t.text}`)
+  expect(clashes).toEqual([])
+})

@@ -172,7 +172,7 @@ import { listAdoptedBeacons } from '@/services/adoptedBeacons'
 import { createBaseParcel, baseError, type BaseParcel } from '@/services/cadastralBase'
 import type { CapeUnit, Frame } from '@/utils/capeToLo'
 import {
-  parseFieldCsv, parseSearchPoints, transformSearch, parseParcelLines, searchParcel, searchParcelBody, searchAreaM2, isFoundStatus,
+  parseFieldCsv, parseSearchPoints, safeFileName, transformSearch, parseParcelLines, searchParcel, searchParcelBody, searchAreaM2, isFoundStatus,
   type FieldPoint, type SearchTransform, type SearchParcel,
 } from '@/utils/dataSearch'
 
@@ -287,7 +287,7 @@ async function addAll() {
   try {
     if (projectId.value != null) {
       if (searchFile.value) { const n = await fileIntoProject(searchFile.value, searchFile.value.name); if (n) filed.value.push(n) }
-      const listName = listFile.value?.name ?? `${(searchFile.value?.name ?? reference.value.trim()).replace(/\.[^.]+$/, '')} - coordinate list.csv`
+      const listName = listFile.value?.name ?? `${searchFile.value ? searchFile.value.name.replace(/\.[^.]+$/, '') : safeFileName(reference.value)} - coordinate list.csv`
       const n = await fileIntoProject(new Blob([listText.value], { type: 'text/csv' }), listName)
       if (n) filed.value.push(n)
     }

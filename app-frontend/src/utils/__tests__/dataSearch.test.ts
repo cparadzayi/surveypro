@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseFieldCsv, parseSearchPoints, transformSearch, parseParcelLines, searchParcel, searchParcelBody, searchAreaM2, isFoundStatus } from '../dataSearch'
+import { safeFileName, parseFieldCsv, parseSearchPoints, transformSearch, parseParcelLines, searchParcel, searchParcelBody, searchAreaM2, isFoundStatus } from '../dataSearch'
 import { harbenSearchCsv, harbenFieldCsv, harbenParcels } from './fixtures/harbenParkSearch'
 
 const points = parseSearchPoints(harbenSearchCsv)
@@ -77,5 +77,13 @@ describe('the parcels', () => {
     expect(lodged.coord_precision_m).toBe(0.07)
     expect(searchParcelBody(t, sp, points, { ...meta, gpNo: '123' })).toMatchObject({ status: 'approved', general_plan_no: '123' })
     expect(searchParcelBody(t, searchParcel(t, defs[7], points, 'foot'), points, meta)).toMatchObject({ kind: 'road', road_name: 'Road' })
+  })
+})
+
+describe('the filed list\'s name', () => {
+  it('keeps a reference whole, without folder separators or characters Windows refuses', () => {
+    expect(safeFileName('Harben Park search (S.R. 3411 and the plan of Lot 4)')).toBe('Harben Park search (S.R. 3411 and the plan of Lot 4)')
+    expect(safeFileName('S.G. 195/48: Subdivision C?')).toBe('S.G. 195-48- Subdivision C')
+    expect(safeFileName('  ')).toBe('search')
   })
 })

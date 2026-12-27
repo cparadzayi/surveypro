@@ -46,7 +46,7 @@ describe('Data search screen (Harben Park)', () => {
     const rows = root.querySelectorAll('section:last-of-type tbody tr')
     expect(rows.length).toBe(8)
     expect(root.textContent).toMatch(/2\.0230/)
-    const add = [...root.querySelectorAll('button')].find(b => /Add 8 parcels/.test(b.textContent!))!
+    const add = Array.from(root.querySelectorAll('button')).find(b => /Add 8 parcels/.test(b.textContent!))!
     expect(add.disabled).toBe(false)
     add.click(); await flush()
     expect(created).toHaveLength(8)

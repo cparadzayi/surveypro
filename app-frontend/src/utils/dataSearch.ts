@@ -223,3 +223,8 @@ export function searchParcelBody(t: SearchTransform, sp: SearchParcel, points: P
     ring: sp.corners.map(c => ({ name: c.name, y: Number(c.y.toFixed(3)), x: Number(c.x.toFixed(3)) })),
   }
 }
+
+/** A reference as a file name: no folder separators or characters Windows refuses, at most 80 characters. */
+export function safeFileName(text: string): string {
+  return String(text ?? '').replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[-. ]+$/, '') || 'search'
+}

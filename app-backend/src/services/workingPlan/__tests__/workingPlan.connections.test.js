@@ -2,6 +2,7 @@ import { describe, test, expect } from '@jest/globals'
 import { generateWorkingPlan } from '../working-plan.js'
 import { brackenhurstSpec } from './fixtures/brackenhurstSpec.js'
 import { sr237Spec } from './fixtures/sr237Spec.js'
+import { masunungureSpec } from './fixtures/masunungureSpec.js'
 
 /** LINE entities on the CONNECTION layer, as [[e, n], [e, n]] (DXF x = easting = -Y, y = northing = -X). */
 function connectionLines(dxf) {
@@ -250,4 +251,31 @@ test('SR 237: the grid keeps only the crosses that surround the figure (it drew 
   const ys = [...out.dxf.matchAll(/\nY = (-?\d+)\r?\n/g)].map((m) => m[1])
   expect(ys.length).toBeGreaterThanOrEqual(4)
   expect(new Set(ys).size).toBe(ys.length)
+})
+
+// Masunungure: the remainder lies between Lots 2 and 4 on the parent's back boundary, and Lots 2 and 4 are tied
+// along that line over the remainder (2B -> A4 over 3B, 3B -> PG6 over 2B and 1B). Those ties are the sides
+// already drawn; drawn again they struck through the 3B and 2B signs.
+describe('Masunungure: no line runs through a beacon', () => {
+  test('a tie along drawn sides, beacon to beacon, is not drawn again', () => {
+    const out = generateWorkingPlan({ ...masunungureSpec, connections: [{ from: '2B', to: 'A4' }, { from: '3B', to: 'PG6' }] })
+    expect(connectionLines(out.dxf)).toHaveLength(0)
+  })
+  test('a tie that passes a sign but not along drawn sides is gapped there', () => {
+    // RD -> 1D runs along the road's side RD-1D past 2A and 1A, but the road's ring has RD-1D as one side
+    const out = generateWorkingPlan({ ...masunungureSpec, connections: [{ from: 'RD', to: '2B' }, { from: '1D', to: '2B' }] })
+    const lines = connectionLines(out.dxf)
+    expect(lines.length).toBeGreaterThan(0)
+    // no piece of any tie comes within a sign's radius of a beacon it does not end at
+    const r = 0.5 * out.scale / 1000   // half a millimetre on paper: well inside any sign
+    for (const [a, b] of lines) {
+      for (const bc of masunungureSpec.beacons) {
+        const p = ground(bc)
+        const len = dist(a, b), t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (len * len)))
+        const q = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]
+        if (['RD', '1D', '2B'].includes(bc.name)) continue
+        expect(dist(p, q)).toBeGreaterThan(r)
+      }
+    }
+  })
 })

@@ -1012,6 +1012,32 @@ function sharedWithDrawnParcel(
   })
 }
 
+/**
+ * Whether the remainder's side from-to lies along a side of a drawn parcel without sharing its two beacons: the
+ * remainder's frontage 2A-RD of Masunungure lies along the road's side RD-1D, which runs on past 2A to 1A and 1D.
+ * Such a side is the new parcel's boundary, drawn solid; only the remainder's sides on the parent boundary are
+ * dashed.
+ */
+function alongDrawnParcel(
+  from: string, to: string, otherRings: string[][], byName: Map<string, { X: number; Y: number }>,
+): boolean {
+  const P = byName.get(from), Q = byName.get(to)
+  if (!P || !Q) return false
+  const tol = 0.05   // metres: the rounding slop of a lodged co-ordinate
+  const onSeg = (p: { X: number; Y: number }, a: { X: number; Y: number }, b: { X: number; Y: number }) => {
+    const len = Math.hypot(b.Y - a.Y, b.X - a.X)
+    if (!(len > 0)) return false
+    const uy = (b.Y - a.Y) / len, ux = (b.X - a.X) / len
+    const t = (p.Y - a.Y) * uy + (p.X - a.X) * ux
+    const off = Math.abs(-(p.Y - a.Y) * ux + (p.X - a.X) * uy)
+    return off <= tol && t >= -tol && t <= len + tol
+  }
+  return otherRings.some(r => r.some((n, i) => {
+    const a = byName.get(n), b = byName.get(r[(i + 1) % r.length])
+    return !!a && !!b && onSeg(P, a, b) && onSeg(Q, a, b)
+  }))
+}
+
 function sideFeatures(
   ring: Array<{ name: string; X: number; Y: number }>,
   annotations: Array<{ side?: string; role?: string; label?: string; widthM?: number }> | undefined,
@@ -1458,7 +1484,7 @@ export function buildWorkingPlanSpec(
   const remainderBoundary = (remainderRing ?? []).flatMap((name, i) => {
     const from = name
     const to = remainderRing![(i + 1) % remainderRing!.length]
-    return sharedWithDrawnParcel(from, to, drawnRings) ? [] : [{ from, to }]
+    return sharedWithDrawnParcel(from, to, drawnRings) || alongDrawnParcel(from, to, drawnRings, byName) ? [] : [{ from, to }]
   })
 
   const squash = (t: unknown) => String(t ?? '').replace(/\s+/g, '').toUpperCase()

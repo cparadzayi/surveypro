@@ -542,7 +542,7 @@ import { describeComposition } from '@/utils/recordComposition'
 import { subjectSides, annotationsForSubject, hydrateAnnotationsMap, type SideAnnotation } from './sideAnnotations'
 import { hydrateServitudes, buildPartyWallStatementRows, type PartyWallStatementRow } from './servitudes'
 import type { PartyWallRow } from '@/utils/fieldBookPagination'
-import { makeConnection, upsertConnection, dismissConnection, autoConnections, mergeConnections, connectingDataRows, distanceBetween, bearingSouthBetween, formatBearingDMS, toLoPoint, vertexBeaconNames, type Connection, type StoredConnection, type LoPoint, type ConnectingDataRow } from './connections'
+import { makeConnection, upsertConnection, dismissConnection, autoConnections, mergeConnections, parentBoundaryRuns, adoptedConnectionWarnings, sideKey, type BoundaryRun, connectingDataRows, distanceBetween, bearingSouthBetween, formatBearingDMS, toLoPoint, vertexBeaconNames, type Connection, type StoredConnection, type LoPoint, type ConnectingDataRow } from './connections'
 import { isRemainderParcel, isRoadParcel } from '@/utils/designationParcels'
 import { beaconAlignment, describeAlignment, type AlignmentResult } from '../../../../../app-shared/beaconAlignment'
 import { withStandWord } from '../../../../../app-shared/standSubject'
@@ -746,6 +746,35 @@ function remainingExtentNames(rem: any, list: any[]): string[] {
 }
 /** A parcel that is a new stand of the subdivision: not the remainder, nor a road digitised as a parcel. */
 const isNewStand = (p: any, rem: any) => p !== rem && p?.id !== rem?.id && !isRoadParcel(p)
+/** Names of the beacons adopted from a previous survey (not visited), for SI 727 s.44(2) proviso (i). */
+const adoptedBeaconNames = ref<Set<string>>(new Set())
+/**
+ * SI 727 s.44(2): what else a new corner may be connected to besides the remaining extent's beacons. A found
+ * beacon (status F: found in the field, or adopted) of the parent property or of a previous subdivision of it --
+ * such as one between two surveyed stands that abut the remainder -- counts where it stands on a straight run of
+ * the parent property's boundary, which is the outline of the remainder, the new stands and any road parcel.
+ */
+function section44Context(rem: any, list: any[], points: Map<string, LoPoint>): { found: string[]; parentRuns: BoundaryRun[]; standSides: Set<string>; oldsFoundOnly: boolean } {
+  const found: string[] = []
+  for (const p of coordinatePoints.value as any[]) {
+    const name = String(p?.name ?? '').trim()
+    if (name && /^F/i.test(String(p?.status ?? ''))) found.push(name)
+  }
+  const rings: string[][] = []
+  const standSides = new Set<string>()
+  for (const p of list) {
+    if (!(p === rem || p?.id === rem?.id || isRoadParcel(p) || isNewStand(p, rem))) continue
+    let r = ringNames(p)
+    if (r.length < 3) {
+      const g = p?.geom?.coordinates?.[0]
+      if (Array.isArray(g) && g.length >= 3) r = vertexBeaconNames(g as Array<[number, number]>, points)
+    }
+    if (r.length >= 3) rings.push(r)
+    if (r.length >= 3 && isNewStand(p, rem)) for (let i = 0; i < r.length; i++) standSides.add(sideKey(r[i], r[(i + 1) % r.length]))
+  }
+  // A true remaining extent: tie only to its found beacons. An outside figure in its place keeps its own (s.52(4)).
+  return { found, parentRuns: parentBoundaryRuns(rings, points), standSides, oldsFoundOnly: isRemainderParcel(rem) }
+}
 const generatedConnections = computed<Connection[]>(() => {
   if (!isDiagramMode.value || selectedDiagramParcelId.value == null) return []
   const list = Array.isArray(parcels.value) ? parcels.value : []
@@ -756,7 +785,8 @@ const generatedConnections = computed<Connection[]>(() => {
   const corners = subjectVertexBeacons().map(v => v.beacon)
   const newBeacons = new Set<string>(corners.filter(Boolean))
   for (const p of list) if (isNewStand(p, rem)) for (const n of ringNames(p)) newBeacons.add(n)
-  return autoConnections({ corners, remainder, newBeacons, points: loPointsByName() })
+  const points = loPointsByName()
+  return autoConnections({ corners, remainder, newBeacons, points, ...section44Context(rem, list, points) })
 })
 /** What the figure shows and the diagram carries: the generated connections, with the surveyor's own over them. */
 const currentConnections = computed<Connection[]>(() => mergeConnections(generatedConnections.value, storedConnections.value))
@@ -777,11 +807,12 @@ function connectingDataForCalculations(): ConnectingDataRow[] {
   const newBeacons = new Set<string>()
   for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
   const rows: ConnectingDataRow[] = []
+  const s44 = generate ? section44Context(rem, list, points) : { found: [], parentRuns: [], standSides: new Set<string>(), oldsFoundOnly: false }
   for (const p of list) {
     const stored = connectionsBySubject.value[String(p.id)] ?? []
     const ring = p?.geom?.coordinates?.[0]
     const generated = generate && subjects.includes(p) && Array.isArray(ring) && ring.length >= 3
-      ? autoConnections({ corners: vertexBeaconNames(ring as Array<[number, number]>, points), remainder, newBeacons, points })
+      ? autoConnections({ corners: vertexBeaconNames(ring as Array<[number, number]>, points), remainder, newBeacons, points, ...s44 })
       : []
     rows.push(...connectingDataRows(String(p.stand ?? p.designation ?? p.id), mergeConnections(generated, stored), points))
   }
@@ -806,11 +837,12 @@ function workingPlanConnections(): Array<{ from: string; to: string }> {
     const newBeacons = new Set<string>()
     const subjects = list.filter(p => isNewStand(p, rem))
     for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
+    const s44 = section44Context(rem, list, points)
     for (const p of subjects) {
       const ring = p?.geom?.coordinates?.[0]
       if (!Array.isArray(ring) || ring.length < 3) continue
       const corners = vertexBeaconNames(ring as Array<[number, number]>, points)
-      const generated = autoConnections({ corners, remainder, newBeacons, points })
+      const generated = autoConnections({ corners, remainder, newBeacons, points, ...s44 })
       mergeConnections(generated, connectionsBySubject.value[String(p.id)] ?? []).forEach(add)
     }
   }
@@ -1777,6 +1809,9 @@ async function loadData() {
       console.warn('[SurveyPlanMap] adopted beacons not read:', e?.message)
     }
     const allPoints = withAdoptedPoints(ownPoints, adopted)
+    // A survey point of the same name wins over an adopted one (withAdoptedPoints), and is then not adopted.
+    const own = new Set((ownPoints as any[]).map((p: any) => String(p?.name ?? '').trim()))
+    adoptedBeaconNames.value = new Set(adopted.map((a: any) => String(a?.point_name ?? '').trim()).filter((n: string) => n && !own.has(n)))
 
     // Use all project coordinate points — backend handles spatial filtering
     coordinatePoints.value = allPoints
@@ -5294,6 +5329,7 @@ async function generatePlanDocumentsWith(
     // refuses one that must be corrected).
     try {
       for (const r of alignmentResults()) if (r.band !== 'on-line') generationWarnings.push(`SI 727, Section 16(5): ${describeAlignment(r)}`)
+      generationWarnings.push(...adoptedConnectionWarnings(connectingDataForCalculations(), adoptedBeaconNames.value, loPointsByName()))
     } catch (e: any) {
       console.warn('[PlanDocs] beacon alignment check did not run:', e?.message)
     }

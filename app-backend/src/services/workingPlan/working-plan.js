@@ -1153,6 +1153,9 @@ const crowded = crowdedClusters(
       [G(n).e, G(n).n],
       [G(p.ring[(i + 1) % p.ring.length]).e, G(p.ring[(i + 1) % p.ring.length]).n]])),
     ...splitLines.flatMap((pl) => pl.slice(1).map((q, i) => [pl[i], q])),
+    // the remainder's dashed sides are lines too: a beacon name set on one hides the dash (Masunungure's 2B)
+    ...(spec.remainderBoundary ?? []).filter((r) => byName.has(r.from) && byName.has(r.to))
+      .map((r) => [[G(r.from).e, G(r.from).n], [G(r.to).e, G(r.to).n]]),
   ];
 
   // occupied rectangles, so labels do not sit on top of each other or a symbol
@@ -2303,9 +2306,28 @@ const crowded = crowdedClusters(
     const i = r.indexOf(x), j = r.indexOf(y);
     return i >= 0 && j >= 0 && (Math.abs(i - j) === 1 || Math.abs(i - j) === r.length - 1);
   });
+  const isDrawnSide = (x, y) => isRingSide(x, y)
+    || (spec.remainderBoundary ?? []).some((s) => (s.from === x && s.to === y) || (s.from === y && s.to === x));
+  /** A tie that runs along drawn sides beacon to beacon (Masunungure's 2B -> A4, over 3B, along the remainder's
+   *  3B-2B and Lot 4's 3B-A4) is those sides: drawn again it would strike through the signs between. */
+  const alongDrawnSides = (x, y) => {
+    const A = G(x), B = G(y);
+    const len = Math.hypot(B.e - A.e, B.n - A.n);
+    if (!(len > 0)) return false;
+    const ux = (B.e - A.e) / len, uy = (B.n - A.n) / len;
+    const tol = 0.05;   // ground metres: the rounding slop of a lodged co-ordinate
+    const on = [...byName.values()]
+      .map((b) => ({ name: b.name, t: (b.e - A.e) * ux + (b.n - A.n) * uy, off: Math.abs(-(b.e - A.e) * uy + (b.n - A.n) * ux) }))
+      .filter((b) => b.name !== x && b.name !== y && b.off <= tol && b.t > tol && b.t < len - tol)
+      .sort((p, q) => p.t - q.t)
+      .map((b) => b.name);
+    const chain = [x, ...on, y];
+    return chain.length > 2 && chain.every((n, i) => i === 0 || isDrawnSide(chain[i - 1], n));
+  };
   const connections = (spec.connections ?? [])
     .map((c) => ({ from: String(c?.from ?? '').trim(), to: String(c?.to ?? '').trim() }))
-    .filter((c) => c.from && c.to && c.from !== c.to && byName.has(c.from) && byName.has(c.to) && !isRingSide(c.from, c.to));
+    .filter((c) => c.from && c.to && c.from !== c.to && byName.has(c.from) && byName.has(c.to)
+      && !isRingSide(c.from, c.to) && !alongDrawnSides(c.from, c.to));
   /** The line between two points shortened at each end by `rFrom` / `rTo` (null when they overlap). */
   const rimToRim = (A, B, rFrom, rTo) => {
     const len = Math.hypot(B[0] - A[0], B[1] - A[1]);
@@ -2318,7 +2340,8 @@ const crowded = crowdedClusters(
     const a = G(c.from), b = G(c.to);
     const seg = rimToRim([a.e, a.n], [b.e, b.n], mm(symbolClearance(a.symbol)), mm(symbolClearance(b.symbol)));
     if (!seg) continue;
-    d.line(seg[0], seg[1], { layer: 'CONNECTION' });
+    // gapped at any sign it passes, as a boundary is: a line never strikes through a beacon
+    drawWithGaps(seg[0], seg[1], midSigns(c.from, c.to), { layer: 'CONNECTION' });
     // A line on the sheet like any boundary: the beacon names set later keep off it.
     segments.push(seg);
   }

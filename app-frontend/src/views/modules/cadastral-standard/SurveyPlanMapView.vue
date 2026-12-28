@@ -798,12 +798,21 @@ const currentConnections = computed<Connection[]>(() => mergeConnections(generat
  * and whether or not the stand is the one the screen treats as the outside figure. SR 237 has a single stand,
  * 973, which is therefore its own "outside figure", and its stored SLE -> DB was left out of the Calculations.
  */
+/**
+ * Whether the stands' ties are generated: on a diagram on screen, and whenever the record encloses diagrams, whatever
+ * plan card is open. It used to be the screen's mode alone, so a record started from the Working Plan card printed its
+ * diagrams' ties (Masunungure: 1D -> PG7 12,00 m, 2B -> A4, 3B -> PG6, ...) but no Connecting data in its Calculations.
+ */
+function tiesGenerated(): boolean {
+  const composition = recordComposition.value
+  return isDiagramMode.value || !composition || !!composition.includesDiagrams
+}
 function connectingDataForCalculations(): ConnectingDataRow[] {
   const list = Array.isArray(parcels.value) ? parcels.value : []
   const rem = list.find(p => isRemainderParcel(p)) ?? getOutsideFigureParcel()
   const subjects = list.filter(p => !rem || isNewStand(p, rem))
   const remainder = rem && subjects.length > 0 && ringNames(rem).length >= 3 ? remainingExtentNames(rem, list) : []
-  const generate = isDiagramMode.value && remainder.length >= 3
+  const generate = tiesGenerated() && remainder.length >= 3
   const points = loPointsByName()
   const newBeacons = new Set<string>()
   for (const p of subjects) for (const n of ringNames(p)) newBeacons.add(n)
@@ -871,8 +880,7 @@ function alignmentResults(): AlignmentResult[] {
     }
     if (r.length >= 3) rings.push(r)
   }
-  const wasDiagram = isDiagramMode.value
-  const connections = wasDiagram ? connectingDataForCalculations() : []
+  const connections = tiesGenerated() ? connectingDataForCalculations() : []
   return beaconAlignment({ rings, points, isParent: (n) => /^F/i.test(status.get(n) ?? ''), connections, corners: alignmentCorners() })
 }
 const activeConnectionEditor = ref<{ fromBeacon: string; letter: string; toBeacon: string } | null>(null)

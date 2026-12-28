@@ -1219,7 +1219,7 @@ const crowded = crowdedClusters(
   const namedOnSheet = new Set([
     ...(spec.parcels ?? []).map((p) => p.label), ...(spec.notes ?? []).map((t) => t.text), spec.remainderLabel,
     // A road the sheet names along its side (SR 236: SLE's typed "S Road" was set straight across the SLE -> DB ray).
-    ...(spec.roads ?? []).map((r) => String(r.name ?? '').replace(/\s+[\d.]+\s*m$/i, '')),
+    ...(spec.roads ?? []).map((r) => String(r.name ?? '').replace(/\s+[\d.,]+\s*m$/i, '')),
   ].filter(Boolean).map((t) => String(t).trim().toLowerCase()));
   const cornerTyped = new Map();
   for (const [name, list] of Object.entries(spec.beaconAbutters ?? {})) {
@@ -1628,6 +1628,57 @@ const crowded = crowdedClusters(
     drawWithGaps(ca, cb, midSigns(fromName, toName), { layer });
   };
 
+  /**
+   * Where a parcel's name goes when it does not fit upright at the label point: null when it does (nothing changes),
+   * else the place, height and angle of the name set along the parcel's longest side, with small boxes along it for
+   * the obstacle set (one box round a slanting name would block everything beside it).
+   */
+  const alongParcelLabel = (pts, label, ph, cx, cy) => {
+    const text = String(label ?? '');
+    if (!text || pts.length < 3) return null;
+    const ringBeacons = [...byName.values()].filter((b) => (
+      pointInPolygon([b.e, b.n], pts) || pts.some((q, k) => pointSegmentDistance([b.e, b.n], q, pts[(k + 1) % pts.length]) < mm(1))));
+    const clearOfSigns = (P) => ringBeacons.every((b) => Math.hypot(P[0] - b.e, P[1] - b.n) > signReach(b) + mm(0.4));
+    const quadFits = (corner, ang, h, w) => {
+      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 2; j++) {
+        const u = (w * i) / 8, v = -0.15 * h + (1.15 * h * j) / 2;
+        const P = [corner[0] + u * Math.cos(ang) - v * Math.sin(ang), corner[1] + u * Math.sin(ang) + v * Math.cos(ang)];
+        if (!pointInPolygon(P, pts) || !clearOfSigns(P)) return false;
+        if (pts.some((q, k) => pointSegmentDistance(P, q, pts[(k + 1) % pts.length]) < mm(0.3))) return false;
+      }
+      return true;
+    };
+    const w0 = ph * textWidthInHeights(text);
+    if (quadFits([cx - w0 / 2, cy], 0, ph, w0)) return null;
+    let k0 = 0, best = 0;
+    pts.forEach((q, k) => { const l = Math.hypot(pts[(k + 1) % pts.length][0] - q[0], pts[(k + 1) % pts.length][1] - q[1]); if (l > best) { best = l; k0 = k } });
+    const A = pts[k0], B = pts[(k0 + 1) % pts.length];
+    let ang = Math.atan2(B[1] - A[1], B[0] - A[0]);
+    if (ang > Math.PI / 2) ang -= Math.PI; else if (ang < -Math.PI / 2) ang += Math.PI;
+    const ux = Math.cos(ang), uy = Math.sin(ang), nx = -uy, ny = ux;
+    const reach = Math.max(...pts.map((q) => Math.abs((q[0] - cx) * ux + (q[1] - cy) * uy)));
+    const across = Math.max(...pts.map((q) => Math.abs((q[0] - cx) * nx + (q[1] - cy) * ny)));
+    for (let h = ph; h >= mm(2.5) - 1e-9; h -= mm(0.25)) {
+      const w = h * textWidthInHeights(text);
+      for (let t = 0; t <= reach; t += mm(0.5)) for (const sAl of t ? [t, -t] : [0]) {
+        for (let o = 0; o <= across; o += mm(0.25)) for (const sAc of o ? [o, -o] : [0]) {
+          // the centre of the name's box, then its baseline-left corner
+          const mx = cx + ux * sAl + nx * sAc, my = cy + uy * sAl + ny * sAc;
+          const corner = [mx - ux * w / 2 - nx * (0.425 * h), my - uy * w / 2 - ny * (0.425 * h)];
+          if (!quadFits(corner, ang, h, w)) continue;
+          const boxes = [];
+          const n = Math.max(1, Math.ceil(w / h));
+          for (let i = 0; i < n; i++) {
+            const c0 = [corner[0] + ux * (w * (i + 0.5)) / n + nx * 0.425 * h, corner[1] + uy * (w * (i + 0.5)) / n + ny * 0.425 * h];
+            boxes.push([c0[0] - h / 2, c0[1] - h / 2, c0[0] + h / 2, c0[1] + h / 2]);
+          }
+          return { at: corner, h, deg: (ang * 180) / Math.PI, boxes };
+        }
+      }
+    }
+    return null;
+  };
+
   /* ---- parcel boundaries, clipped clear of the beacon symbols */
   const areas = {};
   for (const p of spec.parcels) {
@@ -1658,6 +1709,15 @@ const crowded = crowdedClusters(
     // A plan of several sheets letters each part of the figure with ITS sheet number and ITS stands instead
     // (below); the one label naming every stand is then not drawn.
     const sheeted = general && (spec.sheets ?? []).length > 1;
+    // A narrow parcel (a road digitised as one, 12 m across, under 5 mm at 1:2500) cannot hold its name upright at
+    // its centre: Masunungure's ROAD lay across its own boundary and 2A's sign. It is then set along the parcel's
+    // length, inside it and clear of the beacons on it, as large as fits (never under 2,5 mm).
+    const along = !general && !p.labelAt ? alongParcelLabel(pts, p.label, ph, cx, cy) : null;
+    if (along) {
+      d.text(p.label, along.at, along.h, { layer: 'PARCEL-TEXT', style: 'ARIAL', rotation: along.deg });
+      occupied.push(...along.boxes);
+      continue;
+    }
     const top = cy - ph / 2 + ((lines.length - 1) * ph * 1.4) / 2;   // the block is centred on the figure
     if (!sheeted) lines.forEach((line, i) => {
       const y = top - i * ph * 1.4;
@@ -2174,8 +2234,27 @@ const crowded = crowdedClusters(
       [e + flipX * mm(L.gridLabel.yDx), yStart], gh,
       { layer: 'GRID-TEXT', style: 'ARIAL', rotation: -90 });
   };
-  for (const { e, n, rect, side } of ticks) {
-    occupied.push(rect);
+  // Reserved as what it draws: the cross and its two figures. The one box round all three took in the empty corner
+  // between the figures, and a road name slanting past (Masunungure's "Road 31,49m" beside 1D-PG6) found no room.
+  const tickPieces = (e, n, Xlo, Ylo, side) => {
+    const flipX = side.startsWith('left') ? -1 : 1;
+    const flipY = side.endsWith('Up') ? -1 : 1;
+    const xs = `X = ${Xlo >= 0 ? '+' : ''}${Xlo.toFixed(0)}`, ys = `Y = ${Ylo.toFixed(0)}`;
+    const yLen = GRID_CHAR_EM * gh * ys.length;
+    const yStart = flipY > 0 ? n - mm(L.gridLabel.yStartDy) : n + mm(L.gridLabel.yStartDy) + yLen;
+    const yx = e + flipX * mm(L.gridLabel.yDx);
+    // Each figure with a letter's room round it, so a beacon name is not set hard against it to read as part
+    // of it ("X = +2148960 PG6", Masunungure).
+    const room = mm(1.2);
+    const xr = textRect(xs, e + flipX * mm(L.gridLabel.xDx), n - mm(L.gridLabel.xBaselineDy), gh, flipX < 0 ? 'right' : 'left');
+    return [
+      [e - arm, n - arm, e + arm, n + arm],
+      [xr[0] - room, xr[1] - room / 2, xr[2] + room, xr[3] + room / 2],
+      [yx - 0.15 * gh - room / 2, yStart - yLen - room, yx + gh + room / 2, yStart + room],
+    ];
+  };
+  for (const { e, n, side } of ticks) {
+    occupied.push(...tickPieces(e, n, -n, -e, side));
     drawGridTick(e, n, -n, -e, side);
   }
   // Ticks drawn in insets, by inset number: every scaled inset carries one.
@@ -2526,6 +2605,28 @@ const crowded = crowdedClusters(
       Math.max(...c.map((q) => q[0])), Math.max(...c.map((q) => q[1]))];
   };
 
+  /** The four corners of a name set from (x, y) at angle ang, descenders to cap line. */
+  const slantQuad = (text, x, y, hgt, ang, wf) => {
+    const w = hgt * wf * textWidthInHeights(text);
+    return [[0, -0.15 * hgt], [w, -0.15 * hgt], [w, hgt], [0, hgt]].map(([u, v]) => [
+      x + u * Math.cos(ang) - v * Math.sin(ang), y + u * Math.sin(ang) + v * Math.cos(ang)]);
+  };
+  /** Whether that strip is on the panel, meets no reserved label and is crossed by no line. */
+  const stripClear = (Q) => {
+    const box = [Math.min(...Q.map((q) => q[0])), Math.min(...Q.map((q) => q[1])), Math.max(...Q.map((q) => q[0])), Math.max(...Q.map((q) => q[1]))];
+    if (!insidePanel(box)) return false;
+    const sep = (P, R) => {
+      for (const S of [P, R]) for (let k = 0; k < S.length; k++) {
+        const p = S[k], q = S[(k + 1) % S.length], nx = q[1] - p[1], ny = p[0] - q[0];
+        const a = P.map(([x, y]) => x * nx + y * ny), b = R.map(([x, y]) => x * nx + y * ny);
+        if (Math.max(...a) <= Math.min(...b) || Math.max(...b) <= Math.min(...a)) return true;
+      }
+      return false;
+    };
+    if (occupied.some((o) => !sep(Q, [[o[0], o[1]], [o[2], o[1]], [o[2], o[3]], [o[0], o[3]]]))) return false;
+    return !segments.some(([p, q]) => !sep(Q, [p, q]));
+  };
+
   /** Runs `fn` with the lines along the road's own line (the side and its offshoots) left out of the
    *  boundary check, for a road's name set along an offshoot: measured by its upright box, a slanting name
    *  beside a short stub always cuts the line it names. With `sideOnly`, only the lines lying WITHIN A-B are
@@ -2544,7 +2645,18 @@ const crowded = crowdedClusters(
     try { return fn(); } finally { segments.length = 0; segments.push(...kept); }
   };
 
+  // A road's name and its width on the same side are one label, "Road 31,49m", as on the diagram. Placed one after
+  // the other, the second took whatever room the first left: Masunungure's "31,49m" went 25 mm off, past PG6.
+  const sameSide = (p, q) => (p.from === q.from && p.to === q.to) || (p.from === q.to && p.to === q.from);
+  const roadLabels = [];
   for (const rd of spec.roads ?? []) {
+    const part = rd.part ?? 'name';
+    const mate = part === 'width' ? (spec.roads ?? []).find((o) => (o.part ?? 'name') === 'name' && sameSide(o, rd)) : null;
+    if (mate) continue;
+    const width = part === 'name' ? (spec.roads ?? []).find((o) => o.part === 'width' && sameSide(o, rd)) : null;
+    roadLabels.push(width ? { ...rd, name: `${String(rd.name).trim()} ${String(width.name).trim()}` } : rd);
+  }
+  for (const rd of roadLabels) {
     const a = G(rd.from), b = G(rd.to);
     let ang = Math.atan2(b.n - a.n, b.e - a.e);
     let flip = false;
@@ -2660,6 +2772,12 @@ const crowded = crowdedClusters(
         const pick = inside.length ? besideOwnLine([a.e, a.n], [b.e, b.n],
           () => bestOf(inside, (c) => rotatedRect(rd.name, c[0], c[1], hgt, ang, wf)), true) : null;
         if (pick?.clear) { chosen = pick; rhUsed = hgt; break; }
+        // Judged by the slanted strip its letters cover, not its upright box: along a slanting side the box of a
+        // longer name ("Road 31,49m", Masunungure) always met a line beside the road, and the name went off the
+        // side, past PG6, onto the offshoot.
+        const strip = inside.length ? besideOwnLine([a.e, a.n], [b.e, b.n],
+          () => inside.find((c) => stripClear(slantQuad(rd.name, c[0], c[1], hgt, ang, wf))), true) : null;
+        if (strip) { chosen = { choice: strip, rect: rotatedRect(rd.name, strip[0], strip[1], hgt, ang, wf), clear: true }; rhUsed = hgt; break; }
       }
     }
     // Nowhere clear at any size: a name across a line is untidy, a name over another name is unreadable. So
@@ -2957,7 +3075,7 @@ const crowded = crowdedClusters(
       const dx = q.e - p.e, dy = q.n - p.n, len2 = dx * dx + dy * dy || 1;
       const t = Math.max(0, Math.min(1, ((b.e - p.e) * dx + (b.n - p.n) * dy) / len2));
       if (Math.hypot(b.e - (p.e + t * dx), b.n - (p.n + t * dy)) <= 1.0) {
-        const label = String(rd.name).replace(/\s+[\d.]+\s*m$/i, '').trim();
+        const label = String(rd.name).replace(/\s+[\d.,]+\s*m$/i, '').trim();
         if (label && !out.some((o) => o.label === label)) out.push({ label });
       }
     }

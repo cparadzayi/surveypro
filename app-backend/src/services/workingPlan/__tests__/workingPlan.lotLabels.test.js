@@ -65,7 +65,8 @@ describe('working plan of a lot', () => {
   })
 
   test('the road\'s width is lettered beside its own side, not past its end', () => {
-    const at = (s) => { const b = box(all.find((t) => t.s === s)); return [(b[1]), b[3]] }
+    const at = (s) => { const b = box(all.find((t) => t.s === s || t.s.endsWith(` ${s}`))); return [(b[1]), b[3]] }
+    // set with the road's name now, as one label ("Road 31,49m")
     const [lo, hi] = at('31,49m')
     // the side runs nearly north-south: its beacons' names stand just beyond its two ends
     expect(hi).toBeLessThan(at('H26')[0])

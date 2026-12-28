@@ -351,8 +351,13 @@ const normalisedName = (s) => String(s ?? '').trim().replace(/\s+/g, ' ').toUppe
  * 5 cm of the side, as `sharedStretch` matches a shared boundary.
  */
 export function onRoadSide(ptYX, vertices, annotations) {
+  return onTaggedSide(ptYX, vertices, annotations, (a) => a?.role === 'road')
+}
+
+/** Whether a point (Y, X) lies on a side of the subject that carries a tag (sideAnnotations) passing `which`. */
+export function onTaggedSide(ptYX, vertices, annotations, which = (a) => !!a?.role) {
   const list = Array.isArray(annotations) ? annotations : []
-  const roads = new Set(list.filter((a) => a?.role === 'road' && a.side).map((a) => a.side))
+  const roads = new Set(list.filter((a) => which(a) && a.side).map((a) => a.side))
   if (!roads.size || !Array.isArray(vertices)) return false
   const n = vertices.length
   for (let k = 0; k < n; k++) {
@@ -1668,14 +1673,18 @@ export async function generateDiagramPDF(options, logger) {
       // The remaining extent's boundary is context worth drawing, but its NAME
       // is not the renderer's to add: the surveyor letters it themselves as a
       // tagged contiguous side, and both appearing puts REM on the sheet twice.
+      // At the middle of the side it shares with the figure, set outward from there (as a contiguous side's name
+      // is): the strip's centre slid toward a corner where the strip is widest (1344 of Scenic 1, pressed
+      // against REMA on stand 1694's diagram).
+      const midYX = [(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2]
+      // ...unless that side carries no tag at all: the remainder is then named "Rem." (Masunungure Lots 2 and 3,
+      // whose sides along the remainder were left untagged, showed nothing there). A tagged side keeps its tag
+      // alone, so the remainder is never named twice.
       const stand = isRemainderFeature(nb)
-        ? '' : (nb.properties?.stand ?? nb.properties?.designation ?? '')
+        ? (onTaggedSide(midYX, geometry.vertices, metadata.sideAnnotations) ? '' : 'Rem.')
+        : (nb.properties?.stand ?? nb.properties?.designation ?? '')
       if (stand) {
         // Defer drawing: placed outward, line-avoiding, once all segments are known.
-        // At the middle of the side it shares with the figure, set outward from there (as a contiguous side's name
-        // is): the strip's centre slid toward a corner where the strip is widest (1344 of Scenic 1, pressed
-        // against REMA on stand 1694's diagram).
-        const midYX = [(stretch.from[0] + stretch.to[0]) / 2, (stretch.from[1] + stretch.to[1]) / 2]
         // A parcel along a side tagged as a road IS that road (Masunungure Lot 1: the road digitised as a parcel
         // "ROAD" along DA). The road band and its name already say so; naming the parcel too put a third road
         // name beside the side.

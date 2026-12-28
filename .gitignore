@@ -115,3 +115,6 @@ app-backend/.reader-*.env
 
 # Unpublished manuscripts: kept locally, never pushed
 docs/papers/
+
+# Test-account notes for the walkthrough (credentials): never commit
+docs/walkthrough/test-survey/test-account.local.md

@@ -95,3 +95,16 @@ describe('the "-" provenance', () => {
     expect(s.provenance).toBe('-')
   })
 })
+
+import { pointStatusOrDefault } from '../beaconStatus';
+
+describe('a blank status on official control', () => {
+  it("takes the kind its designation names, never P", () => {
+    // Testvale's trigs 689/S and 695/S came in with no status and printed as placed beacons.
+    expect(pointStatusOrDefault('689/S', '', 'P')).toBe('TRIG');
+    expect(pointStatusOrDefault('6091/V', null, 'P')).toBe('OCP');
+    expect(pointStatusOrDefault('A1', '', 'P')).toBe('P');
+    expect(pointStatusOrDefault('A1', '')).toBe('');
+    expect(pointStatusOrDefault('689/S', 'F', 'P')).toBe('F');
+  });
+});

@@ -89,3 +89,20 @@ describe('the cover letter is signed by the surveyor whose survey it is', () => 
     expect(t).not.toContain('Paradzayi');
   });
 });
+
+import { enclosedRows } from '../cover-page';
+
+describe('the letter lists only what it encloses', () => {
+  it('leaves out the documents not found', () => {
+    // Testvale's letter named the Checklist, Permit, Beacon receipt and Searches as enclosed; none was there.
+    const rows = enclosedRows([
+      { label: 'Field book', displayLabel: 'Field book', present: true },
+      { label: 'Checklist', displayLabel: 'Checklist', present: false },
+    ]);
+    expect(rows.map((r) => r.label)).toEqual(['Field book']);
+  });
+  it('keeps the list as given when nothing was found, for ticking by hand', () => {
+    const none = [{ label: 'Checklist', displayLabel: 'Checklist', present: false }];
+    expect(enclosedRows(none)).toEqual(none);
+  });
+});

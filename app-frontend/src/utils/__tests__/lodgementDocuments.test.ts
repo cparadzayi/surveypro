@@ -569,3 +569,20 @@ describe('only plans directly in their folder are counted', () => {
 it('a plan row lists no digital files while LIST_DIGITAL_FILES is off', () => {
   expect(planRowDetail('diagram', { plans: 4, sheets: 4, copies: 12, dxf: 4 })).toEqual(['4 diagrams, 12 copies'])
 })
+
+import { withRecordPlans } from '../lodgementDocuments';
+
+describe('the plans the record draws are enclosed, whatever is on disk', () => {
+  it('counts every diagram the record draws and ticks the Working Plan', () => {
+    // Testvale: one diagram on disk, two drawn into the record; the letter said "1 diagram, 3 copies".
+    const onDisk = resolveLodgementDocuments([{ name: 'diagram-Lot_1_1-1500.pdf', relDir: 'output/diagrams' } as ManifestFile]);
+    const docs = withRecordPlans(onDisk, { diagrams: 2, workingPlan: true });
+    const diagram = docs.find((d) => d.label === 'Diagram')!;
+    expect(diagram).toMatchObject({ present: true, displayLabel: 'Diagrams', detail: ['2 diagrams, 6 copies'] });
+    expect(docs.find((d) => d.label === 'Working Plan')!.present).toBe(true);
+  });
+  it('leaves the Diagram row alone when the record draws none', () => {
+    const onDisk = resolveLodgementDocuments([]);
+    expect(withRecordPlans(onDisk, { diagrams: 0, workingPlan: false })).toEqual(onDisk);
+  });
+});

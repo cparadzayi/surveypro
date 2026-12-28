@@ -86,6 +86,12 @@ describe('describeProjectParcel', () => {
     expect(parentOf('Shurugwi Township')).toBeNull()
     expect(describeProjectParcel({ id: 4, stand: 'REM' }, { township: 'Shurugwi Township', designation: 'Shurugwi Township' }).review).toMatch(/parent/)
   })
+  test('a lot is named by itself, never "Stand Lot 1"', () => {
+    // Testvale, land with no township: the base proposed "Stand Lot 1" for Lot 2's side.
+    const testvale = { township: '', designation: 'Lot 7 of Testvale' }
+    expect(describeProjectParcel({ id: 8, stand: 'Lot 1', designation: 'Lot 1' }, testvale)).toMatchObject({ kind: 'other', designation: 'Lot 1', review: null })
+    expect(describeProjectParcel({ id: 9, stand: 'Remainder', designation: 'Remainder' }, testvale)).toMatchObject({ kind: 'remainder', designation: 'Remainder of Lot 7 of Testvale' })
+  })
   test('anything else is kept as "other" and flagged for review', () => {
     expect(describeProjectParcel({ id: 5, stand: 'A', designation: 'Lot A' }, sebanga)).toMatchObject({ kind: 'other', designation: 'Lot A' })
   })

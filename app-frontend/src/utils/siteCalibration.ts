@@ -510,8 +510,12 @@ export function localControlFrom(workflowState: any): LocalControlPoint[] {
   return Array.isArray(list) ? list.filter((c: any) => c && c.name && Number.isFinite(Number(c.X)) && Number.isFinite(Number(c.Y))) : []
 }
 
-/** The control points the minimum selection needs before Control Point Selection can be completed. */
-export const MIN_CONTROL_POINTS = 3
+/**
+ * The control points Control Point Selection needs before it can be completed: one. SI 727 sets no number of
+ * control points a survey must be tied to, and a survey tied to two trigs is common; the old minimum of three
+ * left such a survey only "Skip", so its field book said no control was recorded while its report cited both.
+ */
+export const MIN_CONTROL_POINTS = 1
 
 export interface CalibrationSelectionPlan {
   /** Registry ids the calibration names, in the report's order. */

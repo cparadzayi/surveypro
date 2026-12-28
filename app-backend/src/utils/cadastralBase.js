@@ -3,6 +3,7 @@
  * used by routes/cadastralBase.js. No database here.
  */
 import { placeCase } from '../../../app-shared/placeCase.js'
+import { isNamedLand } from '../../../app-shared/standSubject.js'
 
 export const KINDS = ['stand', 'remainder', 'road', 'state_land', 'servitude', 'other']
 export const STATUSES = ['lodged', 'approved', 'superseded']
@@ -142,6 +143,11 @@ export function describeProjectParcel(parcel, project) {
   }
   const stand = String(parcel.stand ?? '').trim() || null
   const own = String(parcel.designation ?? '').trim()
+  // A lot is not a stand: "Lot 1" is named by itself, never "Stand Lot 1" (app-shared/standSubject.js). With a
+  // township the township's name had happened to hide it; Testvale, land with no township, showed it.
+  if (stand && (!own || own === stand) && isNamedLand(stand)) {
+    return { kind: 'other', stand, township, designation: stand, review: null }
+  }
   if (stand && (!own || own === stand)) {
     return { kind: 'stand', stand, township, designation: township ? `Stand ${stand} ${township}` : `Stand ${stand}`, review: township ? null : 'the project has no township' }
   }

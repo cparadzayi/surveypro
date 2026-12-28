@@ -31,7 +31,7 @@ import type { ReportOnSurveyData } from '../types/cadastral';
 import { stampSequentialPageNumbers } from './pdfPageNumber';
 import { formatSurveyMonthYear } from './surveyDate';
 import { buildFoundBeaconsNarrative, srReference, type FieldPoint } from './beaconAcceptanceNarrative';
-import { composeReportSurveyOf } from './planDesignation';
+import { composeReportSurveyOf, landOf } from './planDesignation';
 import { purposeSentence } from './reportPurpose';
 import { describeAlignment, type AlignmentResult } from '../../../app-shared/beaconAlignment';
 import { adoptedSurveyBasisText, adoptedBeaconsText, isAdoptedBasis, type AdoptedBasis } from './adoptedBasis';
@@ -90,7 +90,7 @@ export function reportSurveyOfLine(options: Pick<ReportGenerationOptions,
   const t = String(options.township || '').trim();
   const p = String(options.parentProperty || '').trim();
   // The land is named in capitals, as the template and the plans name it; the whole line is capitalised below.
-  const land = t ? (p ? `${t} of ${p}` : t).replace(/\s+/g, ' ').toUpperCase() : '';
+  const land = landOf(t, p).toUpperCase();
   let line = composeReportSurveyOf({
     standNames: options.standNames,
     township: land,

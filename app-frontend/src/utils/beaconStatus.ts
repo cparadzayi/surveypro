@@ -127,6 +127,17 @@ export function officialControlKindByName(name: string | null | undefined): Offi
   return undefined;
 }
 
+/**
+ * The status a point is given when its Status cell is blank: TRIG or OCP when its designation names official
+ * control (689/S, 6091/V), else the given default. A trig listed in the field file with no status had been
+ * printed as a placed beacon ("P") in the field book, the Calculations and the Co-ordinate List.
+ */
+export function pointStatusOrDefault(name: string | null | undefined, status: string | null | undefined, fallback = ''): string {
+  const s = String(status ?? '').trim();
+  if (s) return s;
+  return officialControlKindByName(name) ?? fallback;
+}
+
 /** True when a Status column value names official control (TRIG or OCP). */
 export function isOfficialControlStatus(status: string | null | undefined): boolean {
   const kind = parseBeaconStatus(status).kind;

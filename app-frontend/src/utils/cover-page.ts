@@ -47,6 +47,12 @@ export interface CoverPageInfo {
   documents?: LodgementDocumentStatus[];
 }
 
+/** The rows the letter lists: the documents enclosed. None found leaves the list as given rather than empty. */
+export function enclosedRows(documents: LodgementDocumentStatus[]): LodgementDocumentStatus[] {
+  const present = documents.filter((d) => d.present);
+  return present.length ? present : documents;
+}
+
 export class CoverPageGenerator {
   private readonly marginLeft = 20;
   private readonly marginRight = 20;
@@ -206,10 +212,13 @@ export class CoverPageGenerator {
     pdf.text('Please find enclosed herewith the following documents for your examination and approval:', this.marginLeft, yPosition);
     yPosition += 10;
     
-    // Document List with tick boxes (ticked when the record exists on disk)
+    // Document List with tick boxes. The letter says these are enclosed, so with the documents known it lists only
+    // those that are: an unticked row still read as enclosed (Testvale's letter named the Checklist, Permit,
+    // Beacon receipt and Searches though none was in the folder, after the app had warned of each).
+    // Unknown (no list given): every row, unticked, for the surveyor to tick by hand.
     const docItems: LodgementDocumentStatus[] =
       info.documents && info.documents.length
-        ? info.documents
+        ? enclosedRows(info.documents)
         : LODGEMENT_DOCUMENTS.map((label) => ({ label, displayLabel: label, present: false }));
 
     const boxSize = 3.5;

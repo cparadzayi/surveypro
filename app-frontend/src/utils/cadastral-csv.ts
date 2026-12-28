@@ -16,6 +16,7 @@ import {
 
 import { parseSurveyDate, SURVEY_DATE_COLUMNS } from './surveyDate';
 import { isCalculatedPoint } from './calculatedPoint';
+import { pointStatusOrDefault } from './beaconStatus';
 
 import { capeLoToWGS84, type CapeLoPoint } from './coordinateTransform';
 import { normalizeBeaconName, findCaseFoldDuplicates } from '../../../app-shared/beaconName';
@@ -248,7 +249,8 @@ export function validateAndParseCSV(csv: string, loZone?: number): CSVValidation
       }
       
       const pointName = record[nameColumn] || '';
-      const pointStatus = record[statusColumn] || '';
+      // A blank status on a trig's or an official control point's designation is TRIG / OCP, not a placed beacon.
+      const pointStatus = pointStatusOrDefault(pointName, record[statusColumn]);
       const pointDescription = record[descriptionColumn] || '';
       if (!pointName) namelessRows.push(i + 1);
 

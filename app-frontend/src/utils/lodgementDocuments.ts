@@ -8,6 +8,7 @@
 import type { RecordComposition, PlanFamily } from './recordComposition';
 import {
   classifyPlanFile,
+  copiesPerPlan,
   tallyPlanFamily,
   type ManifestFile,
   type PlanFileFamily,
@@ -194,6 +195,26 @@ export const RECORD_ENCLOSED_SECTIONS = ['Field book', 'Coordinate List and Calc
 export function markRecordSectionsPresent(documents: LodgementDocumentStatus[]): LodgementDocumentStatus[] {
   const forced = new Set<string>(RECORD_ENCLOSED_SECTIONS);
   return documents.map((d) => (forced.has(d.label) ? { ...d, present: true } : d));
+}
+
+/**
+ * Mark the plans the Complete Survey Record draws itself as enclosed: a Diagram of every stand (`diagrams`) and
+ * the Working Plan. The record makes them afresh at generation, so the files on disk say nothing about what it
+ * encloses: Testvale's record drew two diagrams while one was saved, and the letter said "1 diagram, 3 copies".
+ * A count of 0 leaves the Diagram row as the disk found it (a record of General Plans encloses no diagrams).
+ */
+export function withRecordPlans(
+  documents: LodgementDocumentStatus[],
+  record: { diagrams: number; workingPlan: boolean },
+): LodgementDocumentStatus[] {
+  return documents.map((d) => {
+    if (d.label === 'Diagram' && record.diagrams > 0) {
+      const tally: PlanFamilyTally = { plans: record.diagrams, sheets: record.diagrams, copies: record.diagrams * copiesPerPlan('diagram'), dxf: 0 };
+      return { ...d, displayLabel: planRowLabel(d.label, record.diagrams), present: true, detail: planRowDetail('diagram', tally, false) };
+    }
+    if (d.label === 'Working Plan' && record.workingPlan) return { ...d, present: true };
+    return d;
+  });
 }
 
 export interface CompositionVerification {

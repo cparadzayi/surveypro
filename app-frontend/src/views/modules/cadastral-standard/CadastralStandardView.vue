@@ -1982,14 +1982,17 @@ async function generateCalculationsPart1() {
       address: calculationsInfo.value.address,
       surveyDate: calculationsInfo.value.surveyDate,
       projectTitle: calculationsInfo.value.projectTitle,
-      district: workflowState.projectInfo.district || ''
+      district: workflowState.projectInfo.district || '',
+      // The project's Lo zone: without it the Co-ordinate List made after an
+      // import was headed Lo 31 on a Lo 29 project.
+      centralMeridian: selectedProject.value?.central_meridian ?? workflowState.projectInfo.centralMeridian ?? undefined
     };
     
     // Fetch full control point data from API (project only stores IDs)
     let projectControlPoints: any[] | undefined = undefined;
     if ((selectedProject.value?.control_points && selectedProject.value.control_points.length > 0) || localControlFrom(workflowState).length > 0) {
       try {
-        const centralMeridian = workflowState.projectInfo.centralMeridian || 31;
+        const centralMeridian = selectedProject.value?.central_meridian ?? workflowState.projectInfo.centralMeridian ?? 31;
         console.log(`[generateCalculations] Fetching control points for Lo${centralMeridian}`);
 
         // Shared client: the raw fetch() here sent no Authorization header.

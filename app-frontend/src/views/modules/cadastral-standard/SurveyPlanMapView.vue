@@ -489,7 +489,7 @@ import type { CoverPageInfo } from '@/utils/cover-page'
 import { loadCoverLetterhead } from '@/utils/letterheadInfo'
 import { listCoordinatePoints, updateLandParcel, loadSurveyStandNames } from '@/services/spatial'
 import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
-import { isLinePoint } from '@/utils/beaconStatus'
+import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
@@ -554,6 +554,7 @@ import { buildParcelOptions } from '@/components/inputs/parcelSelect'
 import { buildPlanDesignation, composeSurveySource } from '@/utils/planDesignation';
 import { designationStandNames } from '@/utils/designationParcels';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
+import { withRecordPlans } from '@/utils/lodgementDocuments';
 import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
@@ -4971,15 +4972,22 @@ async function copyText(text: string, what: string) {
  * Diagrams and the working plan are drawn at the scale the renderers choose, not the dropdown's, which
  * belongs to whichever plan type the surveyor last set it for.
  */
+/** The stands the record draws a Diagram of (none when it encloses no diagrams). */
+function recordDiagramSubjects(): any[] {
+  const composition = recordComposition.value
+  if (composition && !composition.includesDiagrams) return []
+  const list = Array.isArray(parcels.value) ? parcels.value : []
+  const outsideId = getOutsideFigureParcel()?.id
+  // A road digitised as a parcel is road reserve, not a stand: it has no diagram of its own (Masunungure).
+  return list.filter((p: any) => p?.id !== outsideId && !isRemainderParcel(p) && !isRoadParcel(p))
+}
+
 async function recordPlans(signal: AbortSignal): Promise<{ plans: { label: string; blob: Blob }[]; warnings: string[] }> {
   const plans: { label: string; blob: Blob }[] = []
   const warnings: string[] = []
   const composition = recordComposition.value
   const wantDiagrams = !composition || composition.includesDiagrams
-  const list = Array.isArray(parcels.value) ? parcels.value : []
-  const outsideId = getOutsideFigureParcel()?.id
-  // A road digitised as a parcel is road reserve, not a stand: it has no diagram of its own (Masunungure).
-  const subjects = list.filter((p: any) => p?.id !== outsideId && !isRemainderParcel(p) && !isRoadParcel(p))
+  const subjects = recordDiagramSubjects()
 
   const saved = {
     planType: config.value.planType, scale: config.value.scale, sheetSize: config.value.sheetSize,
@@ -5651,7 +5659,7 @@ async function generateComprehensivePDF() {
       pointId: coord.id || coord.point_id || coord.pointId || coord.name || coord.label,
       y: parseFloat(coord.y),
       x: parseFloat(coord.x),
-      status: coord.status || 'P',
+      status: pointStatusOrDefault(coord.id || coord.point_id || coord.pointId || coord.name || coord.label, coord.status, 'P'),
       description: coord.description || coord.desc || '',
       surveyDate: coord.surveyDate || undatedDate
     }))
@@ -5673,8 +5681,11 @@ async function generateComprehensivePDF() {
     // Existence check for enclosed documents (ticks + optional warning), scoped to
     // what this record is configured to enclose.
     const recordWorkingDirectory = (props.projectInfo as any).workingDirectory
-    const { documents: lodgementDocs, missing: missingDocs, verification, unknownSheetPlans } =
-      await checkLodgementDocuments(recordWorkingDirectory, recordComposition.value)
+    const lodgementCheck = await checkLodgementDocuments(recordWorkingDirectory, recordComposition.value)
+    const { verification, unknownSheetPlans } = lodgementCheck
+    // The record draws its diagrams and the working plan itself, so those rows are enclosed whatever is on disk.
+    const lodgementDocs = withRecordPlans(lodgementCheck.documents, { diagrams: recordDiagramSubjects().length, workingPlan: true })
+    const missingDocs = lodgementDocs.filter((d) => !d.present).map((d) => d.label)
 
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators
@@ -5765,7 +5776,7 @@ async function generateComprehensivePDF() {
       pointId: coord.id || coord.point_id || coord.pointId || coord.name || coord.label,
       y: parseFloat(coord.y),
       x: parseFloat(coord.x),
-      status: coord.status || 'P',
+      status: pointStatusOrDefault(coord.id || coord.point_id || coord.pointId || coord.name || coord.label, coord.status, 'P'),
       description: coord.description || coord.desc || '',
       surveyDate: coord.surveyDate || undatedPointDate(adjustedCoords, surveyDate),
       fieldBookPage: coord.fieldBookPage || coord.fb_reference || '',

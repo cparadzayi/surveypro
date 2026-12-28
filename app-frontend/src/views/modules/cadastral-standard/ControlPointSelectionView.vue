@@ -92,7 +92,6 @@
                   <li>Required for Coordinate List generation (Step 6)</li>
                   <li>Included in the Comprehensive PDF report</li>
                   <li>Displayed in the Parcel Digitization & Areas inset map</li>
-                  <li>Minimum 3 control points required for triangulation</li>
                 </ul>
               </div>
             </div>
@@ -209,8 +208,8 @@
         <!-- Validation Messages -->
         <div v-if="!canProceed && !showSkipMessage" class="mt-4 text-sm text-amber-600">
           <p v-if="!controlPointsSelection.meridian">⚠️ Please select a central meridian to continue, or click "Skip for Now"</p>
-          <p v-if="controlPointsSelection.meridian && controlPointsSelection.points.length < 3">
-            ⚠️ Please select at least 3 control points ({{ controlPointsSelection.points.length + carriedControl.length }} selected), or click "Skip for Now"
+          <p v-if="controlPointsSelection.meridian && controlPointsSelection.points.length + carriedControl.length < MIN_CONTROL_POINTS">
+            ⚠️ Please select the control points the survey is tied to, or click "Skip for Now"
           </p>
         </div>
 
@@ -258,7 +257,7 @@ import ControlPointMapView from '@/components/cadastral/ControlPointMapView.vue'
 import { useCadastralWorkflow } from '@/composables/useCadastralWorkflow'
 import { useSurveyors } from '@/composables/useSurveyors'
 import { capeLoToWGS84 } from '@/utils/coordinateTransform'
-import { siteCalibrationFrom, matchCalibrationControlPoints, localControlFromCalibration, localControlFrom } from '@/utils/siteCalibration'
+import { siteCalibrationFrom, matchCalibrationControlPoints, localControlFromCalibration, localControlFrom, MIN_CONTROL_POINTS } from '@/utils/siteCalibration'
 // axios no longer used directly; all calls go through the shared client.
 import api from '../../../services/api'
 
@@ -444,12 +443,12 @@ const carriedControl = computed(() => localControlFrom(workflowState))
 
 const canProceed = computed(() => {
   return controlPointsSelection.value.meridian !== null &&
-         controlPointsSelection.value.points.length + carriedControl.value.length >= 3
+         controlPointsSelection.value.points.length + carriedControl.value.length >= MIN_CONTROL_POINTS
 })
 
 const isStepComplete = computed(() => {
   // Check if step is complete by looking at step data
-  return (workflowState.projectInfo.controlPointIds?.length ?? 0) + carriedControl.value.length >= 3
+  return (workflowState.projectInfo.controlPointIds?.length ?? 0) + carriedControl.value.length >= MIN_CONTROL_POINTS
 })
 
 // Planar distance calculation using Gauss coordinates (Euclidean)
@@ -725,7 +724,7 @@ const skipForNow = () => {
 
 const saveAndContinue = async () => {
   if (!canProceed.value) {
-    notifyWarning('Please select a central meridian and at least 3 control points.')
+    notifyWarning('Please select a central meridian and the control points the survey is tied to.')
     return
   }
 

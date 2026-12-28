@@ -21,10 +21,11 @@ describe('control the calibration names that the registry does not hold', () => 
     expect(plan.belowMinimum).toBe(false)
   })
 
-  it('counts toward the minimum of three', () => {
+  it('two control points complete the step: SI 727 sets no minimum of three', () => {
+    expect(MIN_CONTROL_POINTS).toBe(1)
     const two = planCalibrationSelection({ pairs: [pair('170/P', 1, 2), pair('6091/V', 3, 4)] }, [{ id: 1, monu_num: '170/P' }])
     expect(two.ids.length + two.local.length).toBe(2)
-    expect(two.belowMinimum).toBe(true)
+    expect(two.belowMinimum).toBe(false)
     const three = planCalibrationSelection({ pairs: [pair('170/P', 1, 2), pair('6091/V', 3, 4), pair('7000/V', 5, 6)] }, [{ id: 1, monu_num: '170/P' }])
     expect(three.ids.length + three.local.length).toBeGreaterThanOrEqual(MIN_CONTROL_POINTS)
     expect(three.belowMinimum).toBe(false)

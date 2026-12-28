@@ -64,6 +64,11 @@ export function classifyPlanFile(
   return null;
 }
 
+/** The copies of one plan of this family that are lodged. */
+export function copiesPerPlan(family: PlanFileFamily): number {
+  return COPIES_PER_PLAN[family];
+}
+
 export interface PlanFamilyTally {
   /** Files with role 'sheet' — i.e. distinct lodged plans. */
   plans: number;

@@ -307,13 +307,23 @@ export function displayDescription(point: Pick<AdjustedCoordinate, 'status' | 'd
 export function fpAndFieldBookCells(
   point: Pick<AdjustedCoordinate, 'status' | 'description' | 'fieldBookPage'>,
 ): { fp: string; fb: string } {
-  const { provenance } = parseBeaconStatus(point.status);
+  const { provenance, kind } = parseBeaconStatus(point.status);
 
   if (provenance === '-') return { fp: '-', fb: '-' };
 
   // Not visited, so no F or P to claim — but the F. B cell cites the page of
   // the field book's CALCULATED POINTS block the point prints on.
   if (isCalculatedRow(point)) return { fp: '-', fb: point.fieldBookPage || '-' };
+
+  // A stated found/placed half is the cell, whichever side of the slash it was written on: "WS/P" had printed
+  // "W". A working station with no provenance ("WS") was set out by the survey, as the SG's sample lists ST1AD
+  // under Working Stations with P; any other kind alone says nothing of F or P, so the cell is a dash, not its
+  // first letter.
+  const fb = point.fieldBookPage || '-';
+  if (provenance === 'F' || provenance === 'FN') return { fp: 'F', fb };
+  if (provenance === 'P') return { fp: 'P', fb };
+  if (kind === 'WS' || kind === 'WSU') return { fp: 'P', fb };
+  if (kind) return { fp: '-', fb };
 
   // Unchanged for every observed point: the first character of the status,
   // upper-cased, and the field book page it cross-references.
@@ -409,6 +419,7 @@ export class CoordinateListGenerator {
     
     // Group points by type
     const groupedPoints = this.groupPointsByType(adjustedCoordinates);
+    let listedTwice = 0;
     
     // Prepend project control points to TRIG BEACONS section
     // These are the control points selected during project creation
@@ -452,8 +463,14 @@ export class CoordinateListGenerator {
       console.log('[CoordinateList] Converted trig points:', trigPoints.length);
       console.log('[CoordinateList] First converted trig point:', trigPoints[0]);
       
-      // Prepend control points to trig beacons (they come first)
-      groupedPoints.trig = [...trigPoints, ...groupedPoints.trig];
+      // Prepend control points to trig beacons (they come first). A selected control point that the field file
+      // also lists (Testvale's 689/S and 695/S, observed and imported) is one station: it is listed once, from
+      // the registry, not again from the survey's points.
+      const key = (id: unknown) => String(id ?? '').trim().toUpperCase();
+      const selected = new Set(trigPoints.map(t => key(t.pointId)));
+      const before = groupedPoints.trig.length;
+      groupedPoints.trig = [...trigPoints, ...groupedPoints.trig.filter(p => !selected.has(key(p.pointId)))];
+      listedTwice = before + trigPoints.length - groupedPoints.trig.length;
     }
 
     // Adopted beacons, converted the same way control points are: never in
@@ -487,7 +504,8 @@ export class CoordinateListGenerator {
     // Generate cover page
     const totalPoints = adjustedCoordinates.length
       + (projectControlPoints?.length || 0)
-      + (adoptedBeacons?.length || 0);
+      + (adoptedBeacons?.length || 0)
+      - listedTwice;
     this.generateCoverPage(pdf, surveyorInfo, totalPoints);
     
     // Generate continuous list with all sections

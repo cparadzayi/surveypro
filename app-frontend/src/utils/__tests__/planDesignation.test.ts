@@ -152,8 +152,15 @@ describe('composeSurveySource', () => {
     expect(composeSurveySource('  Brackenhurst   Township ', '  Stand  87  Brackenhurst  Township '))
       .toBe('Brackenhurst Township of Stand 87 Brackenhurst Township');
   });
-  it('returns empty string when no township is provided', () => {
-    expect(composeSurveySource('', 'Stand 87 Brackenhurst Township')).toBe('');
+  it('names land outside a township by its parent alone', () => {
+    // A farm subdivision has no township: requiring one made the surveyor repeat the farm's name, and every
+    // document printed "Testvale of Lot 7 of Testvale".
+    expect(composeSurveySource('', 'Lot 7 of Testvale')).toBe('Lot 7 of Testvale');
+    expect(composeDesignation(['Lot 1', 'Lot 2'], '', 'Lot 7 of Testvale')).toBe('LOTS 1-2 OF LOT 7 OF TESTVALE');
+  });
+
+  it('returns empty string when neither a township nor a parent is provided', () => {
+    expect(composeSurveySource('', '')).toBe('');
   });
 });
 

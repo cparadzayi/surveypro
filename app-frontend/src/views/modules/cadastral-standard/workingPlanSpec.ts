@@ -5,7 +5,7 @@ import { isReferenceMarkName } from '../../../../../app-shared/beaconName'
 import { displayTrigName } from '../../../../../app-shared/trigName'
 import { isNamedLand, withStandWord } from '../../../../../app-shared/standSubject'
 import { isRoadName } from '../../../../../app-shared/roadParcel'
-import { designationPhrase, formatStandRanges } from '@/utils/planDesignation'
+import { designationPhrase, formatStandRanges, fullDesignationPhrase } from '@/utils/planDesignation'
 import { isRemainderParcel } from '@/utils/designationParcels'
 /**
  * Builds the Working Plan module's `spec` from what SurveyPlanMapView already
@@ -762,12 +762,18 @@ export function workingPlanTitle(projectInfo: any, standNames: string[] = []): s
   const lines = ['WORKING PLAN OF']
   const designation = String(projectInfo?.designation ?? '').trim()
   const surveyOf = String(projectInfo?.surveyOf ?? '').trim()
-  const phrase = designationPhrase(surveyOf || designation, standNames)
   const parent = String(projectInfo?.parentProperty ?? '').trim()
+  // Land outside a township: the survey is OF the parent itself ("Lot 7 of Testvale"), so it is named once,
+  // in full ("LOTS 1-2 OF LOT 7 OF TESTVALE"), with no "OF ..." line repeating it. designationPhrase would keep
+  // only the part before its first "of" (taking it for a township) and the parent line would add it again.
+  const ofParentAlone = !!parent && surveyOf.toUpperCase() === parent.toUpperCase()
+  const phrase = ofParentAlone
+    ? fullDesignationPhrase(surveyOf, standNames)
+    : designationPhrase(surveyOf || designation, standNames)
   const district = String(projectInfo?.district ?? '').trim()
   const land = phrase || designation.toUpperCase()
   if (surveyOf || designation) lines.push(land)
-  if (parent) lines.push(`OF ${parent.toUpperCase()}`)
+  if (parent && !ofParentAlone) lines.push(`OF ${parent.toUpperCase()}`)
   // A stand of a township is named in full by its designation: no district line unless a parent is named
   // ("STANDS 973 SHURUGWI TOWNSHIP", not followed by "SELUKWE DISTRICT"). A farm or a subdivided parent keeps it.
   const townshipOnly = !parent && /\bTOWNSHIP\b/i.test(land)
@@ -1553,10 +1559,24 @@ export function buildWorkingPlanSpec(
   const namesDrawnParcel = (n: NoteCandidate) => !general && remainderNotes.has(n) && parcels.some(p => bare(p.label) === bare(n.text)
     && (!n.side || p.ring.includes(n.side.from) || p.ring.includes(n.side.to)))
 
+  // Nor is a neighbour named across a side it shares with this parcel when the sheet draws that neighbour: it is
+  // drawn and lettered there already, and its name, pushed clear of every drawn ring, crossed the neighbour and
+  // was set beyond the far boundary (Testvale: "Lot 2" west of the Remainder, "Lot 1" east of Lot 1, and
+  // "Remainder of ..." off the paper). This replaces "two stands side by side still name each other".
+  const hasSide = (ring: string[], side: { from: string; to: string }) => ring.some((a, i) => {
+    const b = ring[(i + 1) % ring.length]
+    return (a === side.from && b === side.to) || (a === side.to && b === side.from)
+  })
+  const namesTheRemainder = (t: string) => REMAINDER_NAME.test(squash(t)) || /^REM(AINDER)?(OF|[./]|$)/.test(squash(t))
+    || (remainderLabel != null && squash(t) === squash(remainderLabel))
+  const namesDrawnNeighbour = (n: NoteCandidate) => !general && !!n.side && (
+    parcels.some(p => bare(p.label) === bare(n.text) && hasSide(p.ring, n.side!))
+    || (!!remainderRing && hasSide(remainderRing, n.side) && namesTheRemainder(n.text)))
+
   // Every side is lettered (SR 237: State Land on SLA-SLB and on SLB-SLC), except that one name along one
   // straight line is lettered once, on its longest piece: 'Rem./' beyond two stands side by side is one line.
   const finalNotes: WorkingPlanNote[] = oncePerStraightRun(
-    notes.filter(n => !namesThisSheet(n.text) && !namesDrawnParcel(n)), byName)
+    notes.filter(n => !namesThisSheet(n.text) && !namesDrawnParcel(n) && !namesDrawnNeighbour(n)), byName)
     .map(({ text, X, Y, side }) => ({ text, X, Y, ...(side ? { side } : {}) }))
   const finalRoads: WorkingPlanRoad[] = longestPerName(roads, r => r.key)
     .map(({ name, from, to, key }) => ({

@@ -155,17 +155,17 @@
             <!-- Township -->
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-2">
-                Township Name *
+                Township Name
               </label>
               <input
                 v-model="setupData.township"
                 type="text"
-                required
                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 placeholder="e.g., Maglas Township, Widdicombe Township"
               />
               <p class="mt-1 text-sm text-gray-500">
-                Appears in the General Plan title block: "[Township Name] Township comprising N stands"
+                Appears in the General Plan title block: "[Township Name] Township comprising N stands".
+                Leave it blank for land outside a township (a farm or a lot of a farm): the parent property below then names the land by itself, e.g. "Lot 7 of Testvale".
               </p>
             </div>
 
@@ -358,7 +358,7 @@
                 Survey Of (auto-composed)
               </label>
               <div class="w-full px-4 py-2 border border-gray-300 rounded-md bg-gray-50 text-gray-600">
-                {{ composedSurveyOf || '— fill in the township name above —' }}
+                {{ composedSurveyOf || '— fill in the township or the parent property above —' }}
               </div>
               <p class="mt-1 text-sm text-gray-500">
                 Derived from Township + Immediate Parent Property. Stand ranges are added
@@ -515,7 +515,7 @@
             <li v-if="!setupData.surveyorId">• Surveyor must be selected</li>
             <li v-if="!setupData.projectId">• Project must be selected</li>
             <li v-if="!setupData.surveyType">• Survey type is required</li>
-            <li v-if="!setupData.township.trim()">• Township name is required</li>
+            <li v-if="!composedSurveyOf.trim()">• A township or an immediate parent property is required</li>
             <li v-if="setupData.hasParentProperty && !setupData.parentProperty.trim()">• Immediate parent property is required</li>
             <li v-if="!setupData.district">• District is required</li>
             <li v-if="!setupData.surveyDate">• Survey date is required</li>
@@ -655,7 +655,8 @@ const isFormValid = computed(() => {
     setupData.value.projectId !== null &&
     setupData.value.district.trim() !== '' &&
     setupData.value.surveyType.trim() !== '' &&
-    setupData.value.township.trim() !== '' &&
+    // A township, a parent property, or both: land outside a township has none.
+    composedSurveyOf.value.trim() !== '' &&
     (!setupData.value.hasParentProperty || setupData.value.parentProperty.trim() !== '') &&
     setupData.value.surveyDate.trim() !== '' &&
     setupData.value.instrumentDescription.trim() !== '' &&
@@ -744,7 +745,10 @@ function onProjectChange() {
     // Survey Information
     setupData.value.surveyType = project.survey_type || ''
     setupData.value.township = project.township || ''
-    const parentProp = project.parent_property || ''
+    // survey_projects has no parent_property or whole_portion column: they are kept with the workflow's Project
+    // Setup step, so a project opened again had lost its parent property (Testvale's "Lot 7 of Testvale").
+    const savedSetup = (project as any).workflow_state?.step_data?.['project-setup'] ?? {}
+    const parentProp = project.parent_property || savedSetup.parent_property || ''
     setupData.value.parentProperty = parentProp
     setupData.value.hasParentProperty = parentProp.trim() !== ''
     setupData.value.deedOfTransferNo = project.deed_of_transfer_no || ''
@@ -756,7 +760,8 @@ function onProjectChange() {
     originalTitleDeedTypeIsOther.value = false
     setupData.value.originalTitleDeedNo = project.original_title_deed_no || ''
     setupData.value.district = project.district || ''
-    setupData.value.wholePortion = project.whole_portion || 'the whole'
+    // The step's own copy first: a column added late (migration 116) holds its default, not what was chosen.
+    setupData.value.wholePortion = savedSetup.whole_portion || project.whole_portion || 'the whole'
     setupData.value.surveyDate = formatDateForInput(project.survey_date)
     void loadSurveyDateEnd(project.id)
     setupData.value.surveyOf = project.designation || ''
@@ -956,7 +961,8 @@ async function completeSetup() {
       surveyorId: setupData.value.surveyorId!,
       projectId: finalProjectId!,
       surveyType: setupData.value.surveyType,
-      township: setupData.value.township || undefined,
+      // '' (not undefined) so a township cleared for land outside a township is saved as cleared.
+      township: setupData.value.township.trim(),
       parentProperty: setupData.value.parentProperty || undefined,
       deedOfTransferNo: setupData.value.deedOfTransferNo || undefined,
       parentDiagramNo: setupData.value.parentDiagramNo || undefined,

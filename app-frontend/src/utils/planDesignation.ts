@@ -74,11 +74,22 @@ export function buildPlanDesignation(standNames: string[], surveyOf: string): st
  * township (the checkbox-off "whole township" case).
  */
 export function composeSurveySource(township: string, parentProperty?: string): string {
+  const land = landOf(township, parentProperty);
+  // Title case, joining words lower: "Brackenhurst Township of Stand 87 Brackenhurst Township".
+  return land ? placeCase(land) : '';
+}
+
+/**
+ * The land a survey is of: "<township> of <parent>", the township alone, or the
+ * parent alone. Land outside a township (a farm, a lot of a farm) has no
+ * township, so the parent names it by itself: "Lot 7 of Testvale". Requiring a
+ * township there made the surveyor repeat the farm's name, and every document
+ * printed "Testvale of Lot 7 of Testvale".
+ */
+export function landOf(township?: string, parentProperty?: string): string {
   const t = String(township || '').trim().replace(/\s+/g, ' ');
   const p = String(parentProperty || '').trim().replace(/\s+/g, ' ');
-  if (!t) return '';
-  // Title case, joining words lower: "Brackenhurst Township of Stand 87 Brackenhurst Township".
-  return placeCase(p ? `${t} of ${p}` : t);
+  return t && p ? `${t} of ${p}` : (t || p);
 }
 
 /** Build the designation subject from the structured fields: "STANDS <range> <TOWNSHIP> OF <PARENT>". */
@@ -203,8 +214,8 @@ export function composeReportSurveyOf(input: ReportSurveyOfInput): string {
   const p = String(parentProperty || '').trim().replace(/\s+/g, ' ');
 
   let out = '';
-  if (t) {
-    const phrase = p ? `${t} of ${p}` : t;
+  if (t || p) {
+    const phrase = landOf(t, p);
     if (ranges.length > 0) {
       out = reportStands(ranges, phrase);
     } else {

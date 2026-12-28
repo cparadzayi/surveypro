@@ -51,3 +51,22 @@ describe('official control points in the Co-ordinate List', () => {
     expect(trig.map((p) => p.pointId)).toEqual(['332/S'])
   })
 })
+
+describe('a selected control point that the field file also lists', () => {
+  it('is listed once, from the registry', async () => {
+    // Testvale: 689/S was selected as control AND imported with the survey's points; it printed twice.
+    setActivePinia(createPinia())
+    const generator: any = new CoordinateListGenerator()
+    let trig: any[] = []
+    const sectionsFor = generator.sectionsFor.bind(generator)
+    generator.sectionsFor = (grouped: any) => { trig = grouped.trig; return sectionsFor(grouped) }
+    await generator.generateCoordinateListPDF(
+      [
+        { pointId: '689/S', status: 'TRIG', description: 'DESVAGES', y: -45427.88, x: 2148058.09, fieldBookPage: '', calculationsPage: 0 },
+        { pointId: 'A1', status: 'P', description: 'peg', y: -50020, x: 2147940, fieldBookPage: '', calculationsPage: 0 },
+      ],
+      surveyorInfo, [registryRow('689/S', 'DESVAGES', -45427.88, 2148058.09)],
+    )
+    expect(trig.map((p) => p.pointId)).toEqual(['689/S'])
+  })
+})

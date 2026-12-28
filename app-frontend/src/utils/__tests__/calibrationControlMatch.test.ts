@@ -80,8 +80,8 @@ describe('planCalibrationSelection', () => {
     expect(planCalibrationSelection(cal(['49/T', '50/T', '170/P']), registry, [14, 13, 11]).replacesExisting).toBe(false)
   })
 
-  it('says when the report leaves fewer control points than the step needs', () => {
-    expect(planCalibrationSelection(cal(['49/T', '50/T']), registry, []).belowMinimum).toBe(true)
+  it('two control points from the report are enough to complete the step', () => {
+    expect(planCalibrationSelection(cal(['49/T', '50/T']), registry, []).belowMinimum).toBe(false)
   })
 
   it('selects nothing, and replaces nothing, when no named point is in the registry', () => {

@@ -171,6 +171,12 @@ it('builds up to four heading lines', () => {
       .toEqual(['WORKING PLAN OF', 'REMAINDER OF SEBANGA POORT', 'SELUKWE DISTRICT'])
   })
 
+  it('names land outside a township once, in full (Testvale)', () => {
+    expect(workingPlanTitle({
+      surveyOf: 'Lot 7 of Testvale', designation: 'Lot 7 of Testvale', parentProperty: 'Lot 7 of Testvale', district: 'Gwelo',
+    }, ['Lot 1', 'Lot 2'])).toEqual(['WORKING PLAN OF', 'LOTS 1-2 OF LOT 7 OF TESTVALE', 'GWELO DISTRICT'])
+  })
+
   it('omits the lines it has no data for', () => {
     expect(workingPlanTitle({ designation: 'Stand 405' })).toEqual(['WORKING PLAN OF', 'STAND 405'])
   })
@@ -1441,13 +1447,21 @@ describe('buildWorkingPlanSpec — no stub on a shared subdivision boundary', ()
     expect(spec.contiguous).toEqual([{ from: 'Q1', to: 'Q2', end: 'both' }])
   })
 
-  it('still letters the neighbour name on a shared boundary', () => {
-    // The stub goes; the name stays, because the reader still needs to know
-    // which parcel abuts.
+  it('does not name a drawn neighbour across the side they share', () => {
+    // 405 is drawn and lettered on this sheet. Its name, pushed clear of every drawn ring, crossed 405 and was
+    // set beyond its far boundary (Testvale: "Lot 2" west of the Remainder, "Lot 1" east of Lot 1).
     const { spec } = buildWorkingPlanSpec(twoStands({
       '404': [{ side: 'BC', role: 'contiguous', label: '405' }],
+      '405': [{ side: 'DA', role: 'contiguous', label: 'Stand 404' }],
     }))
-    expect(spec.notes?.map(n => n.text)).toEqual(['405'])
+    expect(spec.notes ?? []).toEqual([])
+  })
+
+  it('still names a neighbour on a shared side when it is not the parcel drawn there', () => {
+    const { spec } = buildWorkingPlanSpec(twoStands({
+      '404': [{ side: 'BC', role: 'contiguous', label: '406' }],
+    }))
+    expect(spec.notes?.map(n => n.text)).toEqual(['406'])
   })
 })
 

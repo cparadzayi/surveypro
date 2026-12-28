@@ -106,3 +106,18 @@ describe('fpAndFieldBookCells', () => {
       .toEqual({ fp: 'P', fb: '-' });
   });
 });
+
+describe('the F/P cell reads the found/placed half, never the first letter of a kind', () => {
+  it('a working station prints P whether or not the provenance is written, and either side of the slash', () => {
+    // Testvale's WS1 (status WS) printed "W", cut off against the description.
+    for (const status of ['WS', 'WS/P', 'P/WS', 'WSU']) {
+      expect(fpAndFieldBookCells(point({ status })).fp, status).toBe('P');
+    }
+    expect(fpAndFieldBookCells(point({ status: 'WS/F' })).fp).toBe('F');
+  });
+  it('any other kind alone prints a dash', () => {
+    for (const status of ['RM', 'TRIG', 'OCP']) {
+      expect(fpAndFieldBookCells(point({ status })).fp, status).toBe('-');
+    }
+  });
+});

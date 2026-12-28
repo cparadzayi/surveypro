@@ -1042,10 +1042,10 @@ function sharedWithDrawnParcel(
 }
 
 /**
- * Whether the remainder's side from-to lies along a side of a drawn parcel without sharing its two beacons: the
- * remainder's frontage 2A-RD of Masunungure lies along the road's side RD-1D, which runs on past 2A to 1A and 1D.
- * Such a side is the new parcel's boundary, drawn solid; only the remainder's sides on the parent boundary are
- * dashed.
+ * Whether the side from-to lies along a side of one of the rings without sharing its two beacons, as Masunungure's
+ * 2A-RD lies along RD-1D, which runs on past 2A. A remainder side along a new lot's side is the lot's boundary,
+ * drawn solid. A road strip is not a surveyed parcel, so its ring is not passed in for that: a remainder side
+ * along it is dashed. The road strip's width is found with the same test.
  */
 function alongDrawnParcel(
   from: string, to: string, otherRings: string[][], byName: Map<string, { X: number; Y: number }>,

@@ -3,7 +3,7 @@
  *
  * Worded as the surveyor's Report on Survey template (Dec 2026), e.g.
  *   "Beacons 102B, 102C, 96C, 97Z, OF2, DB, were found in good order. After comparison of coordinates between
- *    S.R. 10367, 70/94 and this survey all the found beacons/stations were accepted. The coordinates of all found
+ *    S.R. 10367, S.R. 70/94 and this survey all the found beacons/stations were accepted. The coordinates of all found
  *    beacons from this survey were adopted as final coordinates."
  * With exceptions: "... all the found beacons/stations except 87D and RM15 were accepted. The coordinates of all
  * found and accepted beacons from this survey were adopted as final coordinates."

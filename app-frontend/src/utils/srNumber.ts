@@ -36,7 +36,7 @@ export function withIssuedSrNumber<T extends ReportOnSurveyData | null | undefin
 }
 
 /**
- * How every survey record document cites a survey record: "S.R. 10367, 70/94" -- one abbreviation, "S.R.",
+ * How every survey record document cites a survey record: "S.R. 10367, S.R. 70/94" -- one abbreviation, "S.R.",
  * throughout (the surveyor's instruction, Dec 2026). A bare number (or list of them) is an S.R.
  * number; a reference already naming its kind (SR, S.R., GP, Deed ...) is kept, with "SR" written "S.R.".
  */

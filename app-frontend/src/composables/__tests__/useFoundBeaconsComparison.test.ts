@@ -180,7 +180,7 @@ describe('the original survey S.R. number is saved with the comparison', () => {
       beacons: [{ beaconId: '102B', status: 'found', adopted: true }],
       beaconComparison: { method: 'tabulation', originalSRNumber: '10367, 70/94' },
     } as any)
-    expect(n.comparisonSentence).toBe('After comparison of coordinates between S.R. 10367, 70/94 and this survey the found beacon was accepted.')
-    expect(srReference('10367, 70/94')).toBe('S.R. 10367, 70/94')
+    expect(n.comparisonSentence).toBe('After comparison of coordinates between S.R. 10367, S.R. 70/94 and this survey the found beacon was accepted.')
+    expect(srReference('10367, 70/94')).toBe('S.R. 10367, S.R. 70/94')
   })
 })

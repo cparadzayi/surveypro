@@ -726,7 +726,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
     return !(wantsEnd(k1, 'to') || wantsEnd(k2, 'from'))
   }
 
-  for (const ann of annotations) {
+  for (let ann of annotations) {
     if (!ann || !ann.side || !ann.role) continue
     // Resolve the side letters (e.g. 'AB') to a subject edge index.
     let i = -1
@@ -914,6 +914,9 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
 
     // Label the feature. Roads read ALONG the edge (rotated), just outside the strip;
     // servitude/contiguous keep the horizontal outward label (avoiding drawn lines).
+    // A road side tagged with a width but no name is still a road, and named so (Masunungure Lot 3's 12 m road
+    // along CD carried no name, and nothing was lettered there).
+    if (ann.role === 'road' && !String(ann.label ?? '').trim()) ann = { ...ann, label: 'Road' }
     if (ann.label) {
       doc.save().font('Helvetica').fontSize(DIAGRAM_FONTS.label).fillColor('#000000')
       const labelText = ann.role === 'road' && ann.widthM > 0
@@ -990,7 +993,13 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
             while (widest() > room && fsN > LABEL_FLOOR_PT) { fsN = Math.max(LABEL_FLOOR_PT, fsN - 0.5); doc.fontSize(fsN) }
           }
           const lineH = fsN * 1.15
-          lines.forEach((t, k) => {
+          // Read top to bottom whichever way the side runs: where the letters' "up" points away from the road, the
+          // first line is the one further out (Lot 3's CD read "12,00m" over "Road").
+          const th = (angleDeg * Math.PI) / 180
+          const upOut = Math.sin(th) * perpX - Math.cos(th) * perpY > 0
+          const n = lines.length
+          lines.forEach((t, k0) => {
+            const k = upOut ? n - 1 - k0 : k0
             const o = off - nameFs / 2 + fsN / 2 + k * lineH
             const lx = mid.px + perpX * o, ly = mid.py + perpY * o
             const w = doc.widthOfString(t)
@@ -1794,7 +1803,9 @@ export async function generateDiagramPDF(options, logger) {
   // A typed name, wholly in its angle: walked out from the corner while a line leaving it (a side, an offshoot)
   // runs through it.
   {
-    const segs = subjSegs.concat(neighbourSegs).map(([a, b]) => [ptXY(a), ptXY(b)])
+    // The offshoot stubs, connection rays and names set so far are lines to keep off too: Lot 3's A had
+    // Subdivision E lettered across the stub leaving A north-eastward.
+    const segs = subjSegs.concat(neighbourSegs, labelObstacles).map(([a, b]) => [ptXY(a), ptXY(b)])
     const walk = (c) => {
       const p = subjPt[c.vertex]
       const cx = c.box.x + c.box.w / 2 - p.px, cy = c.box.y + c.box.h / 2 - p.py

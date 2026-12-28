@@ -8,7 +8,7 @@ import api from './api'
 
 export interface SaveDocumentOptions {
   workingDirectory: string
-  documentType: 'field-book' | 'calculations-part1' | 'coordinate-list' | 'area-computation' | 'areas-consistency' | 'report-on-survey' | 'dsg-certificate' | 'dispensation-certificate' | 'site-calibration'
+  documentType: 'field-book' | 'calculations-part1' | 'coordinate-list' | 'area-computation' | 'areas-consistency' | 'report-on-survey' | 'dsg-certificate' | 'dispensation-certificate' | 'site-calibration' | 'beacon-receipt' | 'signed-beacon-receipt'
   fileName: string
   pdfBlob: Blob
   /**
@@ -46,7 +46,10 @@ export function resolveTargetFolder(
       return structure.reports
     case 'dsg-certificate':
     case 'dispensation-certificate':
+    case 'beacon-receipt': // for signature: not the lodged copy
       return structure.certificates
+    case 'signed-beacon-receipt': // a paper from outside the app, where the lodgement letter looks for it
+      return structure.input
     case 'site-calibration':
       return structure.calibration
     default:

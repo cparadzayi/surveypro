@@ -57,4 +57,18 @@ describe('recordFreshness', () => {
     const changed = recordFreshness({ points, dsgSurveyOf: 'STANDS 1343-1345 SEBANGA PARK TOWNSHIP', dsgSurveyOfNow: 'STANDS 1343-1345, 1694 SEBANGA PARK TOWNSHIP' })
     expect(changed.problems[0]).toMatch(/DSG Certificate is of "STANDS 1343-1345 SEBANGA PARK TOWNSHIP"; the survey's stands now make it "STANDS 1343-1345, 1694/)
   })
+
+  it('holds the land the DSG Certificate names to the survey, the numbers being the same (Testvale)', () => {
+    const renamed = recordFreshness({ points, dsgSurveyOf: 'LOTS 1-2 OF TESTVALE OF LOT 7 OF TESTVALE, GWELO DISTRICT', dsgSurveyOfNow: 'LOTS 1-2 OF LOT 7 OF TESTVALE, GWELO DISTRICT' })
+    expect(renamed.problems).toHaveLength(1)
+    expect(renamed.problems[0]).toMatch(/the survey's land is now named "LOTS 1-2 OF LOT 7 OF TESTVALE, GWELO DISTRICT"/)
+  })
+
+  it('lets the surveyor reword the land: generic words, the district, case and punctuation', () => {
+    const ok = (was: string, now: string) => recordFreshness({ points, dsgSurveyOf: was, dsgSurveyOfNow: now }).problems
+    expect(ok('Lots 1 and 2 of Lot 7 of Testvale.', 'LOTS 1-2 OF LOT 7 OF TESTVALE, GWELO DISTRICT')).toEqual([])
+    expect(ok('STAND 973 SHURUGWI', 'STAND 973 SHURUGWI TOWNSHIP, SELUKWE DISTRICT')).toEqual([])
+    expect(ok('STANDS 403-405 BRACKENHURST TOWNSHIP OF STAND 87', 'STANDS 403-405 BRACKENHURST TOWNSHIP OF STAND 87 BRACKENHURST TOWNSHIP'))
+      .toHaveLength(1)
+  })
 })

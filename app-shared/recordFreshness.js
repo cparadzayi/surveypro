@@ -13,8 +13,11 @@
  * data at the moment the record is made. Two kinds of answer:
  *  - `problems`: the copy says something the survey no longer says. The record is not made; each names the step
  *    to open and save again. The surveyor's own entries (conditions, acceptance, servitudes) are never rewritten.
- *  - The DSG Certificate's "Survey of" may be reworded by the surveyor, so only its stand numbers are held to the
- *    line the DSG step composes from the survey's stands now: a stand added or dropped since is a problem.
+ *  - The DSG Certificate's "Survey of" may be reworded by the surveyor, so its wording is not compared. What is held
+ *    to the line the DSG step composes now: its stand numbers (a stand added or dropped since), and the land it
+ *    names (the names and numbers in order, the district and generic words such as Stand, Lot, Township and "of"
+ *    left out), so a certificate saved before the land was renamed is caught too (Testvale: "LOTS 1-2 OF TESTVALE
+ *    OF LOT 7 OF TESTVALE" against "LOTS 1-2 OF LOT 7 OF TESTVALE", the same numbers).
  *
  * A found point that is NOT in the Report on Survey is not a problem: the report lists the beacons compared with an
  * earlier survey, and a station or a beacon with no earlier co-ordinates is rightly left out of that.
@@ -23,6 +26,12 @@ const key = (s) => String(s ?? '').trim().toUpperCase()
 const isPlaced = (status) => /^P/i.test(String(status ?? '').trim())
 /** The numbers a designation names (stands, ranges, a parent's number), sorted: wording and case do not count. */
 const numbersIn = (s) => (s.match(/\d+[A-Z]?/gi) ?? []).map((n) => n.toUpperCase()).sort().join(' ')
+/** Words that say what kind of land, not which: a surveyor may add, drop or change them. */
+const GENERIC = new Set(['STAND', 'STANDS', 'LOT', 'LOTS', 'OF', 'THE', 'AND', 'A', 'AN', 'TOWNSHIP', 'BEING', 'PORTION', 'WHOLE'])
+/** The land a designation names: its names and numbers in order, the district and generic words left out. */
+const landIn = (s) => String(s ?? '')
+  .replace(/[,\s]+[A-Z' -]*\bDISTRICT\b\.?\s*$/i, '')
+  .toUpperCase().split(/[^A-Z0-9]+/).filter((w) => w && !GENERIC.has(w)).join(' ')
 
 export function recordFreshness(input, { round2 }) {
   const twoDp = (v) => round2(v)
@@ -70,6 +79,8 @@ export function recordFreshness(input, { round2 }) {
   const now = String(input.dsgSurveyOfNow ?? '').trim()
   if (was && now && numbersIn(was) !== numbersIn(now)) {
     problems.push(`The DSG Certificate is of "${was}"; the survey's stands now make it "${now}". Open the DSG Certificate step and generate it again.`)
+  } else if (was && now && landIn(was) !== landIn(now)) {
+    problems.push(`The DSG Certificate is of "${was}"; the survey's land is now named "${now}". Open the DSG Certificate step and generate it again.`)
   }
 
   return { problems }

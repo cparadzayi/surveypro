@@ -906,8 +906,10 @@ const sideLength = (sd: { a: [number, number]; b: [number, number] }) =>
  */
 /**
  * One neighbour's name per straight run of sides: notes of the same name whose sides meet end to end in a
- * straight line (within 2 degrees) are one label, on the longest side; every other side keeps its own. A note
- * that does not know its side falls back to one per name.
+ * straight line (within 2 degrees) are one label; every other side keeps its own. A note that does not know its
+ * side falls back to one per name. The label stands off the middle of the WHOLE run, between its end beacons:
+ * Masunungure's Subdivision D runs along Lot 3, the remainder, Lot 2 and Lot 1 from A4 to PG6, and was set
+ * beside Lot 3's side alone.
  */
 function oncePerStraightRun(
   notes: NoteCandidate[], byName: Map<string, { X: number; Y: number }>,
@@ -933,11 +935,28 @@ function oncePerStraightRun(
     }
   }
   const best = new Map<number, NoteCandidate>()
+  const members = new Map<number, NoteCandidate[]>()
   notes.forEach((n, i) => {
     const r = find(i), held = best.get(r)
     if (!held || n.length > held.length) best.set(r, n)
+    members.set(r, [...(members.get(r) ?? []), n])
   })
-  return [...best.values()]
+  return [...best.entries()].map(([r, n]) => {
+    const group = members.get(r)!
+    const w = vec(n)
+    if (group.length < 2 || !w || !group.every(m => vec(m))) return n
+    // The run's ends: of every beacon its sides end at, the two farthest apart.
+    const ends = [...new Set(group.flatMap(m => [m.side!.from, m.side!.to]))]
+    let from = w.ends[0], to = w.ends[1], far = -1
+    for (const p of ends) for (const q of ends) {
+      const P = byName.get(p)!, Q = byName.get(q)!
+      const d = Math.hypot(P.X - Q.X, P.Y - Q.Y)
+      if (d > far) { far = d; from = p; to = q }
+    }
+    const F = byName.get(from)!, T = byName.get(to)!
+    const dx = (F.X + T.X) / 2 - (w.a.X + w.b.X) / 2, dy = (F.Y + T.Y) / 2 - (w.a.Y + w.b.Y) / 2
+    return { ...n, X: n.X + dx, Y: n.Y + dy, side: { from, to }, length: far }
+  })
 }
 
 function longestPerName<T extends { length: number }>(items: T[], nameOf: (x: T) => string): T[] {

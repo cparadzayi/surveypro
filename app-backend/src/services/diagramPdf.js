@@ -615,7 +615,7 @@ export function roadOffshootSegments(a, b, offshoots, { fromIsRoadTurn = false, 
   return out
 }
 
-function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles }) {
+function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles, connMarks = [], tf = null }) {
   if (!ann.offshoots) return []
   const n = geometry.vertices.length
   const a = [subjPt[i].px, subjPt[i].py], b = [subjPt[(i + 1) % n].px, subjPt[(i + 1) % n].py]
@@ -625,7 +625,12 @@ function drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSeg
   })
   // Where a neighbour's boundary already runs along the offshoot (SR 237: 1345's side past D), the line is not
   // drawn twice, but the offshoot is still the road's, and its name is still lettered along it.
-  const segs = all.filter(([s, t]) => !alreadyDrawnAlong(s, t, drawn, COINCIDENT_TOL_MM * PT_PER_MM))
+  // Nor where a connection's ray leaves that beacon along it: the ray is drawn there, and the two dash patterns
+  // over each other printed as one heavy line (Masunungure Lot 2: the 12,00 m tie D -> E along the road past D).
+  const letterAt = (pt) => (Math.hypot(pt[0] - a[0], pt[1] - a[1]) <= Math.hypot(pt[0] - b[0], pt[1] - b[1])
+    ? geometry.vertices[i].letter : geometry.vertices[(i + 1) % n].letter)
+  const alongRay = (s, t) => !!tf && connMarks.some((m) => m.fromLetter === letterAt(s) && stubAlongRay(s, t, tf(m.toYX)))
+  const segs = all.filter(([s, t]) => !alreadyDrawnAlong(s, t, drawn, COINCIDENT_TOL_MM * PT_PER_MM) && !alongRay(s, t))
   if (!segs.length) return all
   const on = ADJOINING_DASH_ON_MM * PT_PER_MM, off = ADJOINING_DASH_OFF_MM * PT_PER_MM
   doc.save().lineWidth(0.6).strokeColor('#000000')
@@ -859,7 +864,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           labelObstacles.push([{ px: s[0], py: s[1] }, { px: t[0], py: t[1] }])
         }
       }
-      if (ann.role === 'road') drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles })
+      if (ann.role === 'road') drawRoadOffshoots(doc, ann, i, { geometry, subjPt, joined, neighbourSegs, labelObstacles, connMarks, tf })
     } else if (ann.role === 'contiguous') {
       // Dashed outward stub at each abutting terminal (both when the neighbour spans the
       // side; one when it abuts near a single terminal). Which ends + the label anchor
@@ -1838,7 +1843,11 @@ export async function generateDiagramPDF(options, logger) {
           const near = Math.hypot(U[0] - p.px, U[1] - p.py) < beaconR + 2 ? [U, W] : Math.hypot(W[0] - p.px, W[1] - p.py) < beaconR + 2 ? [W, U] : null
           return near && Math.cos(Math.atan2(near[1][1] - near[0][1], near[1][0] - near[0][0]) - a) > Math.cos((10 * Math.PI) / 180)
         })
-        if (!along) baseCornerStubs.push([s0, s1])
+        // Nor twice: two corner neighbours share the boundary between them, and each named it as one of its own
+        // rays (Lot 4's B: Subdivisions E and D both drew B -> A5, one dashed line over the other read as solid).
+        const twice = baseCornerStubs.some(([u, w]) => Math.hypot(u[0] - s0[0], u[1] - s0[1]) < 1
+          && Math.cos(Math.atan2(w[1] - u[1], w[0] - u[0]) - a) > Math.cos((10 * Math.PI) / 180))
+        if (!along && !twice) baseCornerStubs.push([s0, s1])
       }
     }
     const nrm = (a) => ((a % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI) - Math.PI
@@ -1906,10 +1915,15 @@ export async function generateDiagramPDF(options, logger) {
       doc.fontSize(DIAGRAM_FONTS.label)
     } else doc.text(c.text, c.box.x, c.box.y, { lineBreak: false })
   }
+  // Drawn as every other offshoot is (0,6 pt, the shared dash): at 1 pt with a longer dash it read darker than
+  // the stubs beside it (Masunungure Lot 4's B -> A5).
   if (baseCornerStubs.length) {
-    doc.save().dash(4, { space: 2.5 }).lineWidth(1).strokeColor('#000000')
-    for (const [a, b] of baseCornerStubs) doc.moveTo(a[0], a[1]).lineTo(b[0], b[1]).stroke()
-    doc.undash().restore()
+    const on = ADJOINING_DASH_ON_MM * PT_PER_MM, off = ADJOINING_DASH_OFF_MM * PT_PER_MM
+    doc.save().lineWidth(0.6).strokeColor('#000000')
+    for (const [a, b] of baseCornerStubs) {
+      for (const [q0, q1] of dashSegments(a, b, on, off)) doc.moveTo(q0[0], q0[1]).lineTo(q1[0], q1[1])
+    }
+    doc.stroke().restore()
   }
   doc.layer('FIGURE_LABELS')
   doc.layer('FIGURE_LABELS')

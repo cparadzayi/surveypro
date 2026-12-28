@@ -1,13 +1,27 @@
 <template>
   <div class="config-group" role="group" aria-labelledby="cfg-beacon-receipt-label">
     <span class="config-label" id="cfg-beacon-receipt-label">Beacon receipt</span>
-    <p class="text-xs text-gray-500 mb-1">The client signs that the beacons were pointed out to them. Print it, have it signed, then upload the signed copy for the Surveyor-General.</p>
+    <p class="text-xs text-gray-500 mb-1">A letter on your letterhead: you declare the beacons handed over and the client acknowledges them. Print it, both sign, then upload the signed copy for the Surveyor-General.</p>
 
-    <label class="text-xs" for="beacon-receipt-client">Client</label>
-    <input id="beacon-receipt-client" v-model="clientName" type="text" class="config-input mb-1" placeholder="Name of the person or company signing" @change="saveClientName" />
+    <label class="text-xs" for="beacon-receipt-kind">Receipt for</label>
+    <select id="beacon-receipt-kind" v-model="kind" class="config-input mb-1" @change="saveDetails">
+      <option value="handover">Beacons of this survey, handed over</option>
+      <option value="relocation">Existing beacons, relocated and pointed out</option>
+    </select>
 
-    <label class="text-xs" for="beacon-receipt-of">Of (address, optional)</label>
-    <input id="beacon-receipt-of" v-model="clientOf" type="text" class="config-input mb-1" @change="saveDetails" />
+    <label class="text-xs" for="beacon-receipt-client">Client (blank leaves a line to write on)</label>
+    <input id="beacon-receipt-client" v-model="clientName" type="text" class="config-input mb-1" placeholder="Person or company" @change="saveClientName" />
+    <label class="text-xs"><input type="checkbox" v-model="byRepresentative" @change="saveDetails" /> A representative signs for the client</label>
+    <input v-if="byRepresentative" v-model="representativeName" type="text" class="config-input mb-1" aria-label="Representative's name"
+      placeholder="Representative's name, or blank to write in" @change="saveDetails" />
+
+    <label class="text-xs" for="beacon-receipt-to">Addressed to (optional, one line each)</label>
+    <textarea id="beacon-receipt-to" v-model="addressee" rows="3" class="config-input mb-1" placeholder="Mr B Mandima&#10;Gweru City Council&#10;Gweru" @change="saveDetails" />
+
+    <label class="text-xs" for="beacon-receipt-date">Date handed over or pointed out</label>
+    <DateInputDDMMYYYY id="beacon-receipt-date" v-model="handoverDate" class="config-input mb-1" @update:model-value="saveDetails" />
+    <label class="text-xs" for="beacon-receipt-instruction">Date of survey instruction (optional)</label>
+    <DateInputDDMMYYYY id="beacon-receipt-instruction" v-model="instructionDate" class="config-input mb-1" @update:model-value="saveDetails" />
 
     <fieldset v-if="stands.length > 1" class="mb-1">
       <legend class="text-xs">Stands this client signs for</legend>
@@ -37,12 +51,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import api from '@/services/api'
+import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
+import { loadCoverLetterhead } from '@/utils/letterheadInfo'
 import { getOutputManifest, saveDocument } from '@/services/documentStorage'
 import { resolveLodgementDocuments, type ManifestFile } from '@/utils/lodgementDocuments'
 import { notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
 import {
   beaconReceiptFileName, beaconReceiptProblems, buildBeaconReceipt, parseBeaconList, scanExtension, standsWithBeacons,
-  type BeaconReceiptInput,
+  type BeaconReceiptInput, type BeaconReceiptKind,
 } from '@/utils/beaconReceipt'
 import { surveyorInfoSource } from '@/utils/surveyorInfoSource'
 import { generateBeaconReceiptPDF } from '@/utils/beaconReceiptPdf'
@@ -51,12 +67,18 @@ const props = defineProps<{
   projectId: number
   projectInfo: any
   parcels: any[]
+  points: any[]
   surveyorName: string
   srNumber: string
 }>()
 
 const clientName = ref('')
-const clientOf = ref('')
+const kind = ref<BeaconReceiptKind>('handover')
+const byRepresentative = ref(false)
+const representativeName = ref('')
+const addressee = ref('')
+const handoverDate = ref('')
+const instructionDate = ref('')
 // Project Setup's name, as the record takes it; the screen's copy only when that step holds none.
 const setupSurveyor = ref('')
 const leftOutText = ref('')
@@ -76,7 +98,13 @@ const input = computed<BeaconReceiptInput>(() => ({
   stands: stands.value.filter((s) => chosen.value.includes(s.stand)),
   leftOut: parseBeaconList(leftOutText.value),
   clientName: clientName.value,
-  clientOf: clientOf.value,
+  kind: kind.value,
+  byRepresentative: byRepresentative.value,
+  representativeName: representativeName.value,
+  addressee: addressee.value,
+  handoverDate: handoverDate.value,
+  instructionDate: instructionDate.value,
+  descriptions: Object.fromEntries((props.points ?? []).map((p) => [String(p?.name ?? '').trim(), String(p?.description ?? '')])),
   township: props.projectInfo?.township,
   parentProperty: props.projectInfo?.parentProperty,
   fallbackSurveyOf: props.projectInfo?.surveyOf || props.projectInfo?.designation,
@@ -93,9 +121,20 @@ const shortList = computed(() => {
 const fileName = (kind: 'unsigned' | 'signed', ext?: string) => beaconReceiptFileName(
   kind, props.srNumber, props.projectInfo?.name ?? '', input.value.stands.map((s) => s.stand), allChosen.value, ext)
 
+function restore(saved: any) {
+  kind.value = saved?.kind === 'relocation' ? 'relocation' : 'handover'
+  byRepresentative.value = saved?.byRepresentative === true
+  representativeName.value = String(saved?.representativeName ?? '')
+  addressee.value = String(saved?.addressee ?? '')
+  handoverDate.value = String(saved?.handoverDate ?? '')
+  instructionDate.value = String(saved?.instructionDate ?? '')
+  leftOutText.value = String(saved?.leftOut ?? '')
+}
+
 async function load() {
   const id = props.projectId
-  clientName.value = clientOf.value = leftOutText.value = setupSurveyor.value = ''
+  clientName.value = leftOutText.value = setupSurveyor.value = ''
+  restore(null)
   signedFiles.value = []
   if (!id) return
   try {
@@ -104,8 +143,7 @@ async function load() {
     clientName.value = project.data?.project?.client_name ?? ''
     setupSurveyor.value = String(surveyorInfoSource(workflow.data?.workflow_state?.step_data)?.landSurveyor ?? '').trim()
     const saved = workflow.data?.workflow_state?.step_data?.['survey-plan']?.beaconReceipt
-    clientOf.value = String(saved?.clientOf ?? '')
-    leftOutText.value = String(saved?.leftOut ?? '')
+    restore(saved)
   } catch (e) {
     notifyFailure('Could not load the beacon receipt details', e)
   }
@@ -131,7 +169,13 @@ async function saveDetails() {
   try {
     await api.patch(`/survey-projects/${props.projectId}/workflow`, {
       step: 'survey-plan', action: 'update',
-      metadata: { beaconReceipt: { clientOf: clientOf.value, leftOut: leftOutText.value } },
+      metadata: {
+        beaconReceipt: {
+          kind: kind.value, byRepresentative: byRepresentative.value, representativeName: representativeName.value,
+          addressee: addressee.value, handoverDate: handoverDate.value, instructionDate: instructionDate.value,
+          leftOut: leftOutText.value,
+        },
+      },
     })
   } catch (e) { notifyFailure('The beacon receipt details were not saved', e) }
 }
@@ -140,7 +184,7 @@ async function make() {
   if (!receipt.value) return
   busy.value = true
   try {
-    const { blob } = generateBeaconReceiptPDF(receipt.value)
+    const { blob } = generateBeaconReceiptPDF(receipt.value, await loadCoverLetterhead())
     const name = fileName('unsigned')
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')

@@ -47,6 +47,9 @@ export interface CoverPageInfo {
   documents?: LodgementDocumentStatus[];
 }
 
+/** What the letterhead prints. */
+export type LetterheadFields = Pick<CoverPageInfo, 'firmName' | 'firmSubtitle' | 'phone' | 'email' | 'website' | 'address' | 'logo' | 'logoMirrored'>;
+
 /** The rows the letter lists: the documents enclosed. None found leaves the list as given rather than empty. */
 export function enclosedRows(documents: LodgementDocumentStatus[]): LodgementDocumentStatus[] {
   const present = documents.filter((d) => d.present);
@@ -102,9 +105,10 @@ export class CoverPageGenerator {
   }
 
   /**
-   * Generate formal letter page (Page 1)
+   * The firm's letterhead across the top of an A4 page, as every letter of the firm carries it (the cover letter
+   * and the beacon receipt). Returns the y at which the letter starts; the top margin when there is no firm name.
    */
-  private generateLetterPage(pdf: jsPDF, info: CoverPageInfo): void {
+  drawLetterhead(pdf: jsPDF, info: LetterheadFields): number {
     const pageWidth = pdf.internal.pageSize.getWidth();
     let yPosition = this.marginTop;
     
@@ -168,6 +172,15 @@ export class CoverPageGenerator {
       pdf.line(this.marginLeft, yPosition, pageWidth - this.marginRight, yPosition);
       yPosition += 10;
     }
+    return yPosition;
+  }
+
+  /**
+   * Generate formal letter page (Page 1)
+   */
+  private generateLetterPage(pdf: jsPDF, info: CoverPageInfo): void {
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    let yPosition = this.drawLetterhead(pdf, info);
     
     // Date
     pdf.setFont('helvetica', 'normal');

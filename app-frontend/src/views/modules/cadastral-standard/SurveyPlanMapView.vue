@@ -280,7 +280,7 @@
         </div>
 
         <!-- The client signs for the beacons; the signed copy goes with the record -->
-        <BeaconReceiptPanel :project-id="projectId" :project-info="projectInfo" :parcels="parcels"
+        <BeaconReceiptPanel :project-id="projectId" :project-info="projectInfo" :parcels="parcels" :points="coordinatePoints"
           :surveyor-name="config.surveyorName" :sr-number="issuedSrNumber(officeNumbers.srNo, projectInfo.srNo)" />
 
         <!-- Properties at a beacon that the working plan does not draw (the examiners ask for them on the WP and its insets) -->

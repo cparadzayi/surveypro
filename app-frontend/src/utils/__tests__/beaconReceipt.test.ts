@@ -8,27 +8,54 @@ import { resolveTargetFolder } from '../../services/documentStorage'
 import { getProjectDirectoryStructure } from '../project-directory'
 
 const parcel = (stand: string, ids: string[]) => ({ stand, designation: stand, metadata: { cape_lo_points: ids.map((id) => ({ id })) } })
-const base = { clientName: 'A Client (Pvt) Ltd', surveyorName: 'C. Paradzayi', township: 'SHURUGWI TOWNSHIP', district: 'SELUKWE' }
+const base = { kind: 'handover' as const, clientName: 'A Client (Pvt) Ltd', surveyorName: 'C. Paradzayi', township: 'SHURUGWI TOWNSHIP', district: 'SELUKWE' }
 
 describe('beacon receipt', () => {
-  it('states the count, the land and the surveyor as the sample form does', () => {
-    const r = buildBeaconReceipt({ ...base, clientOf: 'of 1 Main Street', stands: [{ stand: '973', beacons: ['973B', '973A', '97Z', 'SLE'] }] })
-    expect(r.statement).toBe('I/We, A Client (Pvt) Ltd of 1 Main Street, do hereby certify that the beacons, FOUR (4) in number, '
-      + 'of STAND 973 SHURUGWI TOWNSHIP, SELUKWE DISTRICT, have been pointed out to me/us by Land Surveyor C. Paradzayi.')
-    expect(r.beacons).toEqual(['97Z', '973A', '973B', 'SLE'])
+  const stand973 = [{ stand: '973', beacons: ['SLC', 'SLB', '97Z', 'SLE'] }]
+  const peg = '12mm iron peg in concrete'
+  const inConcrete = { '97Z': peg, SLB: peg, SLC: peg, SLE: peg }
+
+  it('hands over the beacons of a survey as the surveyor\'s letter does (Stand 9723)', () => {
+    const r = buildBeaconReceipt({ ...base, clientName: 'Gweru City Council', byRepresentative: true, stands: stand973, descriptions: inConcrete,
+      handoverDate: '2024-12-30', instructionDate: '2024-12-24', addressee: 'Mr B Mandima\nGweru City Council\n' })
+    expect(r.heading).toBe('BEACON RECEIPT FOR SURVEY OF: STAND 973 SHURUGWI TOWNSHIP, SELUKWE DISTRICT')
+    expect(r.date).toBe('30 December 2024')
+    expect(r.addressee).toEqual(['Mr B Mandima', 'Gweru City Council'])
+    expect(r.declaration).toEqual([
+      'I, Land Surveyor C. Paradzayi, declare that I handed over the beacons of Stand 973 Shurugwi Township, Selukwe District to Gweru City Council.',
+      'Four (4) beacons in concrete were handed over to the client on 30 December 2024, in accordance with the requirements of the survey instruction dated 24 December 2024.',
+    ])
+    expect(r.acknowledgement).toMatch(/^I, _+, the designated representative of Gweru City Council, acknowledge receipt of the four \(4\) beacons in concrete of Stand 973 /)
+    expect(r.beacons).toEqual(['97Z', 'SLB', 'SLC', 'SLE'])
+  })
+
+  it('points out relocated beacons as the surveyor\'s letter does (Stand 1214)', () => {
+    const r = buildBeaconReceipt({ ...base, kind: 'relocation', clientName: 'Z. Client', stands: stand973 })
+    expect(r.heading).toMatch(/^RELOCATION AND POINTING OUT OF BEACONS OF STAND 973 /)
+    expect(r.declaration[0]).toContain('declare that I relocated and pointed out the beacons of')
+    expect(r.acknowledgement).toBe('I, Z. Client, acknowledge that Land Surveyor C. Paradzayi has pointed out to me the four (4) beacons of Stand 973 Shurugwi Township, Selukwe District.')
+  })
+
+  it('leaves a line for a name or date not given, and says "in concrete" only when every beacon is', () => {
+    const r = buildBeaconReceipt({ ...base, clientName: '', stands: stand973, descriptions: { ...inConcrete, SLB: '12mm iron peg' } })
+    expect(r.addressee).toEqual(['To Whom It May Concern'])
+    expect(r.date).toMatch(/^_+$/)
+    expect(r.declaration[0]).toMatch(/ to _+\.$/)
+    expect(r.declaration[1]).toMatch(/^Four \(4\) beacons were handed over to the client on _+\.$/)
+    expect(r.acknowledgement).toMatch(/^I, _+, acknowledge receipt/)
   })
 
   it('counts a corner two stands share once', () => {
     const r = buildBeaconReceipt({ ...base, stands: [{ stand: '1', beacons: ['A', 'B', 'C'] }, { stand: '2', beacons: ['B', 'C', 'D'] }] })
     expect(r.count).toBe(4)
-    expect(r.statement).toContain('of STANDS 1-2 SHURUGWI TOWNSHIP')
+    expect(r.heading).toContain('OF: STANDS 1-2 SHURUGWI TOWNSHIP')
     expect(r.rows.map((x) => x.label)).toEqual(['Stand 1', 'Stand 2'])
   })
 
   it('takes the new stands only, not the remainder, a road or the Outside Figure', () => {
     const s = standsWithBeacons([parcel('LOT 1', ['A', 'B', 'C']), parcel('REM', ['A', 'B', 'D']), parcel('ROAD', ['B', 'C', 'D']), parcel('Outside Figure', ['A', 'C', 'D'])])
     expect(s).toEqual([{ stand: 'LOT 1', beacons: ['A', 'B', 'C'] }])
-    expect(buildBeaconReceipt({ ...base, stands: s }).statement).toContain('of LOT 1 OF SHURUGWI TOWNSHIP')
+    expect(buildBeaconReceipt({ ...base, stands: s }).heading).toContain('OF: LOT 1 OF SHURUGWI TOWNSHIP')
   })
 
   it('leaves off the beacons not pointed out, and refuses one that is not a beacon of the stands', () => {
@@ -38,8 +65,8 @@ describe('beacon receipt', () => {
     expect(() => buildBeaconReceipt({ ...base, stands, leftOut: ['A', '87D New', 'C'] })).toThrow('Every beacon')
   })
 
-  it('is not made without a client, or when a stand has no beacon names to count', () => {
-    expect(beaconReceiptProblems({ ...base, clientName: ' ', stands: [{ stand: '1', beacons: ['A', 'B', 'C'] }] })).toEqual(["Enter the client's name."])
+  it('is not made for a representative of nobody, or when a stand has no beacon names to count', () => {
+    expect(beaconReceiptProblems({ ...base, clientName: ' ', byRepresentative: true, stands: [{ stand: '1', beacons: ['A', 'B', 'C'] }] })[0]).toContain("Enter the client's name")
     expect(beaconReceiptProblems({ ...base, stands: [{ stand: '1', beacons: [] }] })[0]).toContain('Stand 1')
   })
 

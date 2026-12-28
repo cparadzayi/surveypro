@@ -1,17 +1,20 @@
 /**
- * The beacon receipt ("Receipt for Beacons"): the client signs that the beacons of their land were pointed out to
- * them by the land surveyor, and the signed copy is lodged with the survey record.
+ * The beacon receipt: a letter on the surveyor's letterhead in two parts, the surveyor's declaration that the beacons
+ * were handed over (or relocated and pointed out), and the client's acknowledgement. The signed copy is lodged with
+ * the survey record.
  *
- * The wording is the surveyor's own form (RECEIPT FOR BEACONS.docx): who certifies, how many beacons, of which
- * land, pointed out by whom, then the client's signature, the date and the land surveyor's signature. The beacons
- * themselves are listed as well, so the number the client signs for can be checked.
+ * The layout and wording are the surveyor's own letters (Stand 9723 Gweru Township for a new survey; Stand 1214
+ * Hertfordshire and Stand 1480 Gwelo for beacons relocated). The beacons are listed as well, so the number the
+ * client signs for can be checked, and the S.R. number is stated once issued.
  *
- * The date and both signatures are always left for the hand: nothing here signs, or dates, for anyone.
+ * Both signatures are always left for the hand; a name or date not given is left as a line to write on.
  */
 import { compareBeaconNames } from './coordinate-list'
 import { designationStandNames } from './designationParcels'
 import { buildPlanDesignation, composeSurveySource } from './planDesignation'
 import { srFileStem } from './srNumber'
+import { parseSurveyDate } from './surveyDate'
+import { placeCase } from '../../../app-shared/placeCase'
 import { withStandWord } from '../../../app-shared/standSubject'
 import { ringNames } from '../views/modules/cadastral-standard/workingPlanSpec'
 
@@ -30,13 +33,26 @@ export function parseBeaconList(text: string): string[] {
   return String(text ?? '').split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean)
 }
 
+/** Beacons of a new survey handed over, or existing beacons relocated and pointed out. */
+export type BeaconReceiptKind = 'handover' | 'relocation'
+
 export interface BeaconReceiptInput {
+  kind: BeaconReceiptKind
   stands: StandBeacons[]
   /** Beacons that were not pointed out, left off the receipt. */
   leftOut?: string[]
-  clientName: string
-  /** "of ...": the client's address or land, as on the surveyor's form. Optional. */
-  clientOf?: string
+  /** Beacon descriptions by name: "in concrete" is stated only when every beacon listed is. */
+  descriptions?: Record<string, string>
+  /** The person or company the survey is for. Blank leaves a line to write on. */
+  clientName?: string
+  /** Someone signs for the client; their name may be left blank to write in. */
+  byRepresentative?: boolean
+  representativeName?: string
+  /** Who the letter is addressed to, one line each. Blank addresses the client, or "To Whom It May Concern". */
+  addressee?: string
+  /** The day the beacons were handed over; blank leaves a line. */
+  handoverDate?: string
+  instructionDate?: string
   township?: string
   parentProperty?: string
   /** Authored designation, for a project with no township or parent property. */
@@ -48,13 +64,27 @@ export interface BeaconReceiptInput {
 
 export interface BeaconReceipt {
   srNumber: string
-  statement: string
+  /** The letter's date, or a line to write it on. */
+  date: string
+  addressee: string[]
+  heading: string
+  /** The surveyor's part, a paragraph each. */
+  declaration: string[]
+  acknowledgement: string
   count: number
   /** Every beacon once, in ascending order: a corner two stands share is one beacon. */
   beacons: string[]
   rows: Array<{ label: string; beacons: string[] }>
-  clientName: string
   surveyorName: string
+}
+
+const NAME_LINE = '_'.repeat(38)
+const DATE_LINE = '_'.repeat(20)
+
+/** "30 December 2024", or '' when there is no readable date. */
+function longDate(value: string | undefined): string {
+  const d = value ? parseSurveyDate(value) : null
+  return d ? d.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : ''
 }
 
 const ONES = ['', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen',
@@ -75,7 +105,7 @@ export function numberInWords(n: number): string {
 /** What stops a receipt being made, in the surveyor's terms; [] when it can be. */
 export function beaconReceiptProblems(input: BeaconReceiptInput): string[] {
   const out: string[] = []
-  if (!input.clientName.trim()) out.push("Enter the client's name.")
+  if (input.byRepresentative && !input.clientName?.trim()) out.push("Enter the client's name: the receipt states whom the representative signs for.")
   if (!input.surveyorName.trim()) out.push("The land surveyor's name is not set in Project Setup.")
   if (!input.stands.length) { out.push('Choose at least one stand.'); return out }
   const unnamed = input.stands.filter((s) => !s.beacons.length).map((s) => s.stand)
@@ -103,14 +133,36 @@ export function buildBeaconReceipt(input: BeaconReceiptInput): BeaconReceipt {
     .filter(Boolean).join(', ')
     .replace(/(\d) - (?=\d)/g, '$1-') // "1665-1737": a range is not broken over two lines
 
-  const clientName = input.clientName.trim()
-  const clientOf = String(input.clientOf ?? '').trim().replace(/^of\s+/i, '')
+  const place = placeCase(land)
+  const client = String(input.clientName ?? '').trim()
   const surveyorName = input.surveyorName.trim()
-  const one = count === 1
-  const statement = `I/We, ${clientName}${clientOf ? ` of ${clientOf}` : ''}, do hereby certify that the ${one ? 'beacon' : 'beacons'}, `
-    + `${numberInWords(count).toUpperCase()} (${count}) in number, of ${land}, ${one ? 'has' : 'have'} been pointed out to me/us `
-    + `by Land Surveyor ${surveyorName}.`
-  return { srNumber: String(input.srNumber ?? '').trim(), statement, count, beacons, rows, clientName, surveyorName }
+  const words = numberInWords(count)
+  const beaconWord = count === 1 ? 'beacon' : 'beacons'
+  const were = count === 1 ? 'was' : 'were'
+  const concrete = beacons.every((n) => /\bin concrete\b/i.test(input.descriptions?.[n] ?? '')) ? ' in concrete' : ''
+  const handedOver = longDate(input.handoverDate)
+  const instructed = longDate(input.instructionDate)
+  const relocation = input.kind === 'relocation'
+  const signer = input.byRepresentative
+    ? `${String(input.representativeName ?? '').trim() || NAME_LINE}, the designated representative of ${client}`
+    : client || NAME_LINE
+  const typed = String(input.addressee ?? '').split('\n').map((l) => l.trim()).filter(Boolean)
+
+  return {
+    srNumber: String(input.srNumber ?? '').trim(),
+    date: handedOver || DATE_LINE,
+    addressee: typed.length ? typed : [client || 'To Whom It May Concern'],
+    heading: relocation ? `RELOCATION AND POINTING OUT OF BEACONS OF ${land}` : `BEACON RECEIPT FOR SURVEY OF: ${land}`,
+    declaration: [
+      `I, Land Surveyor ${surveyorName}, declare that I ${relocation ? 'relocated and pointed out' : 'handed over'} the ${beaconWord} of ${place} to ${client || NAME_LINE}.`,
+      `${words.charAt(0).toUpperCase()}${words.slice(1)} (${count}) ${beaconWord}${concrete} ${were} ${relocation ? 'pointed out' : 'handed over'} to the client on ${handedOver || DATE_LINE}`
+        + `${instructed ? `, in accordance with the requirements of the survey instruction dated ${instructed}` : ''}.`,
+    ],
+    acknowledgement: relocation
+      ? `I, ${signer}, acknowledge that Land Surveyor ${surveyorName} has pointed out to me the ${words} (${count}) ${beaconWord} of ${place}.`
+      : `I, ${signer}, acknowledge receipt of the ${words} (${count}) ${beaconWord}${concrete} of ${place}, handed over to me by Land Surveyor ${surveyorName}.`,
+    count, beacons, rows, surveyorName,
+  }
 }
 
 /**

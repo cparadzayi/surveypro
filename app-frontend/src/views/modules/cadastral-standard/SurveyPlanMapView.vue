@@ -5691,8 +5691,17 @@ async function generateComprehensivePDF() {
     const recordWorkingDirectory = (props.projectInfo as any).workingDirectory
     const lodgementCheck = await checkLodgementDocuments(recordWorkingDirectory, recordComposition.value)
     const { verification, unknownSheetPlans } = lodgementCheck
-    // The record draws its diagrams and the working plan itself, so those rows are enclosed whatever is on disk.
-    const lodgementDocs = withRecordPlans(lodgementCheck.documents, { diagrams: recordDiagramSubjects().length, workingPlan: true })
+    // The record draws its diagrams and the working plan itself, and the Report on Survey, Dispensation Certificate
+    // and DSG Certificate from their saved steps, so those rows are enclosed whatever is on disk.
+    const lodgementDocs = withRecordPlans(lodgementCheck.documents, {
+      diagrams: recordDiagramSubjects().length,
+      workingPlan: true,
+      drawn: {
+        reportOnSurvey: !!buildReportDataFromWorkflow(workflowState, props.projectInfo?.surveyType),
+        dispensation: !!dispensationFromWorkflow(workflowState?.step_data, (dbParcels as any[]).map((p: any) => ({ id: p.id, stand: p.stand, designation: p.designation ?? p.stand })), props.projectInfo as any),
+        dsg: !!dsgCertificateFromWorkflow(workflowState?.step_data),
+      },
+    })
     const missingDocs = lodgementDocs.filter((d) => !d.present).map((d) => d.label)
 
     if (recordWorkingDirectory) {

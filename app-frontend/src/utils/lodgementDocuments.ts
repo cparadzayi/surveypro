@@ -205,14 +205,22 @@ export function markRecordSectionsPresent(documents: LodgementDocumentStatus[]):
  */
 export function withRecordPlans(
   documents: LodgementDocumentStatus[],
-  record: { diagrams: number; workingPlan: boolean },
+  record: { diagrams: number; workingPlan: boolean; drawn?: { reportOnSurvey?: boolean; dispensation?: boolean; dsg?: boolean } },
 ): LodgementDocumentStatus[] {
+  // The certificates the record draws from their saved steps are enclosed too, file or no file (fcmag3: its
+  // Dispensation Certificate was in the record and missing from the letter, no PDF of it being in certificates/).
+  const drawn: Record<string, boolean | undefined> = {
+    'Report on Survey': record.drawn?.reportOnSurvey,
+    'Dispensation Certificate': record.drawn?.dispensation,
+    'DSG Certificate (1/96)': record.drawn?.dsg,
+  }
   return documents.map((d) => {
     if (d.label === 'Diagram' && record.diagrams > 0) {
       const tally: PlanFamilyTally = { plans: record.diagrams, sheets: record.diagrams, copies: record.diagrams * copiesPerPlan('diagram'), dxf: 0 };
       return { ...d, displayLabel: planRowLabel(d.label, record.diagrams), present: true, detail: planRowDetail('diagram', tally, false) };
     }
     if (d.label === 'Working Plan' && record.workingPlan) return { ...d, present: true };
+    if (drawn[d.label]) return { ...d, present: true };
     return d;
   });
 }

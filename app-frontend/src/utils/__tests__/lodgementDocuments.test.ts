@@ -585,4 +585,14 @@ describe('the plans the record draws are enclosed, whatever is on disk', () => {
     const onDisk = resolveLodgementDocuments([]);
     expect(withRecordPlans(onDisk, { diagrams: 0, workingPlan: false })).toEqual(onDisk);
   });
+  it('encloses the certificates the record draws from their saved steps (fcmag3)', () => {
+    const onDisk = resolveLodgementDocuments([]);
+    const present = (docs: ReturnType<typeof withRecordPlans>, label: string) => docs.find((d) => d.label === label)?.present;
+    const docs = withRecordPlans(onDisk, { diagrams: 0, workingPlan: true, drawn: { dispensation: true } });
+    expect(present(docs, 'Dispensation Certificate')).toBe(true);
+    expect(present(docs, 'Report on Survey')).toBe(false);
+    expect(present(docs, 'DSG Certificate (1/96)')).toBe(false);
+    const all = withRecordPlans(onDisk, { diagrams: 0, workingPlan: true, drawn: { reportOnSurvey: true, dispensation: true, dsg: true } });
+    expect(['Report on Survey', 'Dispensation Certificate', 'DSG Certificate (1/96)'].map((l) => present(all, l))).toEqual([true, true, true]);
+  });
 });

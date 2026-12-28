@@ -58,3 +58,18 @@ describe('roadBandRibbon', () => {
     expect(outerA[1]).toBeCloseTo(4, 6)
   })
 })
+
+test('an end that stops at its beacon is cut along the offshoot there, the band its full width off the road', () => {
+  // Road A(0,0) -> B(100,0), figure above (centroid y < 0), so the band lies below. The offshoots leave A and B
+  // down and away at 45 degrees (Masunungure Lot 4: the band had run on along the road past C and D).
+  const s = Math.SQRT1_2
+  const q = roadBandRibbon([[0, 0], [100, 0]], 4, [50, -50], { startDir: [-s, s], endDir: [s, s] })
+  expect(q).toHaveLength(4)
+  const [a, b, bOut, aOut] = q
+  expect(a).toEqual([0, 0]); expect(b).toEqual([100, 0])
+  expect(aOut[0]).toBeCloseTo(-4); expect(aOut[1]).toBeCloseTo(4)
+  expect(bOut[0]).toBeCloseTo(104); expect(bOut[1]).toBeCloseTo(4)
+  // A direction running back along the road gives the square end.
+  const sq = roadBandRibbon([[0, 0], [100, 0]], 4, [50, -50], { startDir: [1, 0] })
+  expect(sq[3][0]).toBeCloseTo(0); expect(sq[3][1]).toBeCloseTo(4)
+})

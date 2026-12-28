@@ -48,6 +48,8 @@ const ROAD_STRIP_PT = 1.3 * PT_PER_MM          // nominal, like the inner band
 /** A road's or servitude's name is set at this fraction of the lettering size: a little smaller, so the name fits
  *  between the corner letters that stand at each end of its side. */
 const ROAD_NAME_SCALE = 0.9
+/** The smallest a road name is set, in points, when it must shrink to stay between its side's ends. */
+const LABEL_FLOOR_PT = 6
 /** The daylight a vertex letter keeps from the colour band and from a name, in points (placeVertexLabel's). */
 const VERTEX_CLEARANCE_PT = 2.2
 const STRIP_FILL_OPACITY = 0.6                 // colour must not obscure detail
@@ -444,7 +446,7 @@ export function connectionReachExtent(extent, marks, denom) {
  */
 function drawConnections(doc, ctx) {
   doc.layer('ADJOINING')
-  const { marks, tf, labelObstacles, boxToSegs, remainderPt, denom, avoid = [], corners = [] } = ctx
+  const { marks, tf, labelObstacles, boxToSegs, remainderPt, denom, avoid = [], corners = [], roadSegs = [] } = ctx
   if (!marks?.length) return
   const ptPerMm = PT_PER_MM
   const head = CONNECTION_ARROW_MM * ptPerMm
@@ -477,9 +479,16 @@ function drawConnections(doc, ctx) {
     // The distance belongs to the remaining extent's side of the line: that is the land the connection is
     // measured across. Absent a remainder, the side it always used.
     const mid0 = g.along(pad + tw / 2)
-    const sgn = remainderPt
+    let sgn = remainderPt
       && ((remainderPt.px - mid0[0]) * perp[0]
         + (remainderPt.py - mid0[1]) * perp[1]) < 0 ? -1 : 1
+    // Not on the side of a road the ray's beacon fronts: the road's colour and name are there (Masunungure Lot 4:
+    // D's 148,78m stood beside "Road 12,00m").
+    for (const [p, q] of roadSegs) {
+      const far = Math.hypot(p.px - from.px, p.py - from.py) < 1 ? q
+        : Math.hypot(q.px - from.px, q.py - from.py) < 1 ? p : null
+      if (far && ((far.px - from.px) * perp[0] + (far.py - from.py) * perp[1]) * sgn > 0) { sgn = -sgn; break }
+    }
     const placeAt = (side, slide) => {
       const md = g.along(pad + slide + tw / 2)
       const o = side * (fs / 2 + CONNECTION_LABEL_STANDOFF_MM * PT_PER_MM)
@@ -776,8 +785,16 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
           return (v[0] * axis[0] + v[1] * axis[1]) / (Math.hypot(v[0], v[1]) || 1) > 0.98 // within ~11°
         }
         const inner = []
+        // An open end of a road that is not carried on past it (no offshoot there) stops AT its beacon, cut along
+        // the line that leaves the corner there, the figure's own side carried on (the offshoot or connection):
+        // run on along the road, the colour claimed road beyond the corner (Masunungure Lot 4: past C and D).
+        const unit = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return l > 0 ? [(q[0] - p[0]) / l, (q[1] - p[1]) / l] : null }
+        const prevPt = [subjPt[prevIdx].px, subjPt[prevIdx].py]
+        const nextPt = [subjPt[(last + 2) % n].px, subjPt[(last + 2) % n].py]
+        const stopA = !roadSides.has(flankA) && !wantsEnd(i, 'from')
+        const stopB = !roadSides.has(flankB) && !wantsEnd(last, 'to')
         // Past a corner where another road starts only when this road is carried on there (see `joined`).
-        if (!roadSides.has(flankA) || (wantsEnd(i, 'from') && !joined(prevIdx))) {
+        if (!stopA && (!roadSides.has(flankA) || (wantsEnd(i, 'from') && !joined(prevIdx)))) {
           if (contiguousSides.has(flankA)) {
             const prev = subjPt[(i - 1 + n) % n]
             // continuedStubTip: the stub keeps the road's own direction, so the colour runs on past the corner
@@ -793,7 +810,7 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         }
         for (const k of chain) inner.push([subjPt[k].px, subjPt[k].py])
         inner.push(bEnd)
-        if (!roadSides.has(flankB) || (wantsEnd(last, 'to') && !joined(last))) {
+        if (!stopB && (!roadSides.has(flankB) || (wantsEnd(last, 'to') && !joined(last)))) {
           if (contiguousSides.has(flankB)) {
             const next = subjPt[(last + 2) % n]
             const stubTip = continuedStubTip(bEnd, aLast, edgeStrip(bEnd, [next.px, next.py], CONTIG_STUB_PT, cen)[3])
@@ -802,7 +819,9 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
             inner.push(offshootTip(bEnd, [bEnd[0] + axEnd[0] * CONTIG_STUB_PT, bEnd[1] + axEnd[1] * CONTIG_STUB_PT]))
           }
         }
-        q = continuesRun ? null : roadBandRibbon(inner, ROAD_STRIP_PT, cen)
+        q = continuesRun ? null : roadBandRibbon(inner, ROAD_STRIP_PT, cen, {
+          startDir: stopA ? unit(prevPt, a) : null, endDir: stopB ? unit(nextPt, bEnd) : null,
+        })
       }
       if (q && q.length >= 3) {
         doc.save()
@@ -937,11 +956,28 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
             })
           }
         } else {
-          const lx = mid.px + perpX * off, ly = mid.py + perpY * off
-          doc.rotate(angleDeg, { origin: [lx, ly] })
-          doc.text(labelText, lx - nameW / 2, ly - nameFs / 2, { lineBreak: false })
-          doc.rotate(-angleDeg, { origin: [lx, ly] })
-          boxObstacle(lx, ly, nameW, nameFs, angleDeg)
+          // Kept between the lines leaving the side's two ends (offshoots, connection rays): a name longer than its
+          // side ran across both (Masunungure Lot 4: "Road 12,00m" over D's ray and C's offshoot on an 18 m side).
+          // Then it is set on two lines, the first nearer the road, and only if that still does not fit, smaller,
+          // never under the 6 pt floor.
+          const room = Math.max(0, len - 2 * VERTEX_CLEARANCE_PT)
+          let fsN = nameFs
+          doc.fontSize(fsN)
+          let lines = ann.role === 'road' ? wrapToSide(labelText, room, (t) => doc.widthOfString(t)) : [labelText]
+          const widest = () => Math.max(...lines.map((t) => doc.widthOfString(t)))
+          if (ann.role === 'road' && widest() > room) {
+            while (widest() > room && fsN > LABEL_FLOOR_PT) { fsN = Math.max(LABEL_FLOOR_PT, fsN - 0.5); doc.fontSize(fsN) }
+          }
+          const lineH = fsN * 1.15
+          lines.forEach((t, k) => {
+            const o = off - nameFs / 2 + fsN / 2 + k * lineH
+            const lx = mid.px + perpX * o, ly = mid.py + perpY * o
+            const w = doc.widthOfString(t)
+            doc.rotate(angleDeg, { origin: [lx, ly] })
+            doc.text(t, lx - w / 2, ly - fsN / 2, { lineBreak: false })
+            doc.rotate(-angleDeg, { origin: [lx, ly] })
+            boxObstacle(lx, ly, w, fsN, angleDeg)
+          })
         }
       } else deferred.push(() => {
         // Set AFTER the corner letters (the caller runs `deferred` once they are placed): a letter belongs next to
@@ -1683,6 +1719,11 @@ export async function generateDiagramPDF(options, logger) {
     remainderPt: remainderCentroidPt(neighbours, tf),
     // The figure's sides, and round each corner the room its letter takes.
     avoid: subjSegs, corners: subjPt,
+    roadSegs: (metadata.sideAnnotations ?? []).filter((x) => x?.role === 'road' && x.side).flatMap((x) => {
+      const nv = geometry.vertices.length
+      const k = geometry.vertices.findIndex((v, j) => v.letter + geometry.vertices[(j + 1) % nv].letter === x.side)
+      return k < 0 ? [] : [[subjPt[k], subjPt[(k + 1) % nv]]]
+    }),
   })
 
   // Beacon circles drawn ON TOP of the boundary AND the adjoining features: the white

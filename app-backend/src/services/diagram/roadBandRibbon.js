@@ -29,17 +29,29 @@ export function outwardNormal(p1, p2, cen) {
  * @returns {Array<[number,number]>} Closed polygon: the inner polyline followed by the
  *        outward-offset polyline reversed. Empty if `inner` has < 2 points.
  */
-export function roadBandRibbon(inner, widthPt, centroid) {
+export function roadBandRibbon(inner, widthPt, centroid, { startDir = null, endDir = null } = {}) {
   if (!Array.isArray(inner) || inner.length < 2) return []
   const segN = []
   for (let k = 0; k < inner.length - 1; k++) segN.push(outwardNormal(inner[k], inner[k + 1], centroid))
   const outer = []
   for (let j = 0; j < inner.length; j++) {
     let nrm, scale = widthPt
+    // An end that stops at its beacon may be cut along a direction (the offshoot there) instead of square: the
+    // outer corner slides along it until it stands the band's width off the road side.
+    const cut = (dir, n0) => {
+      const l = dir ? Math.hypot(dir[0], dir[1]) : 0
+      if (!(l > 0)) return null
+      const d = [dir[0] / l, dir[1] / l], c = d[0] * n0[0] + d[1] * n0[1]
+      return c > 0.3 ? [d, widthPt / c] : null
+    }
     if (j === 0) {
       nrm = segN[0]
+      const k = cut(startDir, nrm)
+      if (k) [nrm, scale] = k
     } else if (j === inner.length - 1) {
       nrm = segN[segN.length - 1]
+      const k = cut(endDir, nrm)
+      if (k) [nrm, scale] = k
     } else {
       // Miter: bisector of the two adjacent segment normals, lengthened by 1/cos(half-angle)
       // so the offset edges meet. Cap the stretch so a sharp bend can't spike the corner.

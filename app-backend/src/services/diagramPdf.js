@@ -409,7 +409,10 @@ function connectionRayLength(doc, m, from, to, denom) {
   const pad = beaconRadiusPt(denom) + CONNECTION_LABEL_PAD_MM * PT_PER_MM
   const need = pad + tw + CONNECTION_TEXT_TO_HEAD_MM * PT_PER_MM + head
   const reach = Math.hypot(to.px - from.px, to.py - from.py)
-  return Math.min(Math.max(CONNECTION_STUB_MM * PT_PER_MM, need), reach * 0.9)
+  // Never past 90% of the connection, unless the distance does not fit even then: a short tie (Masunungure Lot 1's
+  // 12,00 m at 1:1000) then runs to its far beacon.
+  const len = Math.max(CONNECTION_STUB_MM * PT_PER_MM, need)
+  return len <= reach * 0.9 ? len : Math.min(len, reach)
 }
 
 let measuringDoc = null
@@ -517,12 +520,12 @@ function drawConnections(doc, ctx) {
     }
     const hazards = avoid.filter((sg) => !throughOwn(sg)).concat(cornerSegs, labelObstacles)
     let [cx, cy] = placeAt(sgn, 0)
-    let slid = 0
+    let slid = 0, side = sgn
     if (hazards.length) {
       search: for (let slide = 0; slide <= maxSlide + 1e-9; slide += fs / 2) {
-        for (const side of [sgn, -sgn]) {
-          const [x, y] = placeAt(side, slide)
-          if (!glyphHits({ x, y, angleDeg, w: tw }, fs, hazards, 0.5)) { cx = x; cy = y; slid = slide; break search }
+        for (const s0 of [sgn, -sgn]) {
+          const [x, y] = placeAt(s0, slide)
+          if (!glyphHits({ x, y, angleDeg, w: tw }, fs, hazards, 0.5)) { cx = x; cy = y; slid = slide; side = s0; break search }
         }
       }
     }
@@ -565,7 +568,15 @@ function drawConnections(doc, ctx) {
     const lw = doc.widthOfString(m.letter)
     // Clear of the arrowhead: a gap, then the letter's own half-extent along the ray.
     const tipOut = CONNECTION_TIP_LETTER_GAP_MM * PT_PER_MM + (Math.abs(g.dir[0]) * lw + Math.abs(g.dir[1]) * DIAGRAM_FONTS.label) / 2
-    const tx = g.tip[0] + g.dir[0] * tipOut, ty = g.tip[1] + g.dir[1] * tipOut
+    let tx = g.tip[0] + g.dir[0] * tipOut, ty = g.tip[1] + g.dir[1] * tipOut
+    // A distance longer than its shaft runs on past the arrowhead (a short tie: Masunungure Lot 1's 12,00m had its
+    // "1" against E). The letter then stands beside the tip, on the other side of the ray from the distance.
+    const shaftEnd = Math.hypot(g.arrow[1][0] + g.arrow[2][0] - 2 * from.px, g.arrow[1][1] + g.arrow[2][1] - 2 * from.py) / 2
+    if (pad + slid + tw > shaftEnd - 0.5) {
+      const across = CONNECTION_LABEL_STANDOFF_MM * PT_PER_MM + (Math.abs(perp[0]) * lw + Math.abs(perp[1]) * DIAGRAM_FONTS.label) / 2
+      tx = g.tip[0] - perp[0] * side * across
+      ty = g.tip[1] - perp[1] * side * across
+    }
     doc.text(m.letter, tx - lw / 2, ty - DIAGRAM_FONTS.label / 2, { lineBreak: false })
     doc.restore()
 

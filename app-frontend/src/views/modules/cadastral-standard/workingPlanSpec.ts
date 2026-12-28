@@ -55,6 +55,9 @@ export interface WorkingPlanBeacon {
 export interface WorkingPlanParcel {
   label: string
   ring: string[]
+  /** A road digitised as a parcel: its width, from the road sides of the other parcels tagged along it, so it is
+   *  lettered "Road 12,00m" as the diagrams letter it. */
+  widthM?: number
 }
 
 /** Free text placed at a ground coordinate -- a neighbouring property's name. */
@@ -1477,11 +1480,39 @@ export function buildWorkingPlanSpec(
   // Derived before the notes, because whether the sheet letters its remainder
   // decides whether a note naming it is a duplicate or a real neighbour.
   const remainderId = (ctx.parcels ?? []).find(p => isRemainder(p, ctx.outsideFigureId))?.id
+  // A road digitised as a parcel is road reserve of the land being subdivided, not a surveyed parcel: the
+  // remainder's side along it is the remainder's own boundary, dashed (Masunungure: 2A-RD and RD-3C, along the road
+  // strip). Only the new lots draw a remainder side solid.
+  const roadIds = new Set((ctx.parcels ?? [])
+    .filter(p => isRoadName(p?.stand) || isRoadName(p?.designation)).map(p => String(p?.id ?? '')))
   // A sheet with no remainder excludes nothing here: every named ring is drawn.
   // Said outright, rather than by comparing ids against a sentinel that matches none.
   const drawnRings = namedRings
     .filter(r => remainderId == null || r.id !== String(remainderId))
+    .filter(r => !roadIds.has(r.id))
     .map(r => r.names)
+
+  // The road parcel's width, as the diagrams letter it: the width most often tagged on the road sides of the other
+  // parcels that lie along its outline.
+  for (const road of parcels.filter(p => isRoadName(p.label))) {
+    const count = new Map<number, number>()
+    for (const p of ctx.parcels ?? []) {
+      const ring = ringNames(p)
+      if (ring.length < MIN_RING || !ring.every(n => byName.has(n))) continue
+      const sides = subjectSides(ring.map(n => [byName.get(n)!.X, byName.get(n)!.Y] as [number, number]))
+      for (const a of ctx.sideAnnotations?.[String(p?.id ?? '')] ?? []) {
+        const w = Number(a?.widthM)
+        if (a?.role !== 'road' || !(w > 0)) continue
+        const i = sides.findIndex(sd => sd.side === String(a.side ?? '').trim().toUpperCase())
+        if (i < 0) continue
+        const from = ring[i], to = ring[(i + 1) % ring.length]
+        if (!alongDrawnParcel(from, to, [road.ring], byName)) continue
+        count.set(w, (count.get(w) ?? 0) + 1)
+      }
+    }
+    const best = [...count.entries()].sort((x, y) => y[1] - x[1])[0]
+    if (best) road.widthM = best[0]
+  }
   const remainderBoundary = (remainderRing ?? []).flatMap((name, i) => {
     const from = name
     const to = remainderRing![(i + 1) % remainderRing!.length]

@@ -1100,7 +1100,7 @@ describe('generateWorkingPlan — golden', () => {
       }
       return out
     }
-    const rem = read('TEXT', (d) => ((d['1'] || [''])[0] === 'REM'
+    const rem = read('TEXT', (d) => ((d['1'] || [''])[0] === 'Rem.'
       ? { x: +d['10'][0], y: +d['20'][0], h: +d['40'][0] } : null))[0]
     expect(rem).toBeDefined()
     const cx = rem.x, cy = rem.y + rem.h / 2
@@ -1120,7 +1120,7 @@ describe('generateWorkingPlan — golden', () => {
     const dashed = read('LINE', (d) => ((d['8'] || [])[0] === 'BOUNDARY-EXIST'
       ? [[+d['10'][0], +d['20'][0]], [+d['11'][0], +d['21'][0]]] : null))
     expect(dashed).toHaveLength(5)
-    const w = rem.h * textWidthInHeights('REM')
+    const w = rem.h * textWidthInHeights('Rem.')
     const box = [rem.x - w / 2, rem.y - rem.h * 0.15, rem.x + w / 2, rem.y + rem.h]
     const hitsBox = ([px, py], [qx, qy]) => {
       for (let t = 0; t <= 1; t += 0.002) {

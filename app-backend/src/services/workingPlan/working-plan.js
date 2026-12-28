@@ -33,6 +33,19 @@ import { textWidthInHeights } from './textWidth.js';
 import { bankersRound } from '../../utils/zim-geo.js';
 import { CONNECTION_ARROW_MM, CONNECTION_ARROW_HALF_MM } from '../diagram/connectionMark.js';
 
+/**
+ * The name lettered for a parcel, as the diagram letters it: a road digitised as a parcel under the bare name
+ * "ROAD" is "Road", and a remaining extent digitised as "REM" is "Rem." (Masunungure: the working plan read ROAD
+ * and REM where its diagrams read Road and Rem.). A name the surveyor wrote out ("Rem./", "Remainder", "Road
+ * 12 m") is lettered as given.
+ */
+export function letteredParcelName(name) {
+  const t = String(name ?? '').trim();
+  if (/^road$/i.test(t)) return 'Road';
+  if (/^rem$/i.test(t)) return 'Rem.';
+  return name;
+}
+
 /* ------------------------------------------------------------------ layout */
 
 /**
@@ -1633,18 +1646,24 @@ const crowded = crowdedClusters(
    * else the place, height and angle of the name set along the parcel's longest side, with small boxes along it for
    * the obstacle set (one box round a slanting name would block everything beside it).
    */
-  const alongParcelLabel = (pts, label, ph, cx, cy) => {
+  const alongParcelLabel = (pts, label, ph, cx, cy, avoid = [], accept = null) => {
     const text = String(label ?? '');
     if (!text || pts.length < 3) return null;
     const ringBeacons = [...byName.values()].filter((b) => (
       pointInPolygon([b.e, b.n], pts) || pts.some((q, k) => pointSegmentDistance([b.e, b.n], q, pts[(k + 1) % pts.length]) < mm(1))));
     const clearOfSigns = (P) => ringBeacons.every((b) => Math.hypot(P[0] - b.e, P[1] - b.n) > signReach(b) + mm(0.4));
-    const quadFits = (corner, ang, h, w) => {
-      for (let i = 0; i <= 8; i++) for (let j = 0; j <= 2; j++) {
-        const u = (w * i) / 8, v = -0.15 * h + (1.15 * h * j) / 2;
+    // Sampled every half millimetre along and across the name, so no sign or side slips between two samples
+    // ("Road 12,00m" along Masunungure's strip had run over RD's sign and the remainder's dashed side).
+    // The coarse 9 x 3 grid first: most places fail on it, and only a place that passes it is sampled finely.
+    const quadFits = (corner, ang, h, w) => quadFitsAt(corner, ang, h, w, 8, 2)
+      && quadFitsAt(corner, ang, h, w, Math.max(8, Math.ceil(w / mm(0.5))), Math.max(2, Math.ceil((1.15 * h) / mm(0.5))));
+    const quadFitsAt = (corner, ang, h, w, ni, nj) => {
+      for (let i = 0; i <= ni; i++) for (let j = 0; j <= nj; j++) {
+        const u = (w * i) / ni, v = -0.15 * h + (1.15 * h * j) / nj;
         const P = [corner[0] + u * Math.cos(ang) - v * Math.sin(ang), corner[1] + u * Math.sin(ang) + v * Math.cos(ang)];
         if (!pointInPolygon(P, pts) || !clearOfSigns(P)) return false;
-        if (pts.some((q, k) => pointSegmentDistance(P, q, pts[(k + 1) % pts.length]) < mm(0.3))) return false;
+        if (pts.some((q, k) => pointSegmentDistance(P, q, pts[(k + 1) % pts.length]) < mm(0.4))) return false;
+        if (avoid.some((b) => P[0] > b[0] - mm(1) && P[0] < b[2] + mm(1) && P[1] > b[1] - mm(1) && P[1] < b[3] + mm(1))) return false;
       }
       return true;
     };
@@ -1665,6 +1684,7 @@ const crowded = crowdedClusters(
           // the centre of the name's box, then its baseline-left corner
           const mx = cx + ux * sAl + nx * sAc, my = cy + uy * sAl + ny * sAc;
           const corner = [mx - ux * w / 2 - nx * (0.425 * h), my - uy * w / 2 - ny * (0.425 * h)];
+          if (accept && !accept(mx, my, ux, uy)) continue;
           if (!quadFits(corner, ang, h, w)) continue;
           const boxes = [];
           const n = Math.max(1, Math.ceil(w / h));
@@ -1672,11 +1692,12 @@ const crowded = crowdedClusters(
             const c0 = [corner[0] + ux * (w * (i + 0.5)) / n + nx * 0.425 * h, corner[1] + uy * (w * (i + 0.5)) / n + ny * 0.425 * h];
             boxes.push([c0[0] - h / 2, c0[1] - h / 2, c0[0] + h / 2, c0[1] + h / 2]);
           }
-          return { at: corner, h, deg: (ang * 180) / Math.PI, boxes };
+          return { at: corner, h, deg: (ang * 180) / Math.PI, boxes, mid: [mx, my], dir: [ux, uy] };
         }
       }
     }
-    return null;
+    // Fits neither way: said so, so a caller can try a shorter name before setting it upright across the lines.
+    return { none: true };
   };
 
   /* ---- parcel boundaries, clipped clear of the beacon symbols */
@@ -1689,7 +1710,27 @@ const crowded = crowdedClusters(
     // areas, labels and the figure extent all still use the true vertices.
     for (let k = 0; k < p.ring.length; k++) {
       const j = (k + 1) % p.ring.length;
-      drawBoundary(pts[k], pts[j], p.ring[k], p.ring[j], 'BOUNDARY-NEW');
+      // Not where the remainder's own (dashed) boundary runs along it: the road strip of Masunungure is digitised
+      // as a parcel, and its side RD-1D runs along the remainder's 2A-RD, which is dashed. The side is cut at the
+      // remainder's beacons on it and only the stretches no dashed side covers are drawn solid.
+      const ON = 0.05;   // metres
+      const onSeg = (P, A, B) => pointSegmentDistance(P, A, B) <= ON;
+      const dashed = (spec.remainderBoundary ?? []).filter((q) => byName.has(q.from) && byName.has(q.to))
+        .map((q) => [q.from, q.to, [G(q.from).e, G(q.from).n], [G(q.to).e, G(q.to).n]]);
+      const A = pts[k], B = pts[j], len = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+      const cuts = [[0, p.ring[k], A], [len, p.ring[j], B]];
+      for (const [nA, nB, PA, PB] of dashed) {
+        for (const [nm, P] of [[nA, PA], [nB, PB]]) {
+          const t = (P[0] - A[0]) * (B[0] - A[0]) / len + (P[1] - A[1]) * (B[1] - A[1]) / len;
+          if (t > ON && t < len - ON && onSeg(P, A, B) && !cuts.some((c) => c[1] === nm)) cuts.push([t, nm, P]);
+        }
+      }
+      cuts.sort((x, y) => x[0] - y[0]);
+      for (let m = 0; m + 1 < cuts.length; m++) {
+        const [, n0, P0] = cuts[m], [, n1, P1] = cuts[m + 1];
+        if (dashed.some(([, , DA, DB]) => onSeg(P0, DA, DB) && onSeg(P1, DA, DB))) continue;
+        drawBoundary(P0, P1, n0, n1, 'BOUNDARY-NEW');
+      }
     }
     areas[p.label] = ringArea(pts);
     let [cx, cy] = p.labelAt ? Object.values(loToGround(p.labelAt)) : (general ? roomiestPoint(pts) : centroid(pts));
@@ -1698,7 +1739,10 @@ const crowded = crowdedClusters(
     // The General Plan's one label names every stand the outside figure holds ("STANDS 1294 - 1421, 1423, ...")
     // and runs to dozens of characters, so it is set smaller and broken at its commas into short lines.
     const ph = mm(general ? 2.8 : L.text.parcel);
-    let lines = general ? wrapAtCommas(p.label, 30) : [p.label];
+    let shown = general ? p.label : letteredParcelName(p.label);
+    // A road parcel carries its width, as the diagrams letter it ("Road 12,00m").
+    if (shown === 'Road' && Number(p.widthM) > 0) shown = `Road ${bankersRound(Number(p.widthM), 2).toFixed(2).replace('.', ',')}m`;
+    let lines = general ? wrapAtCommas(p.label, 30) : [shown];
     if (general && !p.labelAt) {
       // The label is as long as the stands it names, so it is fitted to the figure: the widest wrapping that
       // lies wholly inside the outline with daylight round it, at the place with the most room. Broken into
@@ -1712,9 +1756,42 @@ const crowded = crowdedClusters(
     // A narrow parcel (a road digitised as one, 12 m across, under 5 mm at 1:2500) cannot hold its name upright at
     // its centre: Masunungure's ROAD lay across its own boundary and 2A's sign. It is then set along the parcel's
     // length, inside it and clear of the beacons on it, as large as fits (never under 2,5 mm).
-    const along = !general && !p.labelAt ? alongParcelLabel(pts, p.label, ph, cx, cy) : null;
+    let along = !general && !p.labelAt ? alongParcelLabel(pts, shown, ph, cx, cy) : null;
+    // "Road 12,00m" is about 21 mm long at 2,5 mm and Masunungure's strip has no clear stretch that long between
+    // the signs on its inner side: the name then goes without its width rather than across the lines.
+    // ...it is then set in the next clear stretch along the strip, at the size the name took.
+    let widthAlong = null;
+    if (along?.none && shown !== letteredParcelName(p.label)) {
+      const width = shown.slice(letteredParcelName(p.label).length).trim();
+      shown = letteredParcelName(p.label);
+      lines = [shown];
+      along = alongParcelLabel(pts, shown, ph, cx, cy);
+      // Both at one size, the largest at which the name and its width each find a stretch of their own.
+      // The width reads after the name: further along the direction the letters run.
+      const after = (m) => (x, y, ux, uy) => (x - m[0]) * ux + (y - m[1]) * uy > 0;
+      const before = (m) => (x, y, ux, uy) => (x - m[0]) * ux + (y - m[1]) * uy < 0;
+      const at = (q, h) => q && !q.none && Math.abs(q.h - h) < 1e-9;
+      for (let h = ph; along && !along.none && h >= mm(2.5) - 1e-9 && !widthAlong; h -= mm(0.25)) {
+        const nm = alongParcelLabel(pts, shown, h, cx, cy);
+        if (at(nm, h)) {
+          const w = alongParcelLabel(pts, width, h, cx, cy, nm.boxes, after(nm.mid));
+          if (at(w, h)) { along = nm; widthAlong = { text: width, ...w }; break; }
+        }
+        // The name's first place leaves no room after it: the width first, then the name before it.
+        const w0 = alongParcelLabel(pts, width, h, cx, cy);
+        if (at(w0, h)) {
+          const nm0 = alongParcelLabel(pts, shown, h, cx, cy, w0.boxes, before(w0.mid));
+          if (at(nm0, h)) { along = nm0; widthAlong = { text: width, ...w0 }; }
+        }
+      }
+    }
+    if (along?.none) along = null;
+    if (widthAlong) {
+      d.text(widthAlong.text, widthAlong.at, widthAlong.h, { layer: 'PARCEL-TEXT', style: 'ARIAL', rotation: widthAlong.deg });
+      occupied.push(...widthAlong.boxes);
+    }
     if (along) {
-      d.text(p.label, along.at, along.h, { layer: 'PARCEL-TEXT', style: 'ARIAL', rotation: along.deg });
+      d.text(shown, along.at, along.h, { layer: 'PARCEL-TEXT', style: 'ARIAL', rotation: along.deg });
       occupied.push(...along.boxes);
       continue;
     }
@@ -1770,6 +1847,7 @@ const crowded = crowdedClusters(
   // stand, so it is named -- just not drawn solid.
   if (spec.remainderLabel && (spec.remainderBoundary ?? []).length) {
     const ph = mm(L.text.parcel);
+    const remName = letteredParcelName(spec.remainderLabel);
     // Centre it on the WHOLE remaining extent. The mean of the unshared sides'
     // endpoints is not the parcel's centre: on a remainder that wraps around the
     // new stands those sides are all on one flank, and their mean lands on a
@@ -1812,9 +1890,9 @@ const crowded = crowdedClusters(
     const cands = [[c0, c1], ...grid];
     const within = known ? cands.filter((q) => inside(q[0], q[1])) : cands;
     const chosen = bestOf(within.length ? within : [[c0, c1]], (q) =>
-      textRect(spec.remainderLabel, q[0], q[1] - ph / 2, ph, 'center'));
+      textRect(remName, q[0], q[1] - ph / 2, ph, 'center'));
     occupied.push(chosen.rect);
-    d.text(spec.remainderLabel, [chosen.choice[0], chosen.choice[1] - ph / 2], ph,
+    d.text(remName, [chosen.choice[0], chosen.choice[1] - ph / 2], ph,
       { layer: 'PARCEL-TEXT', style: 'ARIAL', align: 'center' });
   }
 
@@ -2346,6 +2424,25 @@ const crowded = crowdedClusters(
     const len = mm(L.contiguousStub);
     for (const name of cornerTyped.keys()) {
       const b = G(name), P = [b.e, b.n], r = mm(symbolClearance(b.symbol));
+      // Where the cadastral base holds the lines leaving the corner, those are drawn, as on the diagram, and no side
+      // is carried on: Masunungure's A4 had Lot 3/Lot 4's 4C-A4 carried on east, a line that bounds nothing, and
+      // its stub then kept out the real one, the D/E boundary to A5.
+      const base = (spec.baseOffshoots?.[name] ?? []).map((t) => {
+        const g = loToGround(t), dl = Math.hypot(g.e - P[0], g.n - P[1]);
+        return dl > 0 ? [(g.e - P[0]) / dl, (g.n - P[1]) / dl] : null;
+      }).filter(Boolean);
+      if (base.length) {
+        for (const [ux, uy] of base) {
+          if (polys.some((pg) => pointInPolygon([P[0] + ux * (r + len / 2), P[1] + uy * (r + len / 2)], pg))) continue;
+          if (stubsDrawn.some(([at, u]) => Math.hypot(at[0] - P[0], at[1] - P[1]) < 1e-6 && u[0] * ux + u[1] * uy > Math.cos((10 * Math.PI) / 180))) continue;
+          const s0 = [P[0] + ux * r, P[1] + uy * r], s1 = [P[0] + ux * (len + r), P[1] + uy * (len + r)];
+          d.line(s0, s1, { layer: 'ADJOINING' });
+          segments.push([s0, s1]);
+          stubsDrawn.push([P, [ux, uy]]);
+          stubSegs.push([s0, s1]);
+        }
+        continue;
+      }
       for (const ring of rings) {
         const i = ring.indexOf(name);
         if (i < 0 || ring.length < 3) continue;

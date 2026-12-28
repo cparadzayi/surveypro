@@ -19,7 +19,7 @@ const corners = (o) => {
 }
 
 test('a parcel too narrow for its name upright has it set along its length', () => {
-  const road = texts.find((o) => o.str === 'ROAD' && o.layer === 'PARCEL-TEXT')
+  const road = texts.find((o) => o.str === 'Road' && o.layer === 'PARCEL-TEXT')
   expect(road).toBeDefined()
   expect(Math.abs(road.rotation ?? 0)).toBeGreaterThan(30)
 })

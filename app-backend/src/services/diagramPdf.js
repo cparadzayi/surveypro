@@ -802,8 +802,18 @@ function drawAdjoiningFeatures(doc, ctx, logger) {
         const unit = (p, q) => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return l > 0 ? [(q[0] - p[0]) / l, (q[1] - p[1]) / l] : null }
         const prevPt = [subjPt[prevIdx].px, subjPt[prevIdx].py]
         const nextPt = [subjPt[(last + 2) % n].px, subjPt[(last + 2) % n].py]
-        const stopA = !roadSides.has(flankA) && !wantsEnd(i, 'from')
-        const stopB = !roadSides.has(flankB) && !wantsEnd(last, 'to')
+        // ...unless a line drawn there already carries the road's line on past the corner (a neighbour's boundary
+        // along it, Masunungure Lot 2 at A and D): the colour then runs on along that offshoot to its end.
+        const carriedOn = (corner, dir) => {
+          const tol = COINCIDENT_TOL_MM * PT_PER_MM
+          return neighbourSegs.some(([p, q]) => [[p, q], [q, p]].some(([from, to]) => {
+            if (Math.hypot(from.px - corner[0], from.py - corner[1]) > tol) return false
+            const d = [to.px - corner[0], to.py - corner[1]], l = Math.hypot(d[0], d[1])
+            return l > tol && (d[0] * dir[0] + d[1] * dir[1]) / l > 0.98
+          }))
+        }
+        const stopA = !roadSides.has(flankA) && !wantsEnd(i, 'from') && !carriedOn(a, [-ax[0], -ax[1]])
+        const stopB = !roadSides.has(flankB) && !wantsEnd(last, 'to') && !carriedOn(bEnd, axEnd)
         // Past a corner where another road starts only when this road is carried on there (see `joined`).
         if (!stopA && (!roadSides.has(flankA) || (wantsEnd(i, 'from') && !joined(prevIdx)))) {
           if (contiguousSides.has(flankA)) {

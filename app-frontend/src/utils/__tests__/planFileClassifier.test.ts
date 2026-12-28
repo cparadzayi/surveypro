@@ -128,3 +128,27 @@ describe('tallyPlanFamily', () => {
     expect(tallyPlanFamily(files, 'general').plans).toBe(0);
   });
 });
+
+describe('a plan saved again at another scale', () => {
+  const at = (name: string, mtimeMs: number, pageCount?: number): ManifestFile => ({ name, relDir: 'output/general-plans', mtimeMs, pageCount });
+
+  it('is one plan, counted from its newest file (maglas2283)', () => {
+    const files = [
+      at('general-developed-Maglas_Township_of_Shabani_Mine_Surface_Rights_A_1-1000.pdf', 1, 3),
+      at('general-developed-Maglas_Township_of_Shabani_Mine_Surface_Rights_A_1-1000-summary.pdf', 1, 5),
+      at('general-developed-Maglas_Township_of_Shabani_Mine_Surface_Rights_A_1-750_1-1000.pdf', 2, 3),
+    ];
+    expect(tallyPlanFamily(files, 'general')).toMatchObject({ plans: 1, sheets: 3, copies: 1 });
+  });
+
+  it('counts a diagram once per stand, and different stands apart (Masunungure)', () => {
+    const files = ['LOT_1_1-1000', 'LOT_2_1-1000', 'LOT_2_1-1250', 'LOT_3_1-1000', 'LOT_3_1-1250', 'LOT_4_1-1000', 'LOT_4_1-1250']
+      .map((n, i) => ({ name: `diagram-${n}.pdf`, relDir: 'output/diagrams', mtimeMs: i }));
+    expect(tallyPlanFamily(files, 'diagram')).toMatchObject({ plans: 4, copies: 12 });
+  });
+
+  it('keeps the newer file, whichever scale it is at', () => {
+    const files = [at('general-x_1-750.pdf', 5, 4), at('general-x_1-1000.pdf', 2, 2)];
+    expect(tallyPlanFamily(files, 'general').sheets).toBe(4);
+  });
+});

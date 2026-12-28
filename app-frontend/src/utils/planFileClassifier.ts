@@ -69,8 +69,18 @@ export function copiesPerPlan(family: PlanFileFamily): number {
   return COPIES_PER_PLAN[family];
 }
 
+/**
+ * Which plan a file is, whatever scale it was saved at: its name without the extension and the scale tags
+ * ("_1-1000", "_1-750_1-1000"). Saving a plan again at another scale leaves the old file beside the new one
+ * (maglas2283: the General Plan at 1:1000, then at 1:750 and 1:1000; Masunungure: Lots 2-4 at 1:1000 and
+ * 1:1250), and each had been counted as a plan of its own.
+ */
+export function planKey(name: string): string {
+  return String(name ?? '').replace(/\.[^.]+$/, '').replace(/(_1-\d+(?:[.,]\d+)?)+$/i, '').toLowerCase();
+}
+
 export interface PlanFamilyTally {
-  /** Files with role 'sheet' — i.e. distinct lodged plans. */
+  /** Distinct lodged plans: files with role 'sheet', one per plan (its newest, see planKey). */
   plans: number;
   /** Sheets summed across them. null if ANY contributing plan's count is unknown. */
   sheets: number | null;
@@ -94,6 +104,16 @@ export function tallyPlanFamily(
   let dxf = 0;
   let sheets: number | null = 0;
 
+  // One file per plan: the newest of the copies saved at different scales (the last listed when no time is known).
+  const newest = new Map<string, ManifestFile>();
+  for (const file of files || []) {
+    if (classifyPlanFile(file, family)?.role !== 'sheet') continue;
+    const key = planKey(file.name);
+    const held = newest.get(key);
+    if (!held || (file.mtimeMs ?? 0) >= (held.mtimeMs ?? 0)) newest.set(key, file);
+  }
+  const counted = new Set(newest.values());
+
   for (const file of files || []) {
     const classified = classifyPlanFile(file, family);
     if (!classified) continue;
@@ -101,7 +121,7 @@ export function tallyPlanFamily(
       dxf++;
       continue;
     }
-    if (classified.role !== 'sheet') continue;
+    if (classified.role !== 'sheet' || !counted.has(file)) continue;
     plans++;
     // Once unknown, stay unknown: a partial sum would read as authoritative while being short.
     if (sheets !== null) {

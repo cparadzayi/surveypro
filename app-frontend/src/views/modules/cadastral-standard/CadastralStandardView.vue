@@ -1443,6 +1443,7 @@ import FoundBeaconsView from './FoundBeaconsView.vue';
 import DocumentPreviewPanel from '../../../components/cadastral/DocumentPreviewPanel.vue';
 import Ribbon from '../../../components/ribbon/Ribbon.vue';
 import { useWorkflowRibbon } from '../../../composables/useWorkflowRibbon';
+import { useRouter } from 'vue-router';
 import { useSurveyors, type Surveyor, type SurveyProject } from '../../../composables/useSurveyors';
 import { useSurveyLookupStore } from '../../../stores/surveyLookup';
 import { useProjectContext } from '../../../stores/projectContext';
@@ -1528,6 +1529,7 @@ const {
 // Surveyor and project management
 const { surveyors, surveyProjects, surveyorOptions, loading: surveyorsLoading, error: surveyorsError, fetchSurveyors, fetchSurveyProjects, updateSurveyProject } = useSurveyors();
 const selectedSurveyorId = ref<number | null>(null);
+const router = useRouter();
 const selectedProjectId = ref<number | null>(null);
 
 // True while the active project was created just now by Project Setup (no prior
@@ -3721,6 +3723,7 @@ async function runWorkflowRibbonAction(id: string) {
         case 'wf-prev': return goToPreviousStep()
         case 'wf-next': return goToNextStep()
         case 'wf-export-all': return exportAllDocuments()
+        case 'wf-beacon-receipt': return router.push({ path: '/modules/cadastral-standard/beacon-receipt', query: selectedProjectId.value ? { project: String(selectedProjectId.value) } : {} })
         case 'wf-service-docs': return window.open('/help/user-manual.pdf', '_blank', 'noopener')
         default: return
       }

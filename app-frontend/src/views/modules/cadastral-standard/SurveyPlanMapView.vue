@@ -279,9 +279,8 @@
           </div>
         </div>
 
-        <!-- The client signs for the beacons; the signed copy goes with the record -->
-        <BeaconReceiptPanel :project-id="projectId" :project-info="projectInfo" :parcels="parcels" :points="coordinatePoints"
-          :surveyor-name="config.surveyorName" :sr-number="issuedSrNumber(officeNumbers.srNo, projectInfo.srNo)" />
+        <!-- The client signs for the beacons on a screen of its own -->
+        <router-link :to="{ path: '/modules/cadastral-standard/beacon-receipt', query: { project: String(projectId) } }" class="config-group text-sm text-blue-700 underline">Beacon receipt for the client to sign →</router-link>
 
         <!-- Properties at a beacon that the working plan does not draw (the examiners ask for them on the WP and its insets) -->
         <div class="config-group" role="group" aria-labelledby="cfg-wp-abutters-label">
@@ -448,7 +447,6 @@ import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { toDateInputFormat, formatDateDDMMYYYY } from '@/utils/dateFormat'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
-import BeaconReceiptPanel from './BeaconReceiptPanel.vue'
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
 import { capeLoToWGS84, capeLoArrayToWGS84, geoJsonToCapeLoPoint, type CapeLoPoint } from '@/utils/coordinateTransform'

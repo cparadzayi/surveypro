@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { useWorkflowRibbon, workflowProgressNote, workflowStepStatus } from '../useWorkflowRibbon'
+import { createPinia, setActivePinia } from 'pinia'
+import { useModulesStore } from '../../stores/modules'
 import { CADASTRAL_STEPS } from '../../config/cadastralWorkflow'
 
 const ids = Object.keys(CADASTRAL_STEPS)
@@ -61,5 +63,26 @@ describe('the ribbon', () => {
     const step = ribbon.tabs.value.find((t) => t.id === 'step')!
     const allSteps = step.groups.find((g) => g.label === 'All Steps')!
     expect(allSteps.note).toMatch(/^1 of 14 steps complete\./)
+  })
+})
+
+describe('the beacon receipt can be found without opening the Survey Plan', () => {
+  it('is on the workflow ribbon\'s Documents tab, whatever has been generated', () => {
+    const ribbon = useWorkflowRibbon({ currentStep: () => 'csv-import', completedStepIds: () => [], stepData: () => ({}), isExporting: () => false })
+    const items = ribbon.tabs.value.find((t) => t.id === 'documents')!.groups.flatMap((g) => g.items) as any[]
+    const tile = items.find((i) => i.id === 'wf-beacon-receipt')
+    expect(tile?.label).toBe('Beacon Receipt')
+    expect(tile.disabled).toBeFalsy()
+  })
+
+  it('is in the side menu of the cadastral module, and every item there has a screen', () => {
+    setActivePinia(createPinia())
+    const items = useModulesStore().getBySlug('cadastral-standard')!.sections!.flatMap((x) => x.items)
+    expect(items.map((i) => i.slug)).toContain('beacon-receipt')
+    const views = Object.keys(import.meta.glob('../../views/modules/cadastral-standard/*View.vue'))
+    for (const i of items) {
+      const name = i.slug.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join('')
+      expect(views.some((v) => v.endsWith(`/${name}View.vue`)), i.slug).toBe(true)
+    }
   })
 })

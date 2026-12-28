@@ -108,6 +108,9 @@
               <template v-if="project.last_used">Last opened {{ formatDateDDMMYYYY(new Date(project.last_used)) }}</template>
               <template v-else>Created {{ formatDateDDMMYYYY(new Date(project.created_at)) }}</template>
             </span>
+            <!-- keydown is stopped too: Enter on this link must not also open the project -->
+            <router-link v-if="canUseCadastral" :to="{ path: '/modules/cadastral-standard/beacon-receipt', query: { project: String(project.id) } }"
+              class="text-sm text-gray-600 underline hover:text-indigo-700" :aria-label="`Beacon receipt for ${project.name}`" @click.stop @keydown.stop>Beacon receipt</router-link>
             <span class="text-indigo-600 group-hover:text-indigo-700 text-sm font-medium">
               Open →
             </span>

@@ -38,6 +38,7 @@ export function workflowProgressNote(completedIds: string[], knownIds: string[])
  *   - `wf-action:<dbKey>:<action>`  run that step's action (start/view/edit/…)
  *   - `wf-prev` / `wf-next`         previous / next step
  *   - `wf-export-all`               the ZIP bundle export
+ *   - `wf-beacon-receipt`           the client's beacon receipt screen
  *   - `wf-service-docs`             help / reference PDFs
  */
 export function useWorkflowRibbon(opts: {
@@ -149,6 +150,15 @@ export function useWorkflowRibbon(opts: {
         label: 'Documents',
         icon: '📄',
         groups: [
+          group('For the client', [
+            {
+              id: 'wf-beacon-receipt',
+              icon: '✍️',
+              label: 'Beacon Receipt',
+              title: 'Make the beacon receipt for the client to sign, and upload the signed copy',
+              tone: 'primary',
+            },
+          ]),
           group('Generated', docs, 'Documents appear here once their step has produced a file.'),
           group('Export', [
             {

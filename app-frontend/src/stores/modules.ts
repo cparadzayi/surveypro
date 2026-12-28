@@ -232,8 +232,20 @@ export const useModulesStore = defineStore('modules', {
         text: 'text-white',
         icon: '📋',
         requiredRole: 'registered', // Only registered surveyors can access
+        // Listed in the side menu (SideNav), which shows a module's sections.
+        sections: [
+          {
+            slug: 'survey-record',
+            title: 'Survey record',
+            items: [
+              { slug: 'workflow', title: 'Survey workflow', icon: '📋' },
+              { slug: 'beacon-receipt', title: 'Beacon receipt', icon: '✍️' }
+            ]
+          }
+        ],
         submenus: [
           { slug: 'workflow', title: 'Cadastral Workflow', description: `Complete ${CADASTRAL_STEP_COUNT}-step cadastral records production`, icon: '📋', badge: 'New' },
+          { slug: 'beacon-receipt', title: 'Beacon receipt', description: 'The letter the client signs for the beacons, and its signed copy', icon: '✍️', badge: 'New' },
           { slug: 'parcels', title: 'Parcels', description: 'Stand / parcel management', disabled: true },
           { slug: 'beacons', title: 'Beacons', description: 'Boundary beacons list', disabled: true },
           { slug: 'inverse', title: 'Inverse', description: 'Bearing & distance between points', disabled: true },

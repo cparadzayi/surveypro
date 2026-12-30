@@ -142,7 +142,7 @@ import api from '@/services/api'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import { notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
 import { listAdoptedBeacons } from '@/services/adoptedBeacons'
-import { getOutputManifest, saveDocument } from '@/services/documentStorage'
+import { getOutputManifest, saveDocument, saveScan } from '@/services/documentStorage'
 import { listCoordinatePoints } from '@/services/spatial'
 import { useProjectSelectionStore } from '@/stores/projectSelection'
 import { withAdoptedPoints } from '@/utils/adoptedPoints'
@@ -370,14 +370,8 @@ async function upload(event: Event) {
   try {
     const ext = scanExtension(new Uint8Array(await file.slice(0, 8).arrayBuffer()))
     if (!ext) { notifyWarning('Choose a PDF, JPG or PNG of the signed receipt.', { title: 'Not uploaded' }); return }
-    // A signed paper is never overwritten: a second one is saved beside the first.
-    const base = fileName('signed', ext)
-    for (let n = 1; ; n++) {
-      const name = n === 1 ? base : base.replace(/(\.\w+)$/, `_${n}$1`)
-      const saved = await saveDocument({ workingDirectory: workingDirectory.value, documentType: 'signed-beacon-receipt', fileName: name, pdfBlob: file })
-      if (saved.success) { notifySuccess(`Saved: ${saved.filePath}`, { title: 'Signed beacon receipt uploaded' }); break }
-      if (saved.code !== 'EXISTS' || n >= 50) throw new Error(saved.error)
-    }
+    const path = await saveScan(workingDirectory.value, 'signed-beacon-receipt', fileName('signed', ext), file)
+    notifySuccess(`Saved: ${path}`, { title: 'Signed beacon receipt uploaded' })
     await refreshFiles()
   } catch (e) {
     notifyFailure('The signed receipt was not uploaded', e)

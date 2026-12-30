@@ -8,7 +8,7 @@ import api from './api'
 
 export interface SaveDocumentOptions {
   workingDirectory: string
-  documentType: 'field-book' | 'calculations-part1' | 'coordinate-list' | 'area-computation' | 'areas-consistency' | 'report-on-survey' | 'dsg-certificate' | 'dispensation-certificate' | 'site-calibration' | 'beacon-receipt' | 'signed-beacon-receipt'
+  documentType: 'field-book' | 'calculations-part1' | 'coordinate-list' | 'area-computation' | 'areas-consistency' | 'report-on-survey' | 'dsg-certificate' | 'dispensation-certificate' | 'site-calibration' | 'beacon-receipt' | 'signed-beacon-receipt' | 'survey-paper'
   fileName: string
   pdfBlob: Blob
   /**
@@ -48,7 +48,8 @@ export function resolveTargetFolder(
     case 'dispensation-certificate':
     case 'beacon-receipt': // for signature: not the lodged copy
       return structure.certificates
-    case 'signed-beacon-receipt': // a paper from outside the app, where the lodgement letter looks for it
+    case 'signed-beacon-receipt': // papers from outside the app, where the lodgement letter looks for them
+    case 'survey-paper':
       return structure.input
     case 'site-calibration':
       return structure.calibration
@@ -101,6 +102,21 @@ export async function saveDocument(options: SaveDocumentOptions): Promise<SaveDo
         'Failed to save document',
       code: body.code,
     }
+  }
+}
+
+/**
+ * File a scanned paper and return where it went. A paper is never overwritten: a second one is numbered and saved
+ * beside the first. Throws when it could not be saved.
+ */
+export async function saveScan(
+  workingDirectory: string, documentType: SaveDocumentOptions['documentType'], fileName: string, scan: Blob,
+): Promise<string> {
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? fileName : fileName.replace(/(\.\w+)$/, `_${n}$1`)
+    const saved = await saveDocument({ workingDirectory, documentType, fileName: name, pdfBlob: scan })
+    if (saved.success) return saved.filePath ?? name
+    if (saved.code !== 'EXISTS' || n >= 50) throw new Error(saved.error)
   }
 }
 

@@ -1,0 +1,90 @@
+<!-- The permit/instruction and layout, filed in the project's input folder. Its events stay here: the form round it marks itself unsaved on any change. -->
+<template>
+  <div class="space-y-3" @input.stop @change.stop>
+    <p class="text-sm text-gray-600">
+      Upload a scan or a clear photo (PDF, JPG or PNG). It is saved in the project's <code>input</code> folder, and the
+      cover letter then lists it as enclosed.
+    </p>
+    <p v-if="!workingDirectory.trim()" class="text-sm text-amber-700">Set the working directory above first.</p>
+    <div
+      v-for="p in SURVEY_PAPERS" :key="p.kind" :data-testid="`survey-paper-${p.kind}`"
+      class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-gray-200 p-3"
+    >
+      <div class="min-w-0 flex-1">
+        <div class="text-sm font-medium text-gray-700">{{ p.label }}</div>
+        <ul v-if="held[p.kind].length" class="break-all text-sm text-green-700">
+          <li v-for="f in held[p.kind]" :key="f.relDir + f.name">✓ {{ f.name }}</li>
+        </ul>
+        <div v-else class="text-sm text-gray-500">{{ p.kind === 'layout' && withLayout ? 'Will come with the permit' : 'Not uploaded yet' }}</div>
+        <label v-if="p.kind === 'permit'" class="mt-1 flex items-center gap-2 text-sm text-gray-700">
+          <input v-model="withLayout" type="checkbox" /> The file I am uploading includes the layout
+        </label>
+      </div>
+      <button
+        type="button" :disabled="busy || !workingDirectory.trim()"
+        class="rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+        @click="pick(p.kind)"
+      >{{ held[p.kind].length ? 'Upload another' : 'Upload' }}<span class="sr-only"> {{ p.label }}</span></button>
+    </div>
+    <input ref="fileInput" type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png" aria-label="Permit, instruction or layout" @change="upload" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
+import { getOutputManifest, saveScan } from '@/services/documentStorage'
+import { scanExtension } from '@/utils/beaconReceipt'
+import type { ManifestFile } from '@/utils/lodgementDocuments'
+import { issuedSrNumber } from '@/utils/srNumber'
+import { SURVEY_PAPERS, surveyPaperFileName, surveyPapersHeld, type SurveyPaper } from '@/utils/surveyPapers'
+
+const props = defineProps<{ workingDirectory: string; projectName: string; srNumber?: string | null }>()
+
+const files = ref<ManifestFile[]>([])
+const held = computed(() => surveyPapersHeld(files.value))
+const busy = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
+const withLayout = ref(false)
+let picking: SurveyPaper = 'permit'
+
+async function refresh() {
+  const dir = props.workingDirectory.trim()
+  const found = dir ? (await getOutputManifest(dir)).files : []
+  if (dir === props.workingDirectory.trim()) files.value = found
+}
+// The directory may be typed a letter at a time.
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(() => props.workingDirectory, () => {
+  files.value = []
+  withLayout.value = false
+  clearTimeout(timer)
+  timer = setTimeout(refresh, 400)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(timer))
+
+function pick(kind: SurveyPaper) {
+  picking = kind
+  fileInput.value?.click()
+}
+
+async function upload(event: Event) {
+  const el = event.target as HTMLInputElement
+  const file = el.files?.[0]
+  el.value = '' // the same file can be chosen again
+  if (!file) return
+  const kind = picking
+  busy.value = true
+  try {
+    const ext = scanExtension(new Uint8Array(await file.slice(0, 8).arrayBuffer()))
+    if (!ext) { notifyWarning('Choose a PDF, JPG or PNG.', { title: 'Not uploaded' }); return }
+    const name = surveyPaperFileName(kind, issuedSrNumber(props.srNumber), props.projectName, ext, withLayout.value)
+    const path = await saveScan(props.workingDirectory.trim(), 'survey-paper', name, file)
+    notifySuccess(`Saved: ${path}`, { title: `${SURVEY_PAPERS.find((p) => p.kind === kind)!.label} uploaded` })
+    if (kind === 'permit') withLayout.value = false // said of that file only
+    await refresh()
+  } catch (e) {
+    notifyFailure('The file was not uploaded', e)
+  } finally { busy.value = false }
+}
+</script>

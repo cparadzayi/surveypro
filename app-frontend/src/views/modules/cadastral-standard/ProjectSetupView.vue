@@ -464,6 +464,18 @@
           />
         </div>
 
+        <!-- SECTION 5: Permit / Instruction and Layout (optional) -->
+        <div>
+          <h2 class="text-lg font-semibold text-gray-900 mb-2">
+            📎 Permit / Instruction and Layout
+          </h2>
+          <SurveyPapersUpload
+            :working-directory="setupData.workingDirectory"
+            :project-name="selectedProject?.name || ''"
+            :sr-number="selectedProject?.sr_no"
+          />
+        </div>
+
         <!-- Info Box -->
         <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
           <div class="flex">
@@ -538,6 +550,7 @@ import { toDateInputFormat } from '@/utils/dateFormat'
 import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
+import SurveyPapersUpload from '../../../components/cadastral/SurveyPapersUpload.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'
 import { useAuthStore } from '../../../stores/auth'
 import { useProjectSelectionStore } from '../../../stores/projectSelection'

@@ -116,20 +116,9 @@
       
       <!-- Section 1: Purpose -->
       <div class="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="text-lg font-semibold text-gray-900">
-            1. Purpose of Survey
-          </h3>
-          <div class="flex items-center space-x-2 text-xs text-gray-500">
-            <span class="inline-flex items-center px-2 py-1 rounded-full bg-blue-50 text-blue-700">
-              <svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-              </svg>
-              AI Suggestions Available
-            </span>
-          </div>
-        </div>
-        
+        <h3 class="text-lg font-semibold text-gray-900 mb-4">
+          1. Purpose of Survey
+        </h3>
         <div class="space-y-4">
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-2">
@@ -146,7 +135,6 @@
             <select
               v-else
               v-model="reportData.purpose.type"
-              @change="onSurveyTypeChange"
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
             >
               <option value="">Select survey type...</option>
@@ -179,45 +167,6 @@
             <p class="mt-1 text-xs text-gray-500">
               For another authority, such as a Court Order, start with "in terms of" and it is printed as you type it.
             </p>
-          </div>
-          
-          <!-- Purpose Description with Smart Suggestions -->
-          <div class="relative">
-            <div class="flex items-center justify-between mb-2">
-              <label class="block text-sm font-medium text-gray-700">
-                Purpose Description
-              </label>
-              <button
-                v-if="reportData.purpose.type"
-                @click="showPurposeSuggestions"
-                type="button"
-                class="inline-flex items-center px-3 py-1 text-xs font-medium text-blue-700 bg-blue-50 rounded-md hover:bg-blue-100 transition-colors"
-              >
-                <svg class="w-3 h-3 mr-1" fill="currentColor" viewBox="0 0 20 20">
-                  <path d="M11 3a1 1 0 10-2 0v1a1 1 0 102 0V3zM15.657 5.757a1 1 0 00-1.414-1.414l-.707.707a1 1 0 001.414 1.414l.707-.707zM18 10a1 1 0 01-1 1h-1a1 1 0 110-2h1a1 1 0 011 1zM5.05 6.464A1 1 0 106.464 5.05l-.707-.707a1 1 0 00-1.414 1.414l.707.707zM5 10a1 1 0 01-1 1H3a1 1 0 110-2h1a1 1 0 011 1zM8 16v-1h4v1a2 2 0 11-4 0zM12 14c.015-.34.208-.646.477-.859a4 4 0 10-4.954 0c.27.213.462.519.476.859h4.002z" />
-                </svg>
-                Show Suggestions
-              </button>
-            </div>
-            <textarea
-              ref="purposeTextarea"
-              v-model="purposeDescription"
-              @focus="onPurposeFocus"
-              @blur="onPurposeBlur"
-              @keydown="handleKeyDown($event, 'purpose')"
-              rows="3"
-              class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
-              placeholder="Enter the purpose of the survey or click 'Show Suggestions' for templates..."
-            ></textarea>
-            
-            <!-- Smart Suggestion Dropdown -->
-            <SmartSuggestionDropdown
-              :suggestions="purposeSuggestions"
-              :show="showPurposeSuggestionsDropdown"
-              :selectedIndex="selectedSuggestionIndex"
-              @select="applyPurposeSuggestion"
-              @close="hideSuggestions"
-            />
           </div>
           
           <div v-if="reportData.purpose.type === 'other'">
@@ -532,13 +481,11 @@
 
 <script setup lang="ts">
 import { notifyFailure, notifySuccess } from '@/composables/useNotifications'
-import { ref, computed, onMounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { reportAssistant } from '../../../utils/reportOnSurveyNarrativeGenerator'
 import api from '../../../services/api'
 import { useCadastralWorkflow } from '../../../composables/useCadastralWorkflow'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
-import { useSmartSuggestions } from '../../../composables/useSmartSuggestions'
-import SmartSuggestionDropdown from '../../../components/SmartSuggestionDropdown.vue'
 import type { ReportOnSurveyData } from '../../../types/cadastral'
 import { resolveSurveyDesignation } from '../../../utils/surveyDesignation'
 import { surveyDateForPrint } from '../../../utils/surveyDate'
@@ -574,14 +521,6 @@ const emit = defineEmits<{
   (e: 'preview-report', payload: { blob: Blob; pageCount: number; fileName: string }): void
 }>()
 
-// Smart Suggestions
-const {
-  getPurposeSuggestions,
-  getSurveyBasisSuggestions,
-  getPlacedBeaconsSuggestions,
-  getCommentSuggestions
-} = useSmartSuggestions()
-
 // Report format selection
 const reportFormat = ref<'narrative' | 'structured'>('narrative')
 
@@ -593,13 +532,6 @@ const assistantSurveyor = ref(workflowState.surveyorInfo?.assistedBy || '')
 watch(() => workflowState.surveyorInfo?.assistedBy, (name) => {
   if (name && !reportAssistant(assistantSurveyor.value)) assistantSurveyor.value = name
 })
-
-// Smart Suggestions State
-const purposeDescription = ref('')
-const purposeSuggestions = ref<any[]>([])
-const showPurposeSuggestionsDropdown = ref(false)
-const selectedSuggestionIndex = ref(-1)
-const purposeTextarea = ref<HTMLTextAreaElement | null>(null)
 
 // Initialize report data
 const reportData = ref<ReportOnSurveyData>({
@@ -752,90 +684,6 @@ onMounted(async () => {
   
   console.log('[ReportOnSurvey] Loaded with', beaconCount.value, 'beacons')
 })
-
-// Smart Suggestions Event Handlers
-
-// Survey type change - auto-show suggestions
-function onSurveyTypeChange() {
-  if (reportData.value.purpose.type && !purposeDescription.value) {
-    nextTick(() => {
-      showPurposeSuggestions()
-    })
-  }
-}
-
-// Show purpose suggestions
-function showPurposeSuggestions() {
-  if (!reportData.value.purpose.type) return
-  
-  purposeSuggestions.value = getPurposeSuggestions(
-    reportData.value.purpose.type,
-    reportData.value.purpose.reference,
-    workflowState.surveyorInfo.surveyDate
-  )
-  
-  showPurposeSuggestionsDropdown.value = true
-  selectedSuggestionIndex.value = 0
-}
-
-// Purpose field focus
-function onPurposeFocus() {
-  if (reportData.value.purpose.type && purposeSuggestions.value.length === 0) {
-    showPurposeSuggestions()
-  }
-}
-
-// Purpose field blur (with delay to allow click on suggestion)
-let blurTimeout: number | null = null
-function onPurposeBlur() {
-  blurTimeout = window.setTimeout(() => {
-    showPurposeSuggestionsDropdown.value = false
-  }, 200)
-}
-
-// Apply purpose suggestion
-function applyPurposeSuggestion(suggestion: any) {
-  if (blurTimeout) {
-    clearTimeout(blurTimeout)
-    blurTimeout = null
-  }
-  
-  purposeDescription.value = suggestion.text
-  showPurposeSuggestionsDropdown.value = false
-  
-  // Focus back on textarea
-  nextTick(() => {
-    purposeTextarea.value?.focus()
-  })
-}
-
-// Hide suggestions
-function hideSuggestions() {
-  showPurposeSuggestionsDropdown.value = false
-  selectedSuggestionIndex.value = -1
-}
-
-// Keyboard navigation
-function handleKeyDown(event: KeyboardEvent, field: string) {
-  if (field === 'purpose' && showPurposeSuggestionsDropdown.value) {
-    if (event.key === 'ArrowDown') {
-      event.preventDefault()
-      selectedSuggestionIndex.value = Math.min(
-        selectedSuggestionIndex.value + 1,
-        purposeSuggestions.value.length - 1
-      )
-    } else if (event.key === 'ArrowUp') {
-      event.preventDefault()
-      selectedSuggestionIndex.value = Math.max(selectedSuggestionIndex.value - 1, 0)
-    } else if (event.key === 'Enter' && selectedSuggestionIndex.value >= 0) {
-      event.preventDefault()
-      applyPurposeSuggestion(purposeSuggestions.value[selectedSuggestionIndex.value])
-    } else if (event.key === 'Escape') {
-      event.preventDefault()
-      hideSuggestions()
-    }
-  }
-}
 
 // Save draft
 const saveDraft = async () => {

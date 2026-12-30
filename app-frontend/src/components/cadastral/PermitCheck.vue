@@ -1,0 +1,127 @@
+<!-- The permit's details typed once, and how the survey's documents compare. Saved by its own button, not with the setup form round it. -->
+<template>
+  <details class="rounded-lg border border-gray-200 p-3" data-testid="permit-check" :open="opened" @input.stop="unsaved.mark()" @change.stop @toggle="onToggle">
+    <summary class="cursor-pointer text-sm font-medium text-gray-700">
+      Permit check
+      <span v-if="toSettle" class="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">{{ toSettle }} to settle</span>
+      <span v-else-if="saved" class="ml-2 rounded bg-green-100 px-2 py-0.5 text-xs text-green-800">Nothing to settle</span>
+    </summary>
+
+    <p v-if="!projectId" class="mt-2 text-sm text-gray-500">Choose a saved project first.</p>
+    <p v-else-if="failed" class="mt-2 text-sm text-red-700">{{ failed }}</p>
+    <template v-else>
+      <p class="my-2 text-sm text-gray-600">Type what the permit says. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
+      <div class="grid gap-3 sm:grid-cols-2" @keydown.enter="keepFormFromSubmitting">
+        <label class="lbl">Permit number<input v-model="form.number" class="fld" placeholder="e.g. S05/2026" /></label>
+        <label class="lbl">Date of issue<DateInputDDMMYYYY v-model="form.date" class="fld" /></label>
+        <label class="lbl sm:col-span-2">Land being subdivided, without the district<input v-model="form.land" class="fld" placeholder="e.g. Subdivision C of Lot 4 of the Umsungwe Block" /></label>
+        <label class="lbl">Title deed number<input v-model="form.deedNo" class="fld" /></label>
+        <label class="lbl">Owners<input v-model="form.owners" class="fld" placeholder="separated by commas" /></label>
+        <label class="lbl">Area of the land<input v-model="form.area" class="fld" placeholder="e.g. 2.0 ha" /></label>
+        <label class="lbl">Months allowed to lodge<input v-model="form.lodgeMonths" class="fld" inputmode="numeric" placeholder="as the permit says; blank if none" /></label>
+        <label class="lbl sm:col-span-2">Lots and areas, one per line
+          <textarea v-model="form.lots" class="fld font-mono" rows="4" placeholder="Lots 1-4, 4000&#10;Remainder, 4000" />
+        </label>
+      </div>
+      <p v-if="problems.length" class="mt-2 text-sm text-red-700" data-testid="permit-problems">{{ problems.join(' ') }}</p>
+      <div class="mt-3 flex flex-wrap items-center gap-3">
+        <button type="button" class="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50" :disabled="busy || !loaded || problems.length > 0" @click="save()">Save and check</button>
+        <span v-if="stale" class="text-sm text-amber-700">Not saved yet</span>
+      </div>
+
+      <ul v-if="findings.length" class="mt-3 space-y-2" data-testid="permit-findings">
+        <li v-for="f in findings" :key="f.key + f.text" class="rounded-md p-2 text-sm" :class="f.level === 'differs' && !f.settled ? 'bg-amber-50 text-amber-900' : f.level === 'agrees' ? 'bg-green-50 text-green-900' : 'bg-gray-50 text-gray-700'">
+          <strong>{{ f.settled ? 'Left as it is' : LABEL[f.level] }} · {{ f.topic }}.</strong> {{ f.text }}
+          <button v-if="f.level === 'differs'" type="button" class="ml-1 underline disabled:opacity-50" :disabled="busy || stale" @click="settle(f)">{{ f.settled ? 'Bring back' : 'Leave as it is' }}</button>
+        </li>
+      </ul>
+      <p v-if="findings.length" class="mt-2 text-xs text-gray-500">Neighbours, road widths and the permit's other conditions are not checked: compare them with the layout by eye.</p>
+    </template>
+  </details>
+</template>
+
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
+import { notifyFailure } from '@/composables/useNotifications'
+import { useUnsavedWork } from '@/composables/useUnsavedWork'
+import { loadPermitCheck, savePermit } from '@/services/permitCheck'
+import { blankPermit, checkPermit, parseArea, parsePermitLots, permitFrom, type PermitDetails, type PermitFinding, type SurveyFacts } from '@/utils/permitCheck'
+
+const LABEL = { differs: 'Differs', note: 'Note', agrees: 'Agrees' }
+const props = defineProps<{ projectId: number | null }>()
+
+const unsaved = useUnsavedWork('permit-check', 'Permit details')
+const form = reactive<PermitDetails>(blankPermit())
+const saved = ref<PermitDetails | null>(null)
+const survey = ref<SurveyFacts | null>(null)
+const opened = ref(false)
+const loaded = ref(false)
+const failed = ref('')
+const busy = ref(false)
+
+const findings = computed(() => (saved.value && survey.value ? checkPermit(saved.value, survey.value) : []))
+const toSettle = computed(() => findings.value.filter((f) => f.level === 'differs' && !f.settled).length)
+const typed = (p: PermitDetails | null) => JSON.stringify({ ...blankPermit(), ...p, settled: [] })
+const stale = computed(() => loaded.value && typed(permitFrom(form)) !== typed(saved.value))
+const problems = computed(() => {
+  const { unread } = parsePermitLots(form.lots)
+  return [
+    ...(unread.length ? [`Not read: "${unread.join('", "')}". Write a lot as "Lot 1, 4000".`] : []),
+    ...(form.area.trim() && !parseArea(form.area) ? ['Write the area as "2.0 ha" or "20000 m²".'] : []),
+    ...(form.lodgeMonths.trim() && !/^[1-9]\d{0,2}$/.test(form.lodgeMonths.trim()) ? ['Months allowed to lodge must be a whole number.'] : []),
+  ]
+})
+
+function show(permit: PermitDetails | null) {
+  saved.value = permit
+  Object.assign(form, blankPermit(), permit ?? {})
+  unsaved.clear()
+}
+
+watch(() => props.projectId, async (id) => {
+  loaded.value = false
+  failed.value = ''
+  survey.value = null
+  show(null)
+  if (!id) return
+  try {
+    const got = await loadPermitCheck(id)
+    if (id !== props.projectId) return
+    survey.value = got.survey
+    show(got.permit)
+    loaded.value = true
+  } catch (e) {
+    console.error('[PermitCheck]', e)
+    if (id === props.projectId) failed.value = 'The permit details could not be loaded. Reload the page to try again.'
+  }
+}, { immediate: true })
+
+async function save(settled = form.settled) {
+  const id = props.projectId
+  if (!id) return
+  busy.value = true
+  try {
+    await savePermit(id, { ...blankPermit(), ...permitFrom(form), settled })
+    // Read back with the survey as it stands, which may have changed since the page opened.
+    const got = await loadPermitCheck(id)
+    if (id !== props.projectId) return
+    survey.value = got.survey
+    show(got.permit)
+  } catch (e) {
+    notifyFailure('The permit details were not saved', e)
+  } finally { busy.value = false }
+}
+
+function settle(f: PermitFinding) {
+  void save(f.settled ? form.settled.filter((k) => k !== f.key) : [...form.settled, f.key])
+}
+
+function onToggle(e: Event) { opened.value = (e.target as HTMLDetailsElement).open }
+function keepFormFromSubmitting(e: KeyboardEvent) { if (e.target instanceof HTMLInputElement) e.preventDefault() }
+</script>
+
+<style scoped>
+.lbl { display: block; font-size: 0.8rem; font-weight: 500; color: #374151; }
+.fld { display: block; width: 100%; margin-top: 0.2rem; padding: 0.45rem 0.7rem; border: 1px solid #d1d5db; border-radius: 0.375rem; font-size: 0.875rem; font-weight: 400; }
+</style>

@@ -494,6 +494,7 @@ import { listCoordinatePoints, updateLandParcel, loadSurveyStandNames } from '@/
 import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
 import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
+import { permitRecordWarnings } from '@/services/permitCheck'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
 import { adoptedPointRef } from '@/utils/adoptedBasis'
@@ -5710,7 +5711,7 @@ async function generateComprehensivePDF() {
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators
       // say exactly the same thing. See lodgementDocuments.buildLodgementWarnings.
-      const warnings = buildLodgementWarnings(missingDocs, verification, unknownSheetPlans)
+      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...await permitRecordWarnings(props.projectId)]
       if (warnings.length) {
         const proceed = await confirmDialog({ title: 'Generate anyway?', message: warnings.join('\n\n'), confirmLabel: 'Generate anyway' })
         if (!proceed) {

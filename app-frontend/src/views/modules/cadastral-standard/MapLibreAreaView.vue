@@ -1112,6 +1112,7 @@ import { surveyDateForPrint, undatedPointDate } from '@/utils/surveyDate';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
 import { useRecordComposition } from '@/composables/useRecordComposition';
 import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
+import { permitRecordWarnings } from '@/services/permitCheck';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
 import { sampleDataProblem, foundBeaconRows } from '@/utils/sampleBeacons';
@@ -8435,7 +8436,7 @@ async function exportAreaConsistencyPDF() {
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators
       // say exactly the same thing. See lodgementDocuments.buildLodgementWarnings.
-      const warnings = buildLodgementWarnings(missingDocs, verification, unknownSheetPlans);
+      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...await permitRecordWarnings(Number(recordProjectId) || null)];
       if (warnings.length) {
         const proceed = await confirmDialog({ title: 'Generate anyway?', message: warnings.join('\n\n'), confirmLabel: 'Generate anyway' });
         if (!proceed) {

@@ -474,6 +474,7 @@
             :project-name="selectedProject?.name || ''"
             :sr-number="selectedProject?.sr_no"
           />
+          <PermitCheck class="mt-3" :project-id="Number(selectedProject?.id) || null" />
         </div>
 
         <!-- Info Box -->
@@ -550,6 +551,7 @@ import { toDateInputFormat } from '@/utils/dateFormat'
 import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
+import PermitCheck from '../../../components/cadastral/PermitCheck.vue'
 import SurveyPapersUpload from '../../../components/cadastral/SurveyPapersUpload.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'
 import { useAuthStore } from '../../../stores/auth'

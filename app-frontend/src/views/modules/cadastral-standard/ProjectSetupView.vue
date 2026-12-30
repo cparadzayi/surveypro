@@ -473,8 +473,9 @@
             :working-directory="setupData.workingDirectory"
             :project-name="selectedProject?.name || ''"
             :sr-number="selectedProject?.sr_no"
+            @permit-uploaded="permitCheck?.readScan()"
           />
-          <PermitCheck class="mt-3" :project-id="Number(selectedProject?.id) || null" />
+          <PermitCheck ref="permitCheck" class="mt-3" :project-id="Number(selectedProject?.id) || null" :working-directory="setupData.workingDirectory" />
         </div>
 
         <!-- Info Box -->
@@ -639,6 +640,7 @@ const surveyorsError = ref('')
 // Add project form state
 const showAddProjectForm = ref(false)
 const newProjectName = ref('')
+const permitCheck = ref<InstanceType<typeof PermitCheck> | null>(null)
 const pendingNewProject = ref<{ name: string; tempId: string } | null>(null)
 
 // Computed

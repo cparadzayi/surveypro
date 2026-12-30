@@ -10,7 +10,12 @@
     <p v-if="!projectId" class="mt-2 text-sm text-gray-500">Choose a saved project first.</p>
     <p v-else-if="failed" class="mt-2 text-sm text-red-700">{{ failed }}</p>
     <template v-else>
-      <p class="my-2 text-sm text-gray-600">Type what the permit says. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
+      <p class="my-2 text-sm text-gray-600">Uploading the permit fills these in from the scan. Check each one against the paper, then save. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
+      <button type="button" class="mb-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50" :disabled="busy || reading || !loaded || !workingDirectory.trim()" @click="readScan">{{ reading ? 'Reading the permit…' : 'Read the uploaded permit' }}</button>
+      <div v-if="scan" class="mb-3 rounded-md bg-blue-50 p-2 text-sm text-blue-900" role="status" data-testid="permit-scan">
+        <p>{{ scan.text }}</p>
+        <ul v-if="scan.points.length" class="ml-5 list-disc"><li v-for="t in scan.points" :key="t">{{ t }}</li></ul>
+      </div>
       <div class="grid gap-3 sm:grid-cols-2" @keydown.enter="keepFormFromSubmitting">
         <label class="lbl">Permit number<input v-model="form.number" class="fld" placeholder="e.g. S05/2026" /></label>
         <label class="lbl">Date of issue<DateInputDDMMYYYY v-model="form.date" class="fld" /></label>
@@ -25,7 +30,7 @@
       </div>
       <p v-if="problems.length" class="mt-2 text-sm text-red-700" data-testid="permit-problems">{{ problems.join(' ') }}</p>
       <div class="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" class="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50" :disabled="busy || !loaded || problems.length > 0" @click="save()">Save and check</button>
+        <button type="button" class="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50" :disabled="busy || reading || !loaded || problems.length > 0" @click="save()">Save and check</button>
         <span v-if="stale" class="text-sm text-amber-700">Not saved yet</span>
       </div>
 
@@ -45,11 +50,12 @@ import { computed, reactive, ref, watch } from 'vue'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import { notifyFailure } from '@/composables/useNotifications'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
-import { loadPermitCheck, savePermit } from '@/services/permitCheck'
+import { loadPermitCheck, readUploadedPermit, savePermit } from '@/services/permitCheck'
 import { blankPermit, checkPermit, parseArea, parsePermitLots, permitFrom, type PermitDetails, type PermitFinding, type SurveyFacts } from '@/utils/permitCheck'
+import { FIELD_NAMES, type PermitField } from '@/utils/permitExtract'
 
 const LABEL = { differs: 'Differs', note: 'Note', agrees: 'Agrees' }
-const props = defineProps<{ projectId: number | null }>()
+const props = defineProps<{ projectId: number | null; workingDirectory: string }>()
 
 const unsaved = useUnsavedWork('permit-check', 'Permit details')
 const form = reactive<PermitDetails>(blankPermit())
@@ -59,6 +65,8 @@ const opened = ref(false)
 const loaded = ref(false)
 const failed = ref('')
 const busy = ref(false)
+const reading = ref(false)
+const scan = ref<{ text: string; points: string[] } | null>(null)
 
 const findings = computed(() => (saved.value && survey.value ? checkPermit(saved.value, survey.value) : []))
 const toSettle = computed(() => findings.value.filter((f) => f.level === 'differs' && !f.settled).length)
@@ -83,6 +91,7 @@ watch(() => props.projectId, async (id) => {
   loaded.value = false
   failed.value = ''
   survey.value = null
+  scan.value = null
   show(null)
   if (!id) return
   try {
@@ -108,10 +117,43 @@ async function save(settled = form.settled) {
     if (id !== props.projectId) return
     survey.value = got.survey
     show(got.permit)
+    scan.value = null
   } catch (e) {
     notifyFailure('The permit details were not saved', e)
   } finally { busy.value = false }
 }
+
+/** Fill the empty boxes from the uploaded permit. What the surveyor typed stays; where the scan reads otherwise it is said. Nothing is saved. */
+async function readScan() {
+  const id = props.projectId
+  if (!id || !loaded.value || reading.value) return
+  opened.value = true
+  reading.value = true
+  scan.value = { text: 'Reading the permit. This takes about 20 seconds.', points: [] }
+  try {
+    const got = await readUploadedPermit(props.workingDirectory.trim())
+    if (id !== props.projectId) return
+    if (!got) { scan.value = { text: 'No permit is uploaded yet.', points: [] }; return }
+    const { found, doubts } = got.reading
+    const filled: string[] = []
+    const points = [...doubts]
+    for (const [k, v] of Object.entries(found) as [PermitField, string][]) {
+      if (!form[k].trim()) { form[k] = v; filled.push(FIELD_NAMES[k]) }
+      else if (form[k].trim() !== v) points.push(`The scan reads the ${FIELD_NAMES[k]} as "${v.replace(/\n/g, '; ')}"; yours was kept.`)
+    }
+    if (filled.length) unsaved.mark()
+    scan.value = {
+      text: filled.length ? `Filled in from ${got.file}: ${filled.join(', ')}. A scan can be misread: check each against the paper, then save.`
+        : Object.keys(found).length ? `Nothing to fill in from ${got.file}.`
+          : `No permit details could be read from ${got.file}. Type them in, or upload a clearer scan.`,
+      points,
+    }
+  } catch (e: any) {
+    console.error('[PermitCheck] scan:', e)
+    if (id === props.projectId) scan.value = { text: `The permit could not be read (${e?.response?.data?.error || e?.message || 'unknown error'}). Type its details in.`, points: [] }
+  } finally { reading.value = false }
+}
+defineExpose({ readScan })
 
 function settle(f: PermitFinding) {
   void save(f.settled ? form.settled.filter((k) => k !== f.key) : [...form.settled, f.key])

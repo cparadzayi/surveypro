@@ -2,13 +2,17 @@
  * The permit check: what the subdivision permit says, typed once from the paper, held to what the survey's
  * documents say. Masunungure's Report on Survey cited SD/06 where the permit is S05/2026, and nothing noticed.
  *
- * It reports and never decides: the title deed, not the permit, settles the name of the land, and the areas are set
- * side by side without a limit, since neither SI 727 nor the permit states one. Nothing here stops a record.
+ * It reports and never decides: the title deed, not the permit, settles the name of the land. Each lot's area may vary
+ * from the planned layout by `AREA_VARIANCE`, the surveyor's own statement of the practice (Dec 2026); it is not from
+ * SI 727 and is printed on no document. Nothing here stops a record.
  */
 import { composeSurveySource } from './planDesignation'
 import { designationStandNames, isOutsideFigureParcel, isRemainderParcel, isRoadParcel } from './designationParcels'
 import { bankersRound, computeRegistryAreaM2 } from './registryGeometry'
 import { formatSurveyDate, parseSurveyDate } from './surveyDate'
+
+/** How far a lot's surveyed area may be from the area planned for it. */
+export const AREA_VARIANCE = 0.1
 
 export interface PermitDetails {
   number: string
@@ -211,10 +215,17 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
         const pct = bankersRound(((r.survey - r.permit) / r.permit) * 100, 1)
         return `${r.name}: permit ${m2(r.permit)}, survey ${m2(r.survey)} (${pct > 0 ? '+' : ''}${pct}%)`
       }
+      const off = (r: (typeof rows)[number]) => Math.abs(r.survey - r.permit) / r.permit
+      const limit = `${AREA_VARIANCE * 100}%`
       // A township has hundreds: the ones furthest from the permit say what there is to look at.
-      const far = [...rows].sort((a, b) => Math.abs(b.survey / b.permit - 1) - Math.abs(a.survey / a.permit - 1))
-      const shown = rows.length > 12 ? far.slice(0, 12) : rows
-      add('note', 'Areas', `${shown.map(line).join('; ')}${rows.length > shown.length ? `; the ${rows.length - shown.length} others are closer to the permit` : ''}. The app sets no limit: the planning authority decides whether a difference needs an amendment.`)
+      const list = (some: typeof rows) => {
+        const shown = some.length > 12 ? [...some].sort((a, b) => off(b) - off(a)).slice(0, 12) : some
+        return `${shown.map(line).join('; ')}${some.length > shown.length ? `; and ${some.length - shown.length} more, closer to the permit` : ''}`
+      }
+      const over = rows.filter((r) => off(r) > AREA_VARIANCE + 1e-9)
+      const within = rows.filter((r) => !over.includes(r))
+      if (over.length) add('differs', 'Areas', `Outside the ${limit} variance allowed from the planned layout: ${list(over)}.`, ...over.map((r) => `${r.name} ${r.permit} ${bankersRound(r.survey, 0)}`))
+      if (within.length) add('agrees', 'Areas', `Within the ${limit} variance allowed from the planned layout: ${list(within)}.`)
     }
     const roads = survey.parcels.filter((p) => p.kind === 'road')
     const sum = lots.every((l) => l.areaM2) ? lots.reduce((a, l) => a + l.areaM2!, 0) : null

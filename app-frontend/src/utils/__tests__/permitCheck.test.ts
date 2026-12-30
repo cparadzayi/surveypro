@@ -24,7 +24,7 @@ const text = (topic: string, f = run()) => f.filter((x) => x.topic === topic).ma
 describe('permit check', () => {
   it('finds what differs on Masunungure, and what agrees', () => {
     expect(topics('differs')).toEqual(['Permit number', 'Name of the land', 'Title deed', 'Owners'])
-    expect(topics('agrees')).toEqual(['Dates', 'Lots'])
+    expect(topics('agrees')).toEqual(['Dates', 'Lots', 'Areas'])
     expect(text('Permit number')).toContain('cites "SD/06", but the permit is S05/2026')
     expect(text('Areas')).toContain('Lot 1: permit 4 000 m², survey 3 657 m² (-8.6%)')
     expect(text('Areas')).toContain('leaves nothing for the road (1 911 m² surveyed)')
@@ -41,9 +41,13 @@ describe('permit check', () => {
     expect(permitWarnings(right)).toEqual([])
   })
 
-  it('reports an area difference without judging it', () => {
-    const tiny = run({ lots: 'Lots 1-4, 10\nRemainder, 10' })
-    expect(topics('differs', tiny)).not.toContain('Areas')
+  it('allows each lot 10% either way from the planned layout', () => {
+    const lot = (areaM2: number) => run({ lots: 'Lot 1, 4000' }, { parcels: [{ name: 'LOT 1', kind: 'lot', areaM2 }] })
+    for (const a of [3600, 4000, 4400]) expect(topics('differs', lot(a))).not.toContain('Areas')
+    for (const a of [3599.9, 4400.1]) expect(topics('differs', lot(a))).toContain('Areas')
+    const mixed = run({ lots: 'Lot 1, 4000\nLot 2, 5000' })
+    expect(text('Areas', mixed)).toContain('Outside the 10% variance allowed from the planned layout: Lot 2: permit 5 000 m², survey 3 658 m² (-26.8%).')
+    expect(text('Areas', mixed)).toContain('Within the 10% variance allowed from the planned layout: Lot 1')
   })
 
   it('names a lot missing from either side', () => {

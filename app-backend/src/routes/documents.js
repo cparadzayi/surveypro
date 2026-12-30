@@ -7,6 +7,7 @@ import { classifyFsWriteError } from '../utils/fsWriteErrors.js'
 import { writeFileWithRetry } from '../utils/fsWriteRetry.js'
 import { collectOutputManifest, attachPageCounts } from '../utils/outputManifest.js'
 import { removeInputFile, supersedeOutputFile, SupersedeError } from '../utils/supersedeFile.js'
+import { readInputScan } from '../utils/readScan.js'
 
 const execAsync = promisify(exec)
 
@@ -336,6 +337,19 @@ export default async function documentRoutes(fastify, options) {
 
   // Take a paper the surveyor uploaded out of input/, into the project's `removed` folder. Nothing is deleted.
   fastify.post('/documents/remove-input', auth, setAside(removeInputFile, 'REMOVE-INPUT'))
+
+  // The words on a scan the surveyor uploaded to the project's input/ (see readScan.js).
+  fastify.post('/documents/read-scan', auth, async (request, reply) => {
+    const { workingDirectory, relDir, name } = request.body ?? {}
+    if (!workingDirectory) return reply.code(400).send({ ok: false, error: 'Working directory required' })
+    try {
+      return { ok: true, ...await readInputScan(resolveWorkingDirectory(workingDirectory), relDir, name) }
+    } catch (error) {
+      if (error instanceof SupersedeError) return reply.code(error.status).send({ ok: false, error: error.message })
+      fastify.log.error(error)
+      return reply.code(500).send({ ok: false, error: 'The scan could not be read' })
+    }
+  })
 
   // Open document in system default viewer
   fastify.post('/documents/open', auth, async (request, reply) => {

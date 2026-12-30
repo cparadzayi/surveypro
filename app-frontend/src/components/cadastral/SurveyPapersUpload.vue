@@ -44,6 +44,8 @@ import { SURVEY_PAPERS, surveyPaperFileName, surveyPapersHeld, type SurveyPaper 
 
 const props = defineProps<{ workingDirectory: string; projectName: string; srNumber?: string | null }>()
 
+const emit = defineEmits<{ permitUploaded: [] }>()
+
 const files = ref<ManifestFile[]>([])
 const held = computed(() => surveyPapersHeld(files.value))
 const busy = ref(false)
@@ -107,6 +109,7 @@ async function upload(event: Event) {
     notifySuccess(`Saved: ${path}`, { title: `${SURVEY_PAPERS.find((p) => p.kind === kind)!.label} uploaded` })
     if (kind === 'permit') withLayout.value = false // said of that file only
     await refresh()
+    if (kind === 'permit') emit('permitUploaded')
   } catch (e) {
     notifyFailure('The file was not uploaded', e)
   } finally { busy.value = false }

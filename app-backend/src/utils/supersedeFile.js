@@ -31,8 +31,13 @@ export function supersedeOutputFile(absWorkingDir, relDir, name, now = new Date(
  * would still be listed as enclosed. Nothing is deleted. Same arguments and result as `supersedeOutputFile`.
  */
 export function removeInputFile(absWorkingDir, relDir, name, now = new Date()) {
-  const dir = folderUnder(absWorkingDir, 'input', relDir, name, 'Only files under input/ can be removed')
+  const dir = inputFolder(absWorkingDir, relDir, name)
   return moveInto(dir, name, path.resolve(absWorkingDir, 'removed'), now)
+}
+
+/** The absolute folder of a file under the project's input/; refused anywhere else. */
+export function inputFolder(absWorkingDir, relDir, name) {
+  return folderUnder(absWorkingDir, 'input', relDir, name, 'Only files under input/ can be used')
 }
 
 function folderUnder(absWorkingDir, rootName, relDir, name, refusal) {

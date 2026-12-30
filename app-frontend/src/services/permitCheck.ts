@@ -1,5 +1,8 @@
 import api from './api'
 import { checkPermit, permitFrom, permitWarnings, surveyFacts, type PermitDetails, type SurveyFacts } from '@/utils/permitCheck'
+import { getOutputManifest } from './documentStorage'
+import { readPermit, type PermitReading } from '@/utils/permitExtract'
+import { surveyPapersHeld } from '@/utils/surveyPapers'
 import { loadBaseMapParcels } from '@/utils/surveyParcels'
 
 /** The permit's saved details (`step_data.permit`) and what the survey says now, both read fresh. */
@@ -13,6 +16,15 @@ export async function loadPermitCheck(projectId: number): Promise<{ permit: Perm
 
 export async function savePermit(projectId: number, permit: PermitDetails): Promise<void> {
   await api.patch(`/survey-projects/${projectId}/workflow`, { step: 'permit', action: 'update', metadata: permit })
+}
+
+/** Read the project's newest uploaded permit; null when none is uploaded. The server takes about 20 seconds over it. */
+export async function readUploadedPermit(workingDirectory: string): Promise<{ file: string; reading: PermitReading } | null> {
+  const { files } = await getOutputManifest(workingDirectory)
+  const newest = [...surveyPapersHeld(files).permit].sort((a, b) => (b.mtimeMs ?? 0) - (a.mtimeMs ?? 0))[0]
+  if (!newest) return null
+  const { data } = await api.post('/documents/read-scan', { workingDirectory, relDir: newest.relDir, name: newest.name }, { timeout: 150_000 })
+  return { file: newest.name, reading: readPermit(data.readings) }
 }
 
 /** For the question asked before a Complete Survey Record is made. A check that cannot be run says so; it stops nothing. */

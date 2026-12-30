@@ -6,7 +6,8 @@ import { describe, test, expect, beforeEach, afterEach } from '@jest/globals'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { supersedeOutputFile, SupersedeError } from '../supersedeFile.js'
+import { collectOutputManifest } from '../outputManifest.js'
+import { removeInputFile, supersedeOutputFile, SupersedeError } from '../supersedeFile.js'
 
 let wd
 beforeEach(() => {
@@ -39,5 +40,32 @@ describe('supersedeOutputFile', () => {
     expect(() => supersedeOutputFile(wd, 'output/../input', 'a.csv')).toThrow(SupersedeError)
     expect(() => supersedeOutputFile(wd, 'output/diagrams', '../x.pdf')).toThrow(SupersedeError)
     expect(() => supersedeOutputFile(wd, 'output/diagrams', 'nope.pdf')).toThrow(/not found/)
+  })
+})
+
+describe('removeInputFile', () => {
+  const put = (text) => {
+    fs.mkdirSync(path.join(wd, 'input', 'searches'), { recursive: true })
+    fs.writeFileSync(path.join(wd, 'input', 'Job_Permit.pdf'), text)
+  }
+
+  test('moves the paper out of the folders the lodgement letter reads, keeping every copy', () => {
+    put('first')
+    const dest = removeInputFile(wd, 'input', 'Job_Permit.pdf')
+    expect(dest).toBe(path.join(wd, 'removed', 'Job_Permit.pdf'))
+    expect(fs.readFileSync(dest, 'utf8')).toBe('first')
+    expect(collectOutputManifest(wd).filter((f) => /permit/i.test(f.name))).toEqual([])
+    put('second')
+    removeInputFile(wd, 'input', 'Job_Permit.pdf')
+    expect(fs.readdirSync(path.join(wd, 'removed'))).toHaveLength(2)
+  })
+
+  test('refuses anything outside input/, a path in the name, a folder, or a missing file', () => {
+    put('x')
+    expect(() => removeInputFile(wd, 'output/diagrams', 'diagram-STAND_404_1-500.pdf')).toThrow(SupersedeError)
+    expect(() => removeInputFile(wd, 'input/../output/diagrams', 'diagram-STAND_404_1-500.pdf')).toThrow(SupersedeError)
+    expect(() => removeInputFile(wd, 'input', '../output')).toThrow(SupersedeError)
+    expect(() => removeInputFile(wd, 'input', 'searches')).toThrow(/not a file/i)
+    expect(() => removeInputFile(wd, 'input', 'nope.pdf')).toThrow(/not found/)
   })
 })

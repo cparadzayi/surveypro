@@ -20,17 +20,36 @@ export class SupersedeError extends Error {
  * @returns {string} the absolute path the file was moved to
  */
 export function supersedeOutputFile(absWorkingDir, relDir, name, now = new Date()) {
+  const dir = folderUnder(absWorkingDir, 'output', relDir, name, 'Only files under output/ can be superseded')
+  if (path.basename(dir) === 'superseded') throw new SupersedeError(400, 'The file is already superseded')
+  return moveInto(dir, name, path.join(dir, 'superseded'), now)
+}
+
+/**
+ * Take a paper the surveyor uploaded (a permit, a layout) out of the project's input/ folder, into `removed` beside
+ * input/ and output/: the lodgement letter looks in those two, subfolders included, so a file kept under input/
+ * would still be listed as enclosed. Nothing is deleted. Same arguments and result as `supersedeOutputFile`.
+ */
+export function removeInputFile(absWorkingDir, relDir, name, now = new Date()) {
+  const dir = folderUnder(absWorkingDir, 'input', relDir, name, 'Only files under input/ can be removed')
+  return moveInto(dir, name, path.resolve(absWorkingDir, 'removed'), now)
+}
+
+function folderUnder(absWorkingDir, rootName, relDir, name, refusal) {
   if (typeof relDir !== 'string' || typeof name !== 'string' || !name || /[\\/]/.test(name) || name === '..' || name === '.') {
     throw new SupersedeError(400, 'A folder and a plain file name are required')
   }
-  const root = path.resolve(absWorkingDir, 'output')
+  const root = path.resolve(absWorkingDir, rootName)
   const dir = path.resolve(absWorkingDir, relDir)
-  if (dir !== root && !dir.startsWith(root + path.sep)) throw new SupersedeError(400, 'Only files under output/ can be superseded')
-  if (path.basename(dir) === 'superseded') throw new SupersedeError(400, 'The file is already superseded')
+  if (dir !== root && !dir.startsWith(root + path.sep)) throw new SupersedeError(400, refusal)
+  return dir
+}
+
+function moveInto(dir, name, destDir, now) {
   const src = path.join(dir, name)
   if (!fs.existsSync(src)) throw new SupersedeError(404, 'File not found')
+  if (!fs.statSync(src).isFile()) throw new SupersedeError(400, 'Not a file')
 
-  const destDir = path.join(dir, 'superseded')
   fs.mkdirSync(destDir, { recursive: true })
   let dest = path.join(destDir, name)
   if (fs.existsSync(dest)) {

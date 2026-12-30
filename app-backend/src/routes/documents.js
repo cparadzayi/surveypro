@@ -6,7 +6,7 @@ import { promisify } from 'util'
 import { classifyFsWriteError } from '../utils/fsWriteErrors.js'
 import { writeFileWithRetry } from '../utils/fsWriteRetry.js'
 import { collectOutputManifest, attachPageCounts } from '../utils/outputManifest.js'
-import { supersedeOutputFile, SupersedeError } from '../utils/supersedeFile.js'
+import { removeInputFile, supersedeOutputFile, SupersedeError } from '../utils/supersedeFile.js'
 
 const execAsync = promisify(exec)
 
@@ -30,6 +30,22 @@ export default async function documentRoutes(fastify, options) {
   // it run. Requiring a valid JWT is the minimum bar; per-project ownership of
   // workingDirectory is a separate gap (still open -- see the route handlers).
   const auth = { preHandler: [fastify.authenticate] }
+
+  // Move a file aside with `move` (see supersedeFile.js), for the two routes that do.
+  const setAside = (move, tag) => async (request, reply) => {
+    const { workingDirectory, relDir, name } = request.body ?? {}
+    if (!workingDirectory) return reply.code(400).send({ ok: false, error: 'Working directory required' })
+    try {
+      const movedTo = move(resolveWorkingDirectory(workingDirectory), relDir, name)
+      fastify.log.info(`[${tag}] ${relDir}/${name} -> ${movedTo}`)
+      return { ok: true, movedTo }
+    } catch (error) {
+      if (error instanceof SupersedeError) return reply.code(error.status).send({ ok: false, error: error.message })
+      fastify.log.error(error)
+      const classified = classifyFsWriteError(error, name)
+      return reply.code(classified.status).send({ ok: false, error: classified.message, code: classified.code })
+    }
+  }
 
   // Save document to project folder
   fastify.post('/documents/save', auth, async (request, reply) => {
@@ -316,20 +332,10 @@ export default async function documentRoutes(fastify, options) {
 
   // Move a replaced product (e.g. a diagram redrawn at another scale after a re-import) into a `superseded`
   // folder beside it, so an out-of-date copy never sits next to the current one. Nothing is deleted.
-  fastify.post('/documents/supersede', auth, async (request, reply) => {
-    const { workingDirectory, relDir, name } = request.body ?? {}
-    if (!workingDirectory) return reply.code(400).send({ ok: false, error: 'Working directory required' })
-    try {
-      const movedTo = supersedeOutputFile(resolveWorkingDirectory(workingDirectory), relDir, name)
-      fastify.log.info(`[SUPERSEDE] ${relDir}/${name} -> ${movedTo}`)
-      return { ok: true, movedTo }
-    } catch (error) {
-      if (error instanceof SupersedeError) return reply.code(error.status).send({ ok: false, error: error.message })
-      fastify.log.error(error)
-      const classified = classifyFsWriteError(error, name)
-      return reply.code(classified.status).send({ ok: false, error: classified.message, code: classified.code })
-    }
-  })
+  fastify.post('/documents/supersede', auth, setAside(supersedeOutputFile, 'SUPERSEDE'))
+
+  // Take a paper the surveyor uploaded out of input/, into the project's `removed` folder. Nothing is deleted.
+  fastify.post('/documents/remove-input', auth, setAside(removeInputFile, 'REMOVE-INPUT'))
 
   // Open document in system default viewer
   fastify.post('/documents/open', auth, async (request, reply) => {

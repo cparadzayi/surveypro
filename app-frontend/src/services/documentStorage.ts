@@ -170,6 +170,16 @@ export async function supersedeDocument(
   }
 }
 
+/** Take an uploaded paper out of the project's input folder, into its `removed` folder (nothing is deleted). */
+export async function removeInputDocument(workingDirectory: string, relDir: string, name: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await api.post('/documents/remove-input', { workingDirectory, relDir, name })
+    return { ok: true }
+  } catch (error: any) {
+    return { ok: false, error: error?.response?.data?.error || error?.message || 'Could not remove the file' }
+  }
+}
+
 /**
  * Open a saved document in the system's default PDF viewer
  */

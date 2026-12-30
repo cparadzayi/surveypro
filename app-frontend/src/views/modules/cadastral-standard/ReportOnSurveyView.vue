@@ -26,6 +26,16 @@
     <!-- Form Content -->
     <div class="px-6 py-6 space-y-6 max-w-5xl mx-auto">
       
+      <!-- What the permit says of the things this report states -->
+      <div v-if="permitText || permitDiffers.length" class="rounded-lg border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900" role="status" data-testid="permit-in-report">
+        <h3 class="font-semibold">From the permit</h3>
+        <p v-if="permitText">{{ permitText }}</p>
+        <ul v-if="permitDiffers.length" class="mt-1 list-disc space-y-1 pl-5 text-amber-900">
+          <li v-for="f in permitDiffers" :key="f.key"><strong>{{ f.topic }}.</strong> {{ f.text }}</li>
+        </ul>
+        <p v-if="permitDiffers.length" class="mt-1">The report takes these from Project Setup and the parcels: correct them there, or settle them in its Permit check.</p>
+      </div>
+
       <!-- Format Selection -->
       <div class="bg-blue-50 rounded-lg border border-blue-200 p-6">
         <h3 class="text-lg font-semibold text-gray-900 mb-4">
@@ -159,6 +169,13 @@
               class="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-blue-500 focus:border-blue-500"
               placeholder="e.g., Permit No. 123/2025"
             />
+            <p v-if="permitOffer" class="mt-1 text-sm text-amber-800" data-testid="permit-reference">
+              The permit is {{ permitOffer.text }}.
+              <button type="button" class="font-medium underline" @click="citePermit">Cite the permit</button>
+            </p>
+            <p v-else-if="permitFilled && reportData.purpose.reference === permitFilled" class="mt-1 text-sm text-blue-800" data-testid="permit-reference">
+              Filled in from the permit. Save the draft to keep it.
+            </p>
             <p class="mt-1 text-xs text-gray-500">
               For another authority, such as a Court Order, start with "in terms of" and it is printed as you type it.
             </p>
@@ -526,6 +543,8 @@ import type { ReportOnSurveyData } from '../../../types/cadastral'
 import { resolveSurveyDesignation } from '../../../utils/surveyDesignation'
 import { surveyDateForPrint } from '../../../utils/surveyDate'
 import { displayTrigName } from '../../../../../app-shared/trigName'
+import { loadPermitCheck, readUploadedPermit } from '../../../services/permitCheck'
+import { blankPermit, checkPermit, permitReference, type PermitDetails, type SurveyFacts } from '../../../utils/permitCheck'
 import { purposeReferenceFieldLabel } from '../../../utils/reportPurpose'
 import { localControlFrom } from '../../../utils/siteCalibration'
 import { officialControlKindByName } from '../../../utils/beaconStatus'
@@ -652,6 +671,49 @@ function takeProjectSurveyType() {
 // The project's details may arrive after the screen opens.
 watch(() => workflowState.projectInfo?.surveyType, takeProjectSurveyType)
 
+// The report learns from the permit: from Project Setup's permit check, or, when that is not saved yet, from the uploaded
+// scan itself. The reference is filled in while empty and offered while it cites something else; what the surveyor wrote
+// is never replaced without the button. The land and stands are Project Setup's, so a difference is only pointed out.
+const permit = ref<PermitDetails | null>(null)
+const permitSurvey = ref<SurveyFacts | null>(null)
+const permitText = ref('')
+const permitDiffers = computed(() => (permit.value && permitSurvey.value
+  ? checkPermit(permit.value, permitSurvey.value).filter((f) => f.level === 'differs' && !f.settled && ['Name of the land', 'Lots', 'Dates'].includes(f.topic))
+  : []))
+const permitFilled = ref('')
+const permitOffer = computed(() => permitReference(permit.value, reportData.value.purpose?.reference ?? ''))
+function citePermit() {
+  const text = permitOffer.value?.text
+  if (!text) return
+  // A new object: the loaded report shares its `purpose` with the workflow, which holds what is saved.
+  reportData.value.purpose = { ...reportData.value.purpose, reference: text }
+  permitFilled.value = text
+  unsaved.mark()
+}
+async function learnFromPermit() {
+  const id = Number((workflowState.projectInfo as any)?.projectId)
+  if (!id) return
+  try {
+    const got = await loadPermitCheck(id)
+    permitSurvey.value = got.survey
+    permit.value = got.permit
+    if (!got.permit) {
+      const dir = workflowState.projectInfo.workingDirectory || got.workingDirectory
+      if (!dir) return
+      permitText.value = 'Looking for the uploaded permit. Reading one takes about 20 seconds; you can carry on.'
+      const scan = await readUploadedPermit(dir)
+      if (!scan) { permitText.value = ''; return }
+      if (!Object.keys(scan.reading.found).length) { permitText.value = `Nothing could be read from ${scan.file}.`; return }
+      permit.value = { ...blankPermit(), ...scan.reading.found }
+      permitText.value = [`Read from the scan ${scan.file}, which can be misread: check it against the paper, and save it in Project Setup > Permit check.`, ...scan.reading.doubts.filter((d) => !d.startsWith('Not found'))].join(' ')
+    }
+    if (permitOffer.value?.fill) citePermit()
+  } catch (e) {
+    console.warn('[ReportOnSurvey] The permit could not be read:', e)
+    permitText.value = permitText.value && 'The uploaded permit could not be read.'
+  }
+}
+
 const isFormValid = computed(() => {
   return (
     reportData.value.purpose.type !== '' &&
@@ -682,6 +744,7 @@ onMounted(async () => {
     }
   }
   takeProjectSurveyType()
+  void learnFromPermit()
 
   // Merge the selected control into "Survey Based On" (trig stations and official control points), keeping
   // what is already written: "Trigonometrical beacons 176/P (Kenyani) ..." without retyping the numbers.

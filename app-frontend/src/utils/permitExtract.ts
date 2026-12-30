@@ -57,6 +57,7 @@ function rows(page: ScanLine[]): string[] {
   return out.map((r) => r.sort((a, b) => a.x - b.x).map((l) => l.t).join(' '))
 }
 
+const titled = (s: string) => s.trim().toLowerCase().replace(/(^|[\s-])[a-z]/g, (c) => c.toUpperCase())
 const landOnly = (s: string) => tidy(tidy(s).replace(/[,;]?\s*(in the\s+)?[A-Za-z]+\s+distri\S*$/i, ''))
 /** An area whose "ha" was misread ("2.0 Ela.", "2.0 1-la."): a decimal number and a short word ending in "a". */
 const areaOf = (s: string) => {
@@ -69,8 +70,8 @@ const lotName = (word: string, n: string) => `${/^stand/i.test(word) ? 'Stand' :
 const metres = (s: string) => { const m = /(\d[\d ,]*\d)\s*(?:[^\d\s]\S*)?\s*$/.exec(s); return m ? parseArea(m[1]) : null }
 
 export function readPermit(readings: ScanReadings): PermitReading {
-  const seen: Record<'number' | 'land' | 'deedNo' | 'owners' | 'area' | 'date' | 'lodgeMonths', string[]> =
-    { number: [], land: [], deedNo: [], owners: [], area: [], date: [], lodgeMonths: [] }
+  const seen: Record<'number' | 'authority' | 'land' | 'deedNo' | 'owners' | 'area' | 'date' | 'lodgeMonths', string[]> =
+    { number: [], authority: [], land: [], deedNo: [], owners: [], area: [], date: [], lodgeMonths: [] }
   const lots = new Map<string, number[]>()
   const letterDates: { day: number; month: number; rest: string }[] = []
   const lot = (name: string, area: number | null) => { lots.set(name, [...(lots.get(name) ?? []), ...(area ? [area] : [])]) }
@@ -79,6 +80,12 @@ export function readPermit(readings: ScanReadings): PermitReading {
     pages.forEach((page, p) => {
       const lines = page.map((l) => l.t)
       const text = lines.join('\n')
+
+      if (p === 0) for (const t of lines) {
+        // The letterhead: a line that is the authority's name and nothing more.
+        const head = /^(?:the\s+)?(city|town|municipality)\s+of\s+([a-z][a-z' -]+)$/i.exec(t.trim()) ?? /^([a-z][a-z' -]*?)\s+((?:rural district|town|city|municipal) council)$/i.exec(t.trim())
+        if (head) seen.authority.push(/^(city|town|municipality)$/i.test(head[1]) ? `${titled(head[1])} of ${titled(head[2])}` : `${titled(head[1])} ${titled(head[2])}`)
+      }
 
       for (const label of page) {
         const value = beside(page, label)
@@ -131,7 +138,7 @@ export function readPermit(readings: ScanReadings): PermitReading {
 
   const found: PermitReading['found'] = {}
   const doubts: string[] = []
-  for (const k of ['number', 'land', 'deedNo', 'owners', 'area', 'lodgeMonths'] as const) {
+  for (const k of ['number', 'authority', 'land', 'deedNo', 'owners', 'area', 'lodgeMonths'] as const) {
     const best = mostSupported(seen[k])
     if (best) found[k] = best
   }
@@ -166,6 +173,6 @@ export function readPermit(readings: ScanReadings): PermitReading {
 }
 
 export const FIELD_NAMES: Record<PermitField, string> = {
-  number: 'permit number', date: 'date of issue', land: 'land', deedNo: 'title deed number', owners: 'owners',
+  number: 'permit number', authority: 'issuing authority', date: 'date of issue', land: 'land', deedNo: 'title deed number', owners: 'owners',
   area: 'area of the land', lots: 'lots and areas', lodgeMonths: 'months to lodge',
 }

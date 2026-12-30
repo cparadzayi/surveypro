@@ -16,6 +16,8 @@ export const AREA_VARIANCE = 0.1
 
 export interface PermitDetails {
   number: string
+  /** Who issued it: "City of Gweru". */
+  authority: string
   /** Date of issue, yyyy-mm-dd. */
   date: string
   land: string
@@ -32,7 +34,7 @@ export interface PermitDetails {
 }
 
 export const blankPermit = (): PermitDetails => ({
-  number: '', date: '', land: '', deedNo: '', owners: '', area: '', lots: '', lodgeMonths: '', settled: [],
+  number: '', authority: '', date: '', land: '', deedNo: '', owners: '', area: '', lots: '', lodgeMonths: '', settled: [],
 })
 
 /** The saved details, or null when none were entered. */
@@ -146,10 +148,12 @@ export function lodgeBy(date: string, months: string): Date | null {
   return new Date(last.getFullYear(), last.getMonth(), Math.min(from.getDate(), last.getDate()))
 }
 
+const findingKey = (topic: string, ...sides: string[]) => [topic, ...sides].join('|')
+
 export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = new Date()): PermitFinding[] {
   const out: PermitFinding[] = []
   const add = (level: PermitFinding['level'], topic: string, text: string, ...sides: string[]) => {
-    const key = [topic, ...sides].join('|')
+    const key = findingKey(topic, ...sides)
     out.push({ level, topic, text, key, settled: level === 'differs' && permit.settled.includes(key) })
   }
 
@@ -235,6 +239,20 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
     add('note', 'Whole property', `Permit ${m2(parent)}, survey ${m2(survey.parcels.reduce((a, p) => a + p.areaM2, 0))} with the remainder${survey.parcels.some((p) => p.kind === 'road') ? ' and road' : ''}.`)
   }
   return out
+}
+
+/**
+ * What the permit offers the Report on Survey's reference: the permit cited in full ("S05/2026 of the City of Gweru,
+ * dated 18 November 2026"), to fill in while the reference is empty or to put in place of one that does not cite it. Null when there is nothing to offer, a difference the surveyor chose to leave included.
+ */
+export function permitReference(permit: PermitDetails | null, reference: string): { number: string; text: string; fill: boolean } | null {
+  const ref = reference.trim()
+  if (!permit?.number || citesNumber(ref, permit.number)) return null
+  if (ref && permit.settled.includes(findingKey('Permit number', permit.number, ref))) return null
+  const issued = parseSurveyDate(permit.date)
+  const dated = issued?.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+  const by = permit.authority ? ` of the ${permit.authority.replace(/^the\s+/i, '')}` : ''
+  return { number: permit.number, text: `${permit.number}${by}${dated ? `${by ? ',' : ''} dated ${dated}` : ''}`, fill: !ref }
 }
 
 /** The differences still to settle, for the warning shown before a record is made. Empty when there are none. */

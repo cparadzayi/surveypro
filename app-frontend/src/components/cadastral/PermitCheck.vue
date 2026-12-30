@@ -18,11 +18,12 @@
       </div>
       <div class="grid gap-3 sm:grid-cols-2" @keydown.enter="keepFormFromSubmitting">
         <label class="lbl">Permit number<input v-model="form.number" class="fld" placeholder="e.g. S05/2026" /></label>
+        <label class="lbl">Issued by<input v-model="form.authority" class="fld" placeholder="e.g. City of Gweru" /></label>
         <label class="lbl">Date of issue<DateInputDDMMYYYY v-model="form.date" class="fld" /></label>
         <label class="lbl sm:col-span-2">Land being subdivided, without the district<input v-model="form.land" class="fld" placeholder="e.g. Subdivision C of Lot 4 of the Umsungwe Block" /></label>
+        <label class="lbl">Area of the land<input v-model="form.area" class="fld" placeholder="e.g. 2.0 ha" /></label>
         <label class="lbl">Title deed number<input v-model="form.deedNo" class="fld" /></label>
         <label class="lbl">Owners<input v-model="form.owners" class="fld" placeholder="separated by commas" /></label>
-        <label class="lbl">Area of the land<input v-model="form.area" class="fld" placeholder="e.g. 2.0 ha" /></label>
         <label class="lbl">Months allowed to lodge<input v-model="form.lodgeMonths" class="fld" inputmode="numeric" placeholder="as the permit says; blank if none" /></label>
         <label class="lbl sm:col-span-2">Lots and areas, one per line
           <textarea v-model="form.lots" class="fld font-mono" rows="4" placeholder="Lots 1-4, 4000&#10;Remainder, 4000" />

@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blankPermit, checkPermit, citesNumber, lodgeBy, parseArea, parsePermitLots, permitFrom, permitWarnings, surveyFacts,
+  blankPermit, checkPermit, citesNumber, lodgeBy, parseArea, parsePermitLots, permitFrom, permitReference, permitWarnings, surveyFacts,
   type PermitDetails, type SurveyFacts,
 } from '../permitCheck'
 
 /** Masunungure, Subdivision C of Lot 4: the permit as issued, and the survey as its record stated it. */
 const permit: PermitDetails = {
-  ...blankPermit(), number: 'S05/2026', date: '2026-11-18', land: 'Subdivision C of Lot 4 of the Umsungwe Block', deedNo: '0382/2026',
+  ...blankPermit(), number: 'S05/2026', authority: 'City of Gweru', date: '2026-11-18', land: 'Subdivision C of Lot 4 of the Umsungwe Block', deedNo: '0382/2026',
   owners: 'M. Masunungure, C. Mujuru & M. Mhone', area: '2.0 ha', lots: 'Lots 1-4, 4000\nThe Remainder of Subdivision C, 4000 m²', lodgeMonths: '12',
 }
 const survey: SurveyFacts = {
@@ -61,6 +61,21 @@ describe('permit check', () => {
     expect(permitWarnings(run())[0]).toContain('Name of the land')
     expect(permitWarnings(run({ settled: [land.key] }))[0]).not.toContain('Name of the land')
     expect(permitWarnings(run({ settled: [land.key] }, { land: 'Subdivision D' }))[0]).toContain('Name of the land')
+  })
+
+  it('cites the permit in the report: filled when empty, asked when something else is there', () => {
+    const text = 'S05/2026 of the City of Gweru, dated 18 November 2026'
+    expect(permitReference(permit, ' ')).toEqual({ number: 'S05/2026', text, fill: true })
+    expect(permitReference(permit, 'SD/06')).toEqual({ number: 'S05/2026', text, fill: false })
+    expect(permitReference(permit, text)).toBeNull()
+    expect(permitReference({ ...permit, authority: '' }, '')!.text).toBe('S05/2026 dated 18 November 2026')
+    expect(permitReference({ ...permit, authority: 'The Vungu Rural District Council', date: '' }, '')!.text).toBe('S05/2026 of the Vungu Rural District Council')
+    expect(permitReference(permit, 'Permit S05/2026 dated 18 November 2026')).toBeNull()
+    expect(permitReference(null, '')).toBeNull()
+    expect(permitReference({ ...permit, number: '' }, '')).toBeNull()
+    const settled = [run().find((f) => f.topic === 'Permit number')!.key]
+    expect(permitReference({ ...permit, settled }, 'SD/06')).toBeNull()
+    expect(permitReference({ ...permit, settled }, 'SD/07')).not.toBeNull()
   })
 
   it('checks only what was typed, and waits for what is not there yet', () => {

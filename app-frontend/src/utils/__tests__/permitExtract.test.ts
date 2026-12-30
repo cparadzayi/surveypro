@@ -12,7 +12,7 @@ describe('reading a scanned permit', () => {
   it('reads every detail of the Masunungure permit', () => {
     const { found, doubts } = readPermit(gweru)
     expect(found).toEqual({
-      number: 'S05/2026', date: '2026-11-18', land: 'Subdivision C of Lot 4 of the Umsungwe Block', deedNo: '0382/2026',
+      number: 'S05/2026', authority: 'City of Gweru', date: '2026-11-18', land: 'Subdivision C of Lot 4 of the Umsungwe Block', deedNo: '0382/2026',
       owners: 'M. Masunungure, C. Mujuru & M. Mhone', area: '2.0 ha', lodgeMonths: '12',
       lots: 'Lot 1, 4000\nLot 2, 4000\nLot 3, 4000\nLot 4, 4000\nRemainder, 4000',
     })
@@ -24,6 +24,11 @@ describe('reading a scanned permit', () => {
   it('takes the letter\'s date, not one inside a sentence', () => {
     expect(readPermit(page('held on 9 November 2026', '3 March 2025', 'Permit No. 7/2025')).found).toMatchObject({ date: '2025-03-03', number: '7/2025' })
     expect(readPermit(page('considered at its meeting held on 9 November 2026')).found.date).toBeUndefined()
+  })
+
+  it('takes the authority from the letterhead only', () => {
+    expect(readPermit(page('VUNGU RURAL DISTRICT COUNCIL')).found.authority).toBe('Vungu Rural District Council')
+    expect(readPermit(page('granted in writing by the Gweru City Council, on request')).found.authority).toBeUndefined()
   })
 
   it('does not guess a year it cannot support', () => {

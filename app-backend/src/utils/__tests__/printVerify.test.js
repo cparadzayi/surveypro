@@ -3,7 +3,7 @@
  * Run: cd app-backend && node --experimental-vm-modules node_modules/jest/bin/jest.js printVerify
  */
 import { describe, test, expect } from '@jest/globals'
-import { verifyPrinted, printedCoordinates, allowedFigures, printedConnections, letteredDistances, alignmentFindings, srNumberFindings, mostProbableFigures } from '../printVerify.js'
+import { verifyPrinted, printedCoordinates, allowedFigures, printedConnections, letteredDistances, alignmentFindings, srNumberFindings, mostProbableFigures, submittedPages } from '../printVerify.js'
 
 const points = [
   { name: '86B', status: 'F', y: -85728.702, x: 2143972.144 },
@@ -222,5 +222,13 @@ describe('figures the record works out from the comparison', () => {
     const f = verifyPrinted({ text, points: pts, comparison, comparisonNames: comparison.map((c) => c.name) })
     expect(codes(f)).not.toContain('UNKNOWN_FIGURE')
     expect(codes(f)).not.toContain('NEAR_MISS')
+  })
+})
+
+describe('submitted papers', () => {
+  test('the pages the record notes as submitted are known', () => {
+    expect(submittedPages('submitted-papers:41-58')).toEqual({ from: 41, to: 58 })
+    expect(submittedPages('')).toBeNull()
+    expect(submittedPages(undefined)).toBeNull()
   })
 })

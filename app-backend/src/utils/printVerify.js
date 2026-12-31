@@ -302,14 +302,25 @@ export function srNumberFindings(srNo, text) {
   return out
 }
 
-/** The text of a PDF, page by page, with each visual line on its own line. Needs pdfjs-dist (a backend dependency). */
+/**
+ * The pages of a record that hold papers submitted with it (permit, searches, ...), as the app notes them in the PDF's
+ * keywords ("submitted-papers:41-58", app-frontend useComprehensivePDF). Their figures are other surveys' own.
+ */
+export function submittedPages(keywords) {
+  const m = /submitted-papers:(\d+)-(\d+)/.exec(String(keywords ?? ''))
+  return m ? { from: Number(m[1]), to: Number(m[2]) } : null
+}
+
+/** The text of a PDF, page by page, with each visual line on its own line, submitted papers left out. Needs pdfjs-dist (a backend dependency). */
 export async function extractPdfText(path) {
   const { readFileSync } = await import('node:fs')
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const data = new Uint8Array(readFileSync(path))
   const doc = await pdfjs.getDocument({ data, useSystemFonts: true, verbosity: 0 }).promise
   const pages = []
+  const skip = submittedPages((await doc.getMetadata().catch(() => null))?.info?.Keywords)
   for (let n = 1; n <= doc.numPages; n++) {
+    if (skip && n >= skip.from && n <= skip.to) continue
     const content = await (await doc.getPage(n)).getTextContent()
     const rows = new Map()
     for (const it of content.items) {

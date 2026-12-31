@@ -466,10 +466,10 @@
           />
         </div>
 
-        <!-- SECTION 5: Permit / Instruction and Layout (optional) -->
+        <!-- SECTION 5: Permit / Instruction, Layout, Searches and Checklist (optional) -->
         <div>
           <h2 class="text-lg font-semibold text-gray-900 mb-2">
-            📎 Permit / Instruction and Layout
+            📎 Permit, Layout, Searches and Checklist
           </h2>
           <SurveyPapersUpload
             :working-directory="setupData.workingDirectory"

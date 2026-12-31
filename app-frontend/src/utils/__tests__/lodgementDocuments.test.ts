@@ -379,7 +379,7 @@ describe('buildLodgementWarnings', () => {
 
   it('lists missing documents as one bulleted warning', () => {
     const [warning] = buildLodgementWarnings(['Working Plan', 'Searches'], noVerification);
-    expect(warning).toContain('2 document(s) not found');
+    expect(warning).toContain('2 document(s) on the checklist will not be in the record');
     expect(warning).toContain('• Working Plan');
     expect(warning).toContain('• Searches');
   });

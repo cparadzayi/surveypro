@@ -1,9 +1,10 @@
-<!-- The permit/instruction and layout, filed in the project's input folder. Its events stay here: the form round it marks itself unsaved on any change. -->
+<!-- The permit/instruction, layout, searches and checklist, filed in the project's input folder. Its events stay here: the form round it marks itself unsaved on any change. -->
 <template>
   <div class="space-y-3" @input.stop @change.stop>
     <p class="text-sm text-gray-600">
-      Upload a scan or a clear photo (PDF, JPG or PNG). It is saved in the project's <code>input</code> folder, and the
-      cover letter then lists it as enclosed.
+      Upload a scan or a clear photo (PDF, JPG or PNG). It is saved in the project's <code>input</code> folder, listed on
+      the cover letter and put into the Complete Survey Record. A newer PDF takes the place of the one before it; photos are
+      kept together as pages, and every search is kept.
     </p>
     <p v-if="!workingDirectory.trim()" class="text-sm text-amber-700">Set the working directory above first.</p>
     <div
@@ -29,7 +30,7 @@
         @click="pick(p.kind)"
       >{{ held[p.kind].length ? 'Upload another' : 'Upload' }}<span class="sr-only"> {{ p.label }}</span></button>
     </div>
-    <input ref="fileInput" type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png" aria-label="Permit, instruction or layout" @change="upload" />
+    <input ref="fileInput" type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png" aria-label="Permit, layout, searches or checklist" @change="upload" />
   </div>
 </template>
 

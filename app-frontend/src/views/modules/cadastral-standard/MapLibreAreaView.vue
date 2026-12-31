@@ -1111,7 +1111,11 @@ import { designationStandNames } from '@/utils/designationParcels';
 import { surveyDateForPrint, undatedPointDate } from '@/utils/surveyDate';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
 import { useRecordComposition } from '@/composables/useRecordComposition';
-import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
+import { buildLodgementWarnings, withRecordPlans } from '@/utils/lodgementDocuments';
+import { collectEnclosures, enclosureWarnings, type CollectedEnclosures } from '@/services/recordEnclosures'
+import { missingDiagramWarning, withEnclosures } from '@/utils/recordEnclosures'
+import { coordinatesChangedAt } from './diagramFreshness'
+import { landChangeOf } from './landRename'
 import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
@@ -8430,8 +8434,29 @@ async function exportAreaConsistencyPDF() {
     const recordComposition = recordProjectId
       ? await loadComposition(Number(recordProjectId), workflowState)
       : null;
-    const { documents: lodgementDocs, missing: missingDocs, verification, unknownSheetPlans } =
+    const { documents: listedDocs, verification, unknownSheetPlans } =
       await checkLodgementDocuments(recordWorkingDirectory, recordComposition);
+    // This record draws no plans of its own: they, and the submitted papers, are taken from the project's folders.
+    // The certificates are drawn from their saved steps, which the open workflow does not hold.
+    const savedSteps = recordProjectId
+      ? (await api.get(`/survey-projects/${recordProjectId}/workflow`)).data?.workflow_state?.step_data ?? {}
+      : {};
+    const drawnSteps = {
+      reportOnSurvey: !!buildReportDataFromWorkflow(workflowState, workflowState?.projectInfo?.surveyType),
+      dispensation: !!dispensationFromWorkflow(savedSteps, [...savedParcels.value.values()].map((p) => ({ id: p.id, stand: p.stand, designation: p.designation ?? p.stand })), workflowState?.projectInfo as any),
+      dsg: !!dsgCertificateFromWorkflow(savedSteps),
+    };
+    const drawnRows = [
+      ...(drawnSteps.reportOnSurvey ? ['Report on Survey'] : []),
+      ...(drawnSteps.dispensation ? ['Dispensation Certificate'] : []), ...(drawnSteps.dsg ? ['DSG Certificate (1/96)'] : []),
+    ];
+    const collected = await collectEnclosures({
+      projectId: Number(recordProjectId) || 0, workingDirectory: recordWorkingDirectory, composition: recordComposition, drawn: drawnRows,
+      changedAt: Math.max(coordinatesChangedAt(savedSteps, [...savedParcels.value.values()]) ?? 0, landChangeOf(savedSteps)?.at ?? 0),
+    });
+    const lodgementDocs = withEnclosures(
+      withRecordPlans(listedDocs, { diagrams: 0, workingPlan: false, drawn: drawnSteps }), collected.enclosures, drawnRows);
+    const missingDocs = lodgementDocs.filter((d) => !d.present).map((d) => d.label);
 
     // The report is read from the open workflow below. If this fails, the permit check names the difference.
     if (recordProjectId) await bringReportUpToPermit(Number(recordProjectId)).catch((e) => console.warn('[ComprehensivePDF] report not updated from the permit:', e));
@@ -8439,7 +8464,7 @@ async function exportAreaConsistencyPDF() {
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators
       // say exactly the same thing. See lodgementDocuments.buildLodgementWarnings.
-      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...await permitRecordWarnings(Number(recordProjectId) || null)];
+      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...missingDiagramWarning(recordStandNames.length, collected.enclosures, recordComposition), ...enclosureWarnings(collected.problems), ...await permitRecordWarnings(Number(recordProjectId) || null)];
       if (warnings.length) {
         const proceed = await confirmDialog({ title: 'Generate anyway?', message: warnings.join('\n\n'), confirmLabel: 'Generate anyway' });
         if (!proceed) {
@@ -8670,7 +8695,8 @@ async function exportAreaConsistencyPDF() {
       surveyorInfo.projectTitle,
       lastDisplayedPageNumber,
       result.sections,
-      { reportData, narrativeOptions }
+      { reportData, narrativeOptions },
+      { collected, savedSteps }
     );
     
   } catch (error: any) {
@@ -8690,7 +8716,8 @@ async function generateComprehensivePDF(
   projectName: string,
   lastDisplayedPageNumber: number,
   twoPassSections?: { cover: Blob; fieldBook: Blob; coordinateList: Blob; calculations: Blob; beaconComparison?: Blob },
-  reportInputs?: { reportData: ReportOnSurveyData | null; narrativeOptions: NarrativeReportOptions }
+  reportInputs?: { reportData: ReportOnSurveyData | null; narrativeOptions: NarrativeReportOptions },
+  { collected, savedSteps }: { collected: CollectedEnclosures; savedSteps: any } = { collected: { enclosures: [], replaced: [], problems: [] }, savedSteps: {} }
 ) {
   try {
     console.log('[MapLibre] 📄 Generating Cumulative Comprehensive PDF...');
@@ -8722,14 +8749,14 @@ async function generateComprehensivePDF(
       designation: p.designation ?? p.stand,
       area_m2: p.area_m2 != null ? Number(p.area_m2) : undefined,
     }))
-    const dispensation = dispensationFromWorkflow(workflowState?.step_data, certParcels, workflowState?.projectInfo as any)
+    const dispensation = dispensationFromWorkflow(savedSteps, certParcels, workflowState?.projectInfo as any)
     if (dispensation) {
       console.log('[MapLibre] 📑 Dispensation Certificate included:', dispensation.portion, dispensation.servitudes.length, 'servitudes');
     }
 
     // Dispatch the DSG Certificate (1/96) section from the persisted DSG
     // Certificate stage (certificate text saved when the certificate was generated).
-    const dsgCertificate = dsgCertificateFromWorkflow(workflowState?.step_data)
+    const dsgCertificate = dsgCertificateFromWorkflow(savedSteps)
     if (dsgCertificate) {
       console.log('[MapLibre] 📄 DSG Certificate (1/96) included');
     }
@@ -8753,7 +8780,8 @@ async function generateComprehensivePDF(
       reportData: reportInputs?.reportData,
       narrativeOptions: reportInputs?.narrativeOptions,
       dispensation,
-      dsg: dsgCertificate
+      dsg: dsgCertificate,
+      enclosures: collected.enclosures
     });
     
     if (!result.success) {
@@ -8776,6 +8804,8 @@ async function generateComprehensivePDF(
           `Existing parcels: ${existingParcels}`,
           ...(result.dispensationBlob ? ['Dispensation Certificate included'] : []),
           ...(result.dsgBlob ? ['DSG Certificate (1/96) included'] : []),
+          ...collected.enclosures.map((e) => `${e.label}: ${e.name} (${e.pages} page${e.pages === 1 ? '' : 's'})`),
+          ...collected.replaced.map((n) => `Left out, replaced by a later upload: ${n}`),
         ],
         sticky: true,
       });

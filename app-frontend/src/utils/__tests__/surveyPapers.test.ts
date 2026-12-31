@@ -21,14 +21,14 @@ describe('permit/instruction and layout', () => {
   it('counts a permit that holds the layout for both', () => {
     const file = { name: surveyPaperFileName('permit', '', 'My job', 'pdf', true), relDir: 'input' }
     expect(file.name).toBe('My_job_Permit_Instruction_and_Layout.pdf')
-    expect(surveyPapersHeld([file])).toEqual({ permit: [file], layout: [file] })
+    expect(surveyPapersHeld([file])).toEqual({ permit: [file], layout: [file], searches: [], checklist: [] })
     expect(surveyPaperFileName('layout', '', 'My job', 'pdf', true)).toBe('My_job_Layout.pdf')
   })
 
   it('counts files put in the input folder by hand, and nothing elsewhere', () => {
     const both = { name: 'permit and layout.pdf', relDir: 'input' }
     const held = surveyPapersHeld([both, { name: 'layout.pdf', relDir: 'output/diagrams' }])
-    expect(held).toEqual({ permit: [both], layout: [both] })
+    expect(held).toEqual({ permit: [both], layout: [both], searches: [], checklist: [] })
   })
 })
 

@@ -148,22 +148,34 @@ const DOCUMENT_RULES: Record<string, DocRule> = {
   'Searches': { kind: 'external', keyword: /search/i },
 };
 
+/** Data kept beside a paper (a search's co-ordinate list as CSV) is not a paper to lodge. */
+const isDataFile = (name: string) => /\.(csv|txt|json|xml|zip|dxf|dwg|gpkg|prj)$/i.test(name);
+
+/** The files that answer for one row. Whatever is filed under input/searches is a search, and nothing else. */
+export function filesForDocument(label: string, files: ManifestFile[]): ManifestFile[] {
+  const rule = DOCUMENT_RULES[label];
+  return (files || []).filter((file) => {
+    if (!rule) return false;
+    const segments = (file.relDir || '').split('/').filter(Boolean);
+    if (rule.kind === 'external') {
+      if (segments[0] !== 'input' || isDataFile(file.name)) return false;
+      const inSearches = segments.slice(1).some((s) => /^searches$/i.test(s));
+      return inSearches ? label === 'Searches' : rule.keyword.test(file.name);
+    }
+    if (!rule.keyword.test(file.name)) return false;
+    // A counted plan row takes only the files directly in its folder; other rows keep their subfolders
+    // (the Report on Survey and certificates are saved under output/reports/<S.R. number>).
+    if (ROW_FAMILY[label]) return rule.folders.some((folder) => directlyIn(file, folder));
+    return segments.some((seg) => rule.folders.includes(seg));
+  });
+}
+
 export function resolveLodgementDocuments(
   files: ManifestFile[],
   composition?: RecordComposition | null
 ): LodgementDocumentStatus[] {
-  const list = files || [];
   return lodgementDocumentsFor(composition).map((label) => {
-    const rule = DOCUMENT_RULES[label];
-    const matches = list.filter((file) => {
-      if (!rule || !rule.keyword.test(file.name)) return false;
-      const segments = (file.relDir || '').split('/').filter(Boolean);
-      if (rule.kind === 'external') return segments[0] === 'input';
-      // A counted plan row takes only the files directly in its folder; other rows keep their subfolders
-      // (the Report on Survey and certificates are saved under output/reports/<S.R. number>).
-      if (ROW_FAMILY[label]) return rule.folders.some((folder) => directlyIn(file, folder));
-      return segments.some((seg) => rule.folders.includes(seg));
-    });
+    const matches = filesForDocument(label, files);
 
     const family = ROW_FAMILY[label];
     if (!family) {
@@ -302,7 +314,7 @@ export function buildLodgementWarnings(
 
   if (missing.length) {
     warnings.push(
-      `${missing.length} document(s) not found in the output folder:\n` +
+      `${missing.length} document(s) on the checklist will not be in the record:\n` +
       missing.map((m) => `  • ${m}`).join('\n')
     );
   }

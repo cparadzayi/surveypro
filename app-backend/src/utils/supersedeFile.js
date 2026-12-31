@@ -40,6 +40,15 @@ export function inputFolder(absWorkingDir, relDir, name) {
   return folderUnder(absWorkingDir, 'input', relDir, name, 'Only files under input/ can be used')
 }
 
+/** The absolute path of a project's paper (PDF or picture) under its input/ or output/, for the record to enclose. */
+export function projectPaper(absWorkingDir, relDir, name) {
+  const root = String(relDir ?? '').split(/[\\/]/)[0] === 'output' ? 'output' : 'input'
+  const file = path.join(folderUnder(absWorkingDir, root, relDir, name, 'Only files under input/ or output/ can be used'), name)
+  if (!/\.(pdf|jpe?g|png)$/i.test(name)) throw new SupersedeError(400, 'Only a PDF, JPG or PNG can be enclosed')
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new SupersedeError(404, 'File not found')
+  return file
+}
+
 function folderUnder(absWorkingDir, rootName, relDir, name, refusal) {
   if (typeof relDir !== 'string' || typeof name !== 'string' || !name || /[\\/]/.test(name) || name === '..' || name === '.') {
     throw new SupersedeError(400, 'A folder and a plain file name are required')

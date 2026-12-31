@@ -561,6 +561,8 @@ import { buildPlanDesignation, composeSurveySource } from '@/utils/planDesignati
 import { designationStandNames } from '@/utils/designationParcels';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
 import { withRecordPlans } from '@/utils/lodgementDocuments';
+import { collectEnclosures, enclosureWarnings } from '@/services/recordEnclosures'
+import { withEnclosures } from '@/utils/recordEnclosures'
 import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
@@ -5791,21 +5793,30 @@ async function generateComprehensivePDF(): Promise<true | void> {
     const { verification, unknownSheetPlans } = lodgementCheck
     // The record draws its diagrams and the working plan itself, and the Report on Survey, Dispensation Certificate
     // and DSG Certificate from their saved steps, so those rows are enclosed whatever is on disk.
-    const lodgementDocs = withRecordPlans(lodgementCheck.documents, {
-      diagrams: recordDiagramSubjects().length,
-      workingPlan: true,
-      drawn: {
-        reportOnSurvey: !!buildReportDataFromWorkflow(workflowState, props.projectInfo?.surveyType),
-        dispensation: !!dispensationFromWorkflow(workflowState?.step_data, (dbParcels as any[]).map((p: any) => ({ id: p.id, stand: p.stand, designation: p.designation ?? p.stand })), props.projectInfo as any),
-        dsg: !!dsgCertificateFromWorkflow(workflowState?.step_data),
-      },
+    const drawnSteps = {
+      reportOnSurvey: !!buildReportDataFromWorkflow(workflowState, props.projectInfo?.surveyType),
+      dispensation: !!dispensationFromWorkflow(workflowState?.step_data, (dbParcels as any[]).map((p: any) => ({ id: p.id, stand: p.stand, designation: p.designation ?? p.stand })), props.projectInfo as any),
+      dsg: !!dsgCertificateFromWorkflow(workflowState?.step_data),
+    }
+    const drawnDiagrams = !recordComposition.value || recordComposition.value.includesDiagrams ? recordDiagramSubjects().length : 0
+    const drawnRows = [
+      'Working Plan', ...(drawnDiagrams ? ['Diagram'] : []), ...(drawnSteps.reportOnSurvey ? ['Report on Survey'] : []),
+      ...(drawnSteps.dispensation ? ['Dispensation Certificate'] : []), ...(drawnSteps.dsg ? ['DSG Certificate (1/96)'] : []),
+    ]
+    // Every other row comes from the project's folders and goes into the record with the rest.
+    const collected = await collectEnclosures({
+      projectId: Number(props.projectId), workingDirectory: recordWorkingDirectory, composition: recordComposition.value, drawn: drawnRows,
+      changedAt: Math.max(coordinatesChangedAt(workflowState?.step_data, dbParcels as any[]) ?? 0, landChangeOf(workflowState?.step_data)?.at ?? 0),
     })
+    const lodgementDocs = withEnclosures(
+      withRecordPlans(lodgementCheck.documents, { diagrams: recordDiagramSubjects().length, workingPlan: true, drawn: drawnSteps }),
+      collected.enclosures, drawnRows)
     const missingDocs = lodgementDocs.filter((d) => !d.present).map((d) => d.label)
 
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators
       // say exactly the same thing. See lodgementDocuments.buildLodgementWarnings.
-      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...await permitRecordWarnings(props.projectId)]
+      const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...enclosureWarnings(collected.problems), ...await permitRecordWarnings(props.projectId)]
       if (warnings.length) {
         const proceed = await confirmDialog({ title: 'Generate anyway?', message: warnings.join('\n\n'), confirmLabel: 'Generate anyway' })
         if (!proceed) {
@@ -6170,6 +6181,7 @@ async function generateComprehensivePDF(): Promise<true | void> {
 
     const finalResult = await generateComprehensivePDFComposable({
       plans: planSet.plans,
+      enclosures: collected.enclosures,
       annexures: comparisonAnnexure ? [{ label: 'Annexure A: method of the Beacon Comparison', blob: comparisonAnnexure }] : [],
       computedParcels: computedParcels as any,
       calcPart1Blob: result.pdf,
@@ -6237,6 +6249,8 @@ async function generateComprehensivePDF(): Promise<true | void> {
       for (const plan of planSet.plans) contentsLines.push(`• ${plan.label}`)
       if (dsgUpdate) contentsLines.push(`• The DSG Certificate was brought up to date and dated today: "${dsgUpdate.now}" (it read "${dsgUpdate.was}")`)
       if (comparisonAnnexure) contentsLines.push('• Annexure A: method of the Beacon Comparison')
+      for (const e of collected.enclosures) contentsLines.push(`• ${e.label}: ${e.name} (${e.pages} page${e.pages === 1 ? '' : 's'})`)
+      for (const n of collected.replaced) contentsLines.push(`• Left out, replaced by a later upload: ${n}`)
       for (const w of planSet.warnings) contentsLines.push(`• ⚠ ${w}`)
       for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727, Section 16(5): ${w}`)
       notifySuccess(`Saved as ${finalResult.fileName ?? 'the Complete Survey Record'} in ${finalResult.filePath}`, {

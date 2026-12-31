@@ -17,6 +17,7 @@ import { isReportDataEmpty } from '@/utils/reportDataFromWorkflow'
 import { completeSurveyRecordFileName } from '@/utils/srNumber'
 import type { ReportOnSurveyData } from '@/types/cadastral'
 import { buildDispensationCertificateBlob, type DispensationInput } from './useDispensationCertificate'
+import { plansInOrder, savedCertificates, submittedPapers, type Enclosure } from '@/utils/recordEnclosures'
 import { buildDSGCertificateBlob, type DSGCertificateData } from './useDSGCertificate'
 
 export interface NarrativeReportOptions {
@@ -57,8 +58,10 @@ export interface ComprehensivePDFOptions {
   dsg?: DSGCertificateData
   /** The plans (each stand's Diagram, the Working Plan), appended last in this order; omit to leave them out */
   plans?: { label: string; blob: Blob }[]
-  /** Annexures (e.g. the Beacon Comparison method), appended after the plans: the very end of the record */
+  /** Annexures (e.g. the Beacon Comparison method), appended after the plans: the end of the record's own documents */
   annexures?: { label: string; blob: Blob }[]
+  /** Everything else the cover letter lists, read from the project's folders (services/recordEnclosures.ts). */
+  enclosures?: Enclosure[]
   /**
    * Asked before each slow stage and once more just before anything is written. Returning true stops
    * the run with `cancelled: true` and nothing saved. After the save has started it is not asked again:
@@ -195,6 +198,18 @@ export async function appendPlans(
 }
 
 /**
+ * Close the record with the papers submitted with it. Their pages are noted in the PDF's keywords, because the figures on
+ * them are other surveys': `npm run verify:print` holds only the record's own pages to this survey's co-ordinates.
+ */
+export async function appendSubmittedPapers(recordBytes: Uint8Array, papers: { label: string; blob: Blob }[]): Promise<Uint8Array> {
+  if (!papers.length) return recordBytes
+  const before = (await PDFDocument.load(recordBytes)).getPageCount()
+  const doc = await PDFDocument.load(await appendPlans(recordBytes, papers))
+  doc.setKeywords([`submitted-papers:${before + 1}-${doc.getPageCount()}`])
+  return doc.save()
+}
+
+/**
  * Generate Comprehensive_Latest PDF with Calculations Part 1 + Area & Consistency
  * 
  * @param options - Configuration options for PDF generation
@@ -219,6 +234,7 @@ export async function generateComprehensiveLatestPDF(
     dsg,
     plans,
     annexures,
+    enclosures = [],
     shouldCancel,
     onSaveStart,
     loZone = narrativeOptions?.loZone ?? null,
@@ -283,8 +299,11 @@ export async function generateComprehensiveLatestPDF(
     // Fold the Dispensation Certificate in at the very bottom of the record.
     const withDispensation = await appendDispensationCertificate(withNarrative.merged, dispensation)
     const withDSG = await appendDSGCertificate(withDispensation.merged, dsg)
-    // The annexures close the record, after the plans (the same tail append: nothing cross-references them).
-    const finalMergedBytes = await appendPlans(await appendPlans(withDSG.merged, plans), annexures)
+    // The annexures follow the plans, and the submitted papers close the record (tail appends: nothing cross-references them).
+    const ownDocuments = await appendPlans(withDSG.merged, [
+      ...savedCertificates(enclosures), ...plansInOrder(plans ?? [], enclosures), ...(annexures ?? []),
+    ])
+    const finalMergedBytes = await appendSubmittedPapers(ownDocuments, submittedPapers(enclosures))
     const dispensationBlob = withDispensation.dispensationBlob
     const dsgBlob = withDSG.dsgBlob
 

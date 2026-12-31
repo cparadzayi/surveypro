@@ -7,7 +7,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { collectOutputManifest } from '../outputManifest.js'
-import { removeInputFile, supersedeOutputFile, SupersedeError } from '../supersedeFile.js'
+import { projectPaper, removeInputFile, supersedeOutputFile, SupersedeError } from '../supersedeFile.js'
 
 let wd
 beforeEach(() => {
@@ -67,5 +67,19 @@ describe('removeInputFile', () => {
     expect(() => removeInputFile(wd, 'input', '../output')).toThrow(SupersedeError)
     expect(() => removeInputFile(wd, 'input', 'searches')).toThrow(/not a file/i)
     expect(() => removeInputFile(wd, 'input', 'nope.pdf')).toThrow(/not found/)
+  })
+})
+
+describe('projectPaper', () => {
+  test('finds a paper under input/ or output/ and refuses anything else', () => {
+    fs.mkdirSync(path.join(wd, 'input'))
+    fs.writeFileSync(path.join(wd, 'input', 'permit.pdf'), 'x')
+    fs.writeFileSync(path.join(wd, 'secret.pdf'), 'x')
+    fs.writeFileSync(path.join(wd, 'input', 'data.csv'), 'x')
+    expect(projectPaper(wd, 'input', 'permit.pdf')).toBe(path.join(wd, 'input', 'permit.pdf'))
+    expect(projectPaper(wd, 'output/diagrams', 'diagram-STAND_404_1-500.pdf')).toContain('diagram-STAND_404')
+    for (const [dir, name] of [['.', 'secret.pdf'], ['input/..', 'secret.pdf'], ['output/../..', 'x.pdf'], ['input', '../secret.pdf'], ['input', 'data.csv'], ['input', 'nope.pdf'], [undefined, 'permit.pdf']]) {
+      expect(() => projectPaper(wd, dir, name)).toThrow(SupersedeError)
+    }
   })
 })

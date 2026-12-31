@@ -41,6 +41,10 @@
           <strong>{{ f.settled ? 'Left as it is' : LABEL[f.level] }} · {{ f.topic }}.</strong> {{ f.text }}
           <button v-if="f.level === 'differs'" type="button" class="ml-1 underline disabled:opacity-50" :disabled="busy || stale" @click="settle(f)">{{ f.settled ? 'Bring back' : 'Leave as it is' }}</button>
           <button v-if="f.use && !f.settled" type="button" class="ml-2 underline disabled:opacity-50" :disabled="busy || stale" @click="usePermit(f)">Use the permit's</button>
+          <template v-if="f.topic === 'Name of the land' && f.level === 'differs' && !f.settled">
+            <button type="button" class="ml-2 underline disabled:opacity-50" :disabled="busy || stale" @click="emit('correctLand', saved!.land)">Use the permit's</button>
+            <button type="button" class="ml-2 underline disabled:opacity-50" :disabled="busy" @click="emit('correctLand', null)">Type it from the title deed</button>
+          </template>
         </li>
       </ul>
       <p v-if="findings.length" class="mt-2 text-xs text-gray-500">Neighbours, road widths and the permit's other conditions are not checked: compare them with the layout by eye.</p>
@@ -59,7 +63,11 @@ import { FIELD_NAMES, type PermitField } from '@/utils/permitExtract'
 
 const LABEL = { differs: 'Differs', note: 'Note', agrees: 'Agrees' }
 const props = defineProps<{ projectId: number | null; workingDirectory: string }>()
-const emit = defineEmits<{ projectFilled: [fields: PermitProjectFields] }>()
+const emit = defineEmits<{
+  projectFilled: [fields: PermitProjectFields]
+  /** Take the surveyor to the setup's boxes for the land's name, filled with this wording unless null. */
+  correctLand: [wording: string | null]
+}>()
 
 const unsaved = useUnsavedWork('permit-check', 'Permit details')
 const form = reactive<PermitDetails>(blankPermit())

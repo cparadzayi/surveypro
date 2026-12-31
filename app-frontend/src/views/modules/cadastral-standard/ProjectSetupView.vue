@@ -158,11 +158,13 @@
                 Township Name
               </label>
               <input
+                ref="townshipInput"
                 v-model="setupData.township"
                 type="text"
                 class="w-full px-4 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 placeholder="e.g., Maglas Township, Widdicombe Township"
               />
+              <p v-if="landHint" class="mt-2 rounded-md bg-amber-50 p-2 text-sm text-amber-900" role="status" data-testid="land-hint">{{ landHint }}</p>
               <p class="mt-1 text-sm text-gray-500">
                 Appears in the General Plan title block: "[Township Name] Township comprising N stands".
                 Leave it blank for land outside a township (a farm or a lot of a farm): the parent property below then names the land by itself, e.g. "Lot 7 of Testvale".
@@ -475,7 +477,7 @@
             :sr-number="selectedProject?.sr_no"
             @permit-uploaded="permitCheck?.readScan()"
           />
-          <PermitCheck ref="permitCheck" class="mt-3" :project-id="Number(selectedProject?.id) || null" :working-directory="setupData.workingDirectory" @project-filled="takePermitFields" />
+          <PermitCheck ref="permitCheck" class="mt-3" :project-id="Number(selectedProject?.id) || null" :working-directory="setupData.workingDirectory" @project-filled="takePermitFields" @correct-land="correctLand" />
         </div>
 
         <!-- Info Box -->
@@ -553,7 +555,7 @@ import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import PermitCheck from '../../../components/cadastral/PermitCheck.vue'
-import type { PermitProjectFields } from '../../../utils/permitCheck'
+import { landForSetup, type PermitProjectFields } from '../../../utils/permitCheck'
 import SurveyPapersUpload from '../../../components/cadastral/SurveyPapersUpload.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'
 import { useAuthStore } from '../../../stores/auth'
@@ -650,6 +652,21 @@ function takePermitFields(fields: PermitProjectFields) {
     setupData.value.deedOfTransferNo = fields.deedOfTransferNo
     if (project) project.deed_of_transfer_no = fields.deedOfTransferNo
   }
+}
+// The land's name is kept in several places that saving the setup keeps in step, so it is corrected in the form, not behind it.
+const townshipInput = ref<HTMLInputElement | null>(null)
+const landHint = ref('')
+function correctLand(wording: string | null) {
+  if (wording) {
+    const land = landForSetup(wording, setupData.value.township)
+    setupData.value.township = land.township
+    setupData.value.parentProperty = land.parentProperty
+    setupData.value.hasParentProperty = true
+    unsaved.mark()
+  }
+  landHint.value = `${wording ? "The permit's wording is filled in here. Check it against the title deed" : 'Type the name as the title deed or the parent diagram gives it, here and in the parent property below'}, then press "Complete Setup & Start Workflow" to save it.`
+  townshipInput.value?.scrollIntoView({ block: 'center' })
+  townshipInput.value?.focus({ preventScroll: true })
 }
 const pendingNewProject = ref<{ name: string; tempId: string } | null>(null)
 
@@ -760,6 +777,7 @@ function onDeedTypeChange(event: Event, field: 'parentDiagramAnnexedTo' | 'origi
 }
 
 function onProjectChange() {
+  landHint.value = ''
   console.log('[ProjectSetup] Project changed:', setupData.value.projectId)
   
   // Auto-populate ALL fields from project if available

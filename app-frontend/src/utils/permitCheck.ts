@@ -176,7 +176,7 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
 
   if (permit.land) {
     if (words(permit.land).join(' ') === words(survey.land).join(' ')) add('agrees', 'Name of the land', survey.land)
-    else add('differs', 'Name of the land', `The permit says "${permit.land}", the survey "${survey.land}". Go by the title deed or the parent diagram.`, permit.land, survey.land)
+    else add('differs', 'Name of the land', `The permit says "${permit.land}", the survey "${survey.land}". The title deed or the parent diagram decides which is right.`, permit.land, survey.land)
   }
 
   if (permit.deedNo) {
@@ -265,6 +265,17 @@ export function permitReference(permit: PermitDetails | null, reference: string)
   const dated = issued?.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
   const by = permit.authority ? ` of the ${permit.authority.replace(/^the\s+/i, '')}` : ''
   return { number: permit.number, text: `${permit.number}${by}${dated ? `${by ? ',' : ''} dated ${dated}` : ''}`, fill: !ref }
+}
+
+/**
+ * The land's name for Project Setup's two boxes. A survey whose setup names a township (or, as Masunungure's, a
+ * subdivision) there keeps that shape: "Subdivision C" of "Lot 4 of the Umsungwe Block". Otherwise the parent names it alone.
+ */
+export function landForSetup(land: string, township: string): { township: string; parentProperty: string } {
+  const name = land.trim().replace(/\s+/g, ' ')
+  if (!township.trim()) return { township: '', parentProperty: name }
+  const m = /^(.+?) of (.+)$/i.exec(name)
+  return m ? { township: m[1], parentProperty: m[2] } : { township: township.trim(), parentProperty: name }
 }
 
 /** What to put on the project from the permit: only details it has none of, and none the surveyor chose to leave. */

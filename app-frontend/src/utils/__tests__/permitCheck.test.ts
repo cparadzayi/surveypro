@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blankPermit, checkPermit, citesNumber, lodgeBy, parseArea, parsePermitLots, permitFillsProject, permitFrom, permitReference, permitWarnings, surveyFacts,
+  blankPermit, checkPermit, citesNumber, landForSetup, lodgeBy, parseArea, parsePermitLots, permitFillsProject, permitFrom, permitReference, permitWarnings, surveyFacts,
   type PermitDetails, type SurveyFacts,
 } from '../permitCheck'
 
@@ -87,6 +87,15 @@ describe('permit check', () => {
     expect(permitFillsProject(run({ settled }))).toEqual({})
     // Once filled, there is nothing left to say of them.
     expect(topics('differs', run({}, { deeds: ['0382/2026'], client: permit.owners }))).toEqual(['Permit number', 'Name of the land'])
+  })
+
+  it('puts the permit\'s land into the setup\'s two boxes, and it then agrees', () => {
+    const land = landForSetup(permit.land, 'Subdivision C')
+    expect(land).toEqual({ township: 'Subdivision C', parentProperty: 'Lot 4 of the Umsungwe Block' })
+    const facts = surveyFacts({ township: land.township, parent_property: land.parentProperty }, {}, [])
+    expect(topics('agrees', run({}, { land: facts.land }))).toContain('Name of the land')
+    expect(landForSetup('Lot 7 of Testvale', '')).toEqual({ township: '', parentProperty: 'Lot 7 of Testvale' })
+    expect(landForSetup('Stand 87 Brackenhurst Township', 'Brackenhurst Township')).toEqual({ township: 'Brackenhurst Township', parentProperty: 'Stand 87 Brackenhurst Township' })
   })
 
   it('checks only what was typed, and waits for what is not there yet', () => {

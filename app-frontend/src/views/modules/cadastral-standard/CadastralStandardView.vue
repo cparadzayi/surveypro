@@ -1433,6 +1433,7 @@ import CoordinateListView from './CoordinateListView.vue';
 import QGISExportView from './QGISExportView.vue';
 import MapLibreAreaView from './MapLibreAreaView.vue';
 import SurveyPlanViewNew from './SurveyPlanViewNew.vue';
+import { landRenamed, recordIsDue } from './landRename';
 import ReportOnSurveyView from './ReportOnSurveyView.vue';
 import DSGCertificateView from './DSGCertificateView.vue';
 import ServitudesView from './ServitudesView.vue';
@@ -1448,7 +1449,7 @@ import { useSurveyors, type Surveyor, type SurveyProject } from '../../../compos
 import { useSurveyLookupStore } from '../../../stores/surveyLookup';
 import { useProjectContext } from '../../../stores/projectContext';
 import { useProjectSelectionStore } from '../../../stores/projectSelection';
-import { saveDocument } from '../../../services/documentStorage';
+import { getOutputManifest, saveDocument } from '../../../services/documentStorage';
 import { autoSaveStepProducts, pointsToCSV } from '../../../services/workflowProductStorage';
 import { useAuthStore } from '../../../stores/auth';
 import { onMounted, nextTick } from 'vue';
@@ -2329,6 +2330,7 @@ async function handleProjectSetupComplete(setupData: {
   selectedLoZone.value = setupData.loZone;
   
   // Mark step as complete and save to database
+  let remakeRecord = false;
   if (selectedProjectId.value) {
     try {
       console.log('[Workflow] 💾 Saving project setup to database...');
@@ -2337,6 +2339,9 @@ async function handleProjectSetupComplete(setupData: {
       const projectName = selectedProject.value?.name || 'Project';
       
       // ⭐ CRITICAL: Update the project record with the setup data
+      // Another name for the land: the documents made under the old one are made again (landRename.ts).
+      const savedBefore = (await api.get(`/survey-projects/${selectedProjectId.value}/workflow`)).data?.workflow_state?.step_data;
+      const renamed = landRenamed(savedBefore?.['project-setup']?.survey_of, setupData.surveyOf);
       console.log('[Workflow] 📝 Updating project record in database...');
       const updateSuccess = await updateSurveyProject(selectedProjectId.value, {
         surveyType: setupData.surveyType,
@@ -2378,6 +2383,7 @@ async function handleProjectSetupComplete(setupData: {
         working_directory: setupData.workingDirectory,
         survey_date: setupData.surveyDate,
         survey_of: setupData.surveyOf,
+        ...(renamed ? { land_changed_at: new Date().toISOString() } : {}),
         instruments: setupData.instruments,
         assistedBy: setupData.assistedBy,
         instrumentDescription: setupData.instrumentDescription,
@@ -2401,6 +2407,10 @@ async function handleProjectSetupComplete(setupData: {
       // Reload projects to get updated data
       await fetchSurveyProjects();
       console.log('[Workflow] ✅ Projects reloaded with updated data');
+      if (renamed && setupData.workingDirectory) {
+        const { files } = await getOutputManifest(setupData.workingDirectory);
+        remakeRecord = recordIsDue(files, { at: Date.now(), land: setupData.surveyOf });
+      }
     } catch (error) {
       console.error('[Workflow] ❌ Failed to save project setup:', error);
       notifyFailure('Failed to save project setup', error);
@@ -2413,8 +2423,9 @@ async function handleProjectSetupComplete(setupData: {
   // Saved: the setup is no longer unsaved input.
   markSaved('project-setup');
 
-  // Move to next step (CSV Import - skip control point selection)
-  workflowState.currentStep = 'csv-import';
+  // Move to next step (CSV Import - skip control point selection), or, where the land was renamed after a record
+  // was made, to the Survey Plan, which makes the record again.
+  workflowState.currentStep = remakeRecord ? 'survey-plan' : 'csv-import';
   
   console.log('✅ Project setup complete. Ready to import CSV data.');
   console.log('📊 Workflow state updated:');

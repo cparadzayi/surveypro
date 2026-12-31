@@ -494,6 +494,8 @@ import { listCoordinatePoints, updateLandParcel, loadSurveyStandNames } from '@/
 import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
 import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
+import { buildDSGCertificateBlob } from '@/composables/useDSGCertificate'
+import { certificateBeforeRename, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, type LandChange } from './landRename'
 import { permitRecordWarnings } from '@/services/permitCheck'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
@@ -551,7 +553,7 @@ import { isRemainderParcel, isRoadParcel } from '@/utils/designationParcels'
 import { beaconAlignment, describeAlignment, type AlignmentResult } from '../../../../../app-shared/beaconAlignment'
 import { withStandWord } from '../../../../../app-shared/standSubject'
 import { comparisonMethodAnnexurePDF } from '@/utils/beaconComparisonSection'
-import { issuedSrNumber, withIssuedSrNumber } from '@/utils/srNumber'
+import { issuedSrNumber, srFileStem, withIssuedSrNumber } from '@/utils/srNumber'
 import { sampleDataProblem, foundBeaconRows } from '@/utils/sampleBeacons'
 import ParcelSelect from '@/components/inputs/ParcelSelect.vue'
 import { buildParcelOptions } from '@/components/inputs/parcelSelect'
@@ -1986,7 +1988,19 @@ async function loadIntelligentPreview() {
   }
 }
 
+// The map refuses a layer or a source until its style has loaded ("Style is not done loading"). Thrown from a watcher,
+// that stopped a redraw half way and left the screen at "Generating…" on a slow map.
+let mapLoaded = false
+let mapLoadedWaiters: Array<() => void> = []
+
+/** Resolves once the map has loaded, or after `ms`: a plan is drawn from the survey, so a map that never comes does not stop it. */
+function whenMapLoaded(ms = 20000): Promise<void> {
+  if (mapLoaded) return Promise.resolve()
+  return new Promise((resolve) => { mapLoadedWaiters.push(resolve); setTimeout(resolve, ms) })
+}
+
 function initializeMap() {
+  mapLoaded = false
   if (!mapContainer.value) return
   
   console.log('[SurveyPlanMap] 🗺️ Initializing map with satellite imagery...')
@@ -2061,6 +2075,7 @@ function initializeMap() {
   
   map.value.on('load', () => {
     console.log('[SurveyPlanMap] ✅ Map loaded successfully')
+    mapLoaded = true
     console.log('[SurveyPlanMap] 📊 Data ready:', {
       parcels: parcels.value.length,
       points: coordinatePoints.value.length
@@ -2088,6 +2103,13 @@ function initializeMap() {
       addLabelsToMap()
       addLayoutGuidesToMap()
     }
+
+    // What was asked for before the map was ready.
+    applyDiagramHighlight(selectedDiagramParcelId.value)
+    updateSubjectSidesLayer()
+    updateSubjectVerticesLayer()
+    mapLoadedWaiters.forEach((done) => done())
+    mapLoadedWaiters = []
   })
   
   // Log map errors
@@ -2346,7 +2368,7 @@ function addParcelsToMap() {
 }
 
 function applyDiagramHighlight(selectedId: string | number | null) {
-  if (!map.value) return
+  if (!map.value || !mapLoaded) return
   parcels.value.forEach((p: any) => {
     const layerId = `parcel-${p.id}-outline`
     if (!map.value!.getLayer(layerId)) return
@@ -2464,7 +2486,7 @@ function updateSubjectLabelLayer(selectedId: string | number | null) {
  *  A separate layer from the sides because a connection belongs to a BEACON: its
  *  direction comes from two coordinates, not from a side's outward normal. */
 function updateSubjectVerticesLayer() {
-  if (!map.value) return
+  if (!map.value || !mapLoaded) return
   const srcId = 'diagram-subject-vertices'
   const feats: any[] = []
   const subj = findSubjectParcel(selectedDiagramParcelId.value)
@@ -2595,7 +2617,7 @@ function updateAnnotationLabelsLayer() {
 }
 
 function updateSubjectSidesLayer() {
-  if (!map.value) return
+  if (!map.value || !mapLoaded) return
   updateAnnotationLabelsLayer()
   const subj = findSubjectParcel(selectedDiagramParcelId.value)
   const ring = isSideAnnotationMode.value && subj?.geom
@@ -5061,7 +5083,8 @@ function diagramBaseName(p: any): string {
  * output/diagrams/superseded rather than left beside it. A diagram that fails stays out of date and is tried
  * again next time.
  */
-async function redrawOutdatedDiagrams() {
+/** `landChangedAt`: when the land was renamed (landRename.ts); a diagram older than that names it as before. False when cancelled. */
+async function redrawOutdatedDiagrams(landChangedAt: number | null = null): Promise<boolean | void> {
   if (isExporting.value || !props.projectId) return
   const location = validateOutputLocation((props.projectInfo as any).workingDirectory)
   if (!location.ok) return
@@ -5073,8 +5096,8 @@ async function redrawOutdatedDiagrams() {
   let outdated
   try {
     const workflow = (await api.get(`/survey-projects/${props.projectId}/workflow`)).data?.workflow_state
-    const changedAt = coordinatesChangedAt(workflow?.step_data, list)
-    if (changedAt == null) return
+    const changedAt = Math.max(coordinatesChangedAt(workflow?.step_data, list) ?? 0, landChangedAt ?? 0)
+    if (!changedAt) return
     const { files } = await getOutputManifest(workingDirectory)
     outdated = outdatedDiagrams({ files, subjects: list.map((p: any) => ({ id: p.id, baseName: diagramBaseName(p) })), changedAt })
   } catch (e: any) {
@@ -5104,7 +5127,7 @@ async function redrawOutdatedDiagrams() {
       const p = list.find((x: any) => String(x.id) === String(o.parcelId))
       const stand = String(p?.stand ?? p?.designation ?? o.parcelId)
       try {
-        exportStatus.value = `Redrawing the diagram of stand ${stand} (out of date after the re-import)…`
+        exportStatus.value = `Redrawing the diagram of stand ${stand} (out of date)…`
         config.value.planType = 'diagram'
         await nextTick()
         config.value.scale = o.scale ?? 'auto'
@@ -5166,11 +5189,79 @@ async function redrawOutdatedDiagrams() {
   ]
   if (abort.signal.aborted) {
     notifyWarning('The remaining diagrams are still out of date; they will be redrawn the next time this step is opened.', { title: 'Diagram redraw cancelled', details })
+    return false
   } else if (failed.length) {
-    notifyWarning(`${failed.length} diagram(s) could not be redrawn and still show the coordinates from before the re-import. Do not print them.`, { title: 'Diagrams out of date', details, sticky: true })
+    notifyWarning(`${failed.length} diagram(s) could not be redrawn and still show the coordinates or the land's name as they were. Do not print them.`, { title: 'Diagrams out of date', details, sticky: true })
   } else {
-    notifySuccess(`${outdated.length} saved diagram(s) were drawn before the last re-import and have been redrawn from the current coordinates.`, { title: 'Diagrams brought up to date', details })
+    notifySuccess(`${outdated.length} saved diagram(s) were drawn before the coordinates or the land's name last changed, and have been redrawn.`, { title: 'Diagrams brought up to date', details })
   }
+}
+
+/** The land was renamed in Project Setup and this project's record still carries the old name. */
+async function pendingLandChange(): Promise<LandChange | null> {
+  const workingDirectory = (props.projectInfo as any).workingDirectory
+  if (!props.projectId || !workingDirectory) return null
+  try {
+    const change = landChangeOf((await api.get(`/survey-projects/${props.projectId}/workflow`)).data?.workflow_state?.step_data)
+    if (!change || triedAlready(props.projectId, change)) return null
+    if (!recordIsDue((await getOutputManifest(workingDirectory)).files, change)) return null
+    // Never made from a project list that has not caught up with the new name.
+    if (!sameLand((props.projectInfo as any).designation, change.land)) return null
+    return change
+  } catch (e: any) {
+    console.warn('[LandRename] could not check the saved record:', e?.message)
+    return null
+  }
+}
+
+/**
+ * Make the Complete Survey Record again under the land's new name, and the saved working plan with it; the old
+ * copies, whose file names carry the old name, go to `superseded` beside them. The record brings the DSG Certificate
+ * up to date itself. Nothing old is moved until its replacement is saved.
+ */
+async function remakeForNewLandName(change: LandChange) {
+  const workingDirectory = (props.projectInfo as any).workingDirectory
+  markTried(props.projectId, change)
+  notify({ kind: 'info', title: 'Bringing the documents up to date', message: `The land is now "${change.land}". The Complete Survey Record is being made again under that name.` })
+  await loadSideAnnotations()
+  if (await generateComprehensivePDF() !== true) {
+    if (!viewGone) notifyWarning(`The saved Complete Survey Record still names the land as before. Generate it again before lodging.`, { title: 'Record not made again', sticky: true })
+    return
+  }
+  const details: string[] = []
+  const moveAside = async (files: Array<{ relDir: string; name: string }>) => {
+    for (const f of files) {
+      const mv = await supersedeDocument(workingDirectory, f.relDir, f.name)
+      details.push(mv.ok ? `Moved the old ${f.name} to ${f.relDir}/superseded` : `The old ${f.name} could not be moved: ${mv.error}`)
+    }
+  }
+  const { files } = await getOutputManifest(workingDirectory)
+  await moveAside(outdatedRecords(files, change.at))
+
+  const old = outdatedWorkingPlans(files, change.at)
+  if (old.files.length && !viewGone) {
+    const saved = { planType: config.value.planType, scale: config.value.scale, formats: { ...exportFormats } }
+    try {
+      config.value.planType = 'working-plan'
+      await nextTick()
+      config.value.scale = old.scale ?? 'auto'
+      Object.assign(exportFormats, old.formats)
+      await generatePlanDocuments()
+    } finally {
+      config.value.planType = saved.planType
+      await nextTick()
+      config.value.scale = saved.scale
+      Object.assign(exportFormats, saved.formats)
+    }
+    // One of the same name was written over; the others are moved, once the new one is there.
+    const now = (await getOutputManifest(workingDirectory)).files
+    const isNew = now.some((f) => f.relDir === old.files[0].relDir && (f.mtimeMs ?? 0) >= change.at)
+    if (isNew) await moveAside(outdatedWorkingPlans(now, change.at).files)
+    else details.push('The working plan was not made again: the saved one still has the old name.')
+  }
+  const others = otherOutdatedPlans(files, change.at)
+  if (others.length) details.push(`Generate again before lodging, still under the old name: ${others.join(', ')}`)
+  notifySuccess(`The documents now name the land "${change.land}".`, { title: 'Documents brought up to date', details, sticky: true })
 }
 
 async function generatePlanDocuments() {
@@ -5606,7 +5697,7 @@ async function adoptedBeaconsForPlan(): Promise<any[]> {
  * Generate Complete Survey Record (<S.R. number>_Complete_Survey_Record.pdf)
  * Includes: Field Book, Coordinate List, Calculations Part 1, and Area & Consistency
  */
-async function generateComprehensivePDF() {
+async function generateComprehensivePDF(): Promise<true | void> {
   console.log('[ComprehensivePDF] 📚 Starting Complete Survey Record generation...')
   isExporting.value = true
   const abort = new AbortController()
@@ -5954,8 +6045,10 @@ async function generateComprehensivePDF() {
       `[ComprehensivePDF] 📌 Adopted beacons: projectId=${adoptedProjectId ?? 'NONE'}, rows=${adoptedBeacons.length}`,
     );
 
-    // What the record copies from earlier steps (the Report on Survey's beacons, the servitudes, the DSG
-    // Certificate's stands) must still be true of the survey: a stale copy stops the record (utils/recordFreshness.ts).
+    // What the record copies from earlier steps (the Report on Survey's beacons, the servitudes) must
+    // still be true of the survey: a stale copy stops the record (utils/recordFreshness.ts). The DSG Certificate's
+    // line is composed by the app, so a stale one is composed again and saved, as opening its step would.
+    let dsgUpdate: { was: string; now: string } | null = null
     {
       const info = props.projectInfo as any
       const standNames = props.projectId ? await loadSurveyStandNames(Number(props.projectId)) : []
@@ -5968,23 +6061,29 @@ async function generateComprehensivePDF() {
         reportBeacons: reportData?.beacons ?? null,
         servitudes: workflowState?.step_data?.servitudes?.servitudes ?? null,
         parcelIds: (dbParcels as any[]).flatMap((p: any) => [p.id, p.stand].filter((v) => v != null)),
-        dsgSurveyOf: dsgSaved,
-        dsgSurveyOfNow: dsgSaved && standNames.length
-          ? composeCertificateSurveyOf({
-              standNames,
-              township: info?.township,
-              parentProperty: info?.parentProperty,
-              wholePortion: info?.wholePortion || '',
-              district: info?.district || surveyorInfo.district || '',
-              fallbackSurveyOf: '',
-            })
-          : null,
       })
       // A corner is a final beacon: one coded as a point on line would be left out of the Co-ordinate List.
       const cornerNames = new Set((dbParcels as any[]).flatMap((p: any) => ringNames(p)))
       const lineCorners = surveyPoints.filter((p) => isLinePoint(p.status) && cornerNames.has(String(p.pointId))).map((p) => p.pointId)
       if (lineCorners.length) throw new Error(`Not made: ${lineCorners.join(', ')} ${lineCorners.length === 1 ? 'is a corner of a parcel but is' : 'are corners of a parcel but are'} coded LP (point on line, not a final beacon). Correct the status in Import CSV.`)
       if (fresh.problems.length) throw new Error(`Not made: part of the record is out of date. ${fresh.problems.join(' ')}`)
+      const dsgNow = dsgSaved && standNames.length
+        ? composeCertificateSurveyOf({
+            standNames,
+            township: info?.township,
+            parentProperty: info?.parentProperty,
+            wholePortion: info?.wholePortion || '',
+            district: info?.district || surveyorInfo.district || '',
+            fallbackSurveyOf: '',
+          })
+        : ''
+      if (dsgNow && dsgNow !== dsgSaved && (certificateBeforeRename(workflowState.step_data)
+        || recordFreshness({ points: [], dsgSurveyOf: dsgSaved, dsgSurveyOfNow: dsgNow }).problems.length)) {
+        const step = workflowState.step_data['dsg-certificate']
+        step.certificate_data = { ...step.certificate_data, surveyOf: dsgNow, date: toDateInputFormat(new Date()) }
+        await api.patch(`/survey-projects/${props.projectId}/workflow`, { step: 'dsg-certificate', action: 'update', metadata: { certificate_data: step.certificate_data } })
+        dsgUpdate = { was: String(dsgSaved), now: dsgNow }
+      }
     }
 
     stopIfCancelled()
@@ -6047,6 +6146,17 @@ async function generateComprehensivePDF() {
     const dsgCertificate = dsgCertificateFromWorkflow(workflowState?.step_data)
     if (dsgCertificate) {
       console.log('[ComprehensivePDF] 📄 DSG Certificate (1/96) included')
+      // The step's own saved PDF is brought up to date with it.
+      if (dsgUpdate && workingDirectory) {
+        const res = await saveDocument({
+          workingDirectory,
+          documentType: 'dsg-certificate',
+          fileName: `${srFileStem(reportData?.srNumber || (props.projectInfo as any).name || 'Project', 'Project')}_DSG_Certificate.pdf`,
+          pdfBlob: (await buildDSGCertificateBlob(dsgCertificate)).blob,
+          overwrite: true,
+        })
+        if (!res.success) notifyWarning(`The certificate's own PDF could not be saved: ${res.error}`, { title: 'DSG Certificate' })
+      }
     }
 
     // The plans, generated now from the same data as the rest of the record.
@@ -6122,6 +6232,7 @@ async function generateComprehensivePDF() {
         contentsLines.push(`• DSG Certificate (1/96)`)
       }
       for (const plan of planSet.plans) contentsLines.push(`• ${plan.label}`)
+      if (dsgUpdate) contentsLines.push(`• The DSG Certificate was brought up to date and dated today: "${dsgUpdate.now}" (it read "${dsgUpdate.was}")`)
       if (comparisonAnnexure) contentsLines.push('• Annexure A: method of the Beacon Comparison')
       for (const w of planSet.warnings) contentsLines.push(`• ⚠ ${w}`)
       for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727, Section 16(5): ${w}`)
@@ -6170,6 +6281,7 @@ async function generateComprehensivePDF() {
     }
 
     console.log('[ComprehensivePDF] ✅ Complete Survey Record generation complete')
+    return true
     
   } catch (error: any) {
     if (isCancelled(error)) {
@@ -7491,10 +7603,17 @@ onMounted(async () => {
 
   // Diagrams saved before the last re-import show the old coordinates: redraw them now.
   await loaded
-  void redrawOutdatedDiagrams()
+  // Renamed land: the diagrams first, then the record that encloses them.
+  await whenMapLoaded()
+  const landChange = await pendingLandChange()
+  if (viewGone) return
+  const redrawn = await redrawOutdatedDiagrams(landChange?.at)
+  if (landChange && redrawn !== false && !viewGone && !isExporting.value) await remakeForNewLandName(landChange)
 })
 
+let viewGone = false
 onUnmounted(() => {
+  viewGone = true
   console.log('[SurveyPlanMap] 🔚 Component unmounting')
   // Leaving the screen mid-generation stops the request and its timer.
   generationAbort.value?.abort()

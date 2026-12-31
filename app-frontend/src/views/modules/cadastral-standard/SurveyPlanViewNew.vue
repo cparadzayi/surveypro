@@ -149,6 +149,9 @@ import { ref, computed, onMounted, watch } from 'vue'
 import SurveyDiagramView from './SurveyDiagramView.vue'
 import WorkingPlanView from './WorkingPlanView.vue'
 import SurveyPlanMapView from './SurveyPlanMapView.vue'
+import api from '@/services/api'
+import { getOutputManifest } from '@/services/documentStorage'
+import { landChangeOf, recordIsDue, triedAlready } from './landRename'
 import { useAuthStore } from '../../../stores/auth'
 import { useSurveyors } from '../../../composables/useSurveyors'
 import { useRecordComposition } from '@/composables/useRecordComposition'
@@ -308,6 +311,19 @@ const projectInfo = computed(() => {
   }
 })
 
+// The land was renamed and the saved record is under the old name: open the plan screen, which makes it again.
+async function openForRenamedLand() {
+  const dir = projectInfo.value.workingDirectory
+  if (!props.projectId || !dir || selectedPlanType.value) return
+  try {
+    const change = landChangeOf((await api.get(`/survey-projects/${props.projectId}/workflow`)).data?.workflow_state?.step_data)
+    if (!change || triedAlready(props.projectId, change)) return
+    if (recordIsDue((await getOutputManifest(dir)).files, change) && !selectedPlanType.value) selectedPlanType.value = 'working-plan'
+  } catch (e: any) {
+    console.warn('[LandRename] could not check the saved record:', e?.message)
+  }
+}
+
 function handleExportComplete(data: { format: string; filename: string }) {
   console.log('✅ Export complete:', data)
   emit('plan-generated', data)
@@ -329,6 +345,7 @@ onMounted(async () => {
     await fetchSurveyProjects()
   }
   await initComposition()
+  await openForRenamedLand()
 })
 </script>
 

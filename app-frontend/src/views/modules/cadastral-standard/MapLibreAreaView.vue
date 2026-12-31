@@ -1115,7 +1115,7 @@ import { buildLodgementWarnings, withRecordPlans } from '@/utils/lodgementDocume
 import { collectEnclosures, enclosureWarnings, type CollectedEnclosures } from '@/services/recordEnclosures'
 import { missingDiagramWarning, withEnclosures } from '@/utils/recordEnclosures'
 import { coordinatesChangedAt } from './diagramFreshness'
-import { landChangeOf } from './landRename'
+import { documentsChangeOf } from './landRename'
 import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
@@ -8452,7 +8452,7 @@ async function exportAreaConsistencyPDF() {
     ];
     const collected = await collectEnclosures({
       projectId: Number(recordProjectId) || 0, workingDirectory: recordWorkingDirectory, composition: recordComposition, drawn: drawnRows,
-      changedAt: Math.max(coordinatesChangedAt(savedSteps, [...savedParcels.value.values()]) ?? 0, landChangeOf(savedSteps)?.at ?? 0),
+      changedAt: Math.max(coordinatesChangedAt(savedSteps, [...savedParcels.value.values()]) ?? 0, documentsChangeOf(savedSteps)?.at ?? 0),
     });
     const lodgementDocs = withEnclosures(
       withRecordPlans(listedDocs, { diagrams: 0, workingPlan: false, drawn: drawnSteps }), collected.enclosures, drawnRows);

@@ -7,7 +7,7 @@
  */
 import { DIAGRAM_DIR, type ManifestEntry } from './diagramFreshness'
 
-export interface LandChange { at: number; land: string }
+export interface LandChange { at: number; land: string; /** Details were corrected; the name did not change. */ corrected?: true }
 
 const RECORD_DIR = 'output/calculations'
 const WORKING_PLAN_DIR = 'output/working-plans'
@@ -24,6 +24,17 @@ export function landChangeOf(stepData: any): LandChange | null {
   const setup = stepData?.['project-setup']
   const at = Date.parse(setup?.land_changed_at ?? '')
   return Number.isFinite(at) ? { at, land: String(setup?.survey_of ?? '') } : null
+}
+
+/**
+ * The latest thing that put the documents out of date: the land renamed, or details corrected on the record checklist
+ * (`step_data['survey-plan'].corrected_at`, services/recordCorrections.ts). Both are made good the same way.
+ */
+export function documentsChangeOf(stepData: any): LandChange | null {
+  const land = landChangeOf(stepData)
+  const corrected = Date.parse(stepData?.['survey-plan']?.corrected_at ?? '')
+  if (!Number.isFinite(corrected) || (land && land.at >= corrected)) return land
+  return { at: corrected, land: String(stepData?.['project-setup']?.survey_of ?? ''), corrected: true }
 }
 
 /**

@@ -3,7 +3,7 @@
     <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">Record checklist</h1>
-        <p class="mt-1 text-sm text-gray-600">Reads your latest Complete Survey Record and works through the Surveyor-General's checklist. It changes nothing.</p>
+        <p class="mt-1 text-sm text-gray-600">Reads your latest Complete Survey Record and works through the Surveyor-General's checklist. Nothing changes until you press a button to save.</p>
       </div>
       <router-link to="/modules/cadastral-standard/workflow" class="btn">← Survey workflow</router-link>
     </div>
@@ -38,6 +38,9 @@
           <button v-if="n.step" type="button" class="link" @click="openStep(n.step)">Open {{ stepLabel(n.step) }} →</button>
         </li>
       </ul>
+
+      <RecordCorrections v-if="remake || gaps.numbers.length || gaps.roads.length" :key="`${projectId}-${loadedAt}`"
+        :project-id="projectId!" :gaps="gaps" :remake="remake" @saved="corrected" />
 
       <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Show">
         <button v-for="f in filters" :key="f.id" type="button" class="chip" :class="{ on: show === f.id }" :aria-pressed="show === f.id" @click="show = f.id">
@@ -74,6 +77,8 @@ import { loadRecordChecklist, type ProjectChecklist } from '@/services/recordChe
 import { useProjectSelectionStore } from '@/stores/projectSelection'
 import { getStepByDbKey } from '@/config/cadastralWorkflow'
 import { tally, type ChecklistStatus } from '@/utils/recordChecklist'
+import { findRecordGaps } from '@/utils/recordCorrections'
+import RecordCorrections from './RecordCorrections.vue'
 
 const LOOK: Record<ChecklistStatus, { label: string; mark: string; tone: string }> = {
   attention: { label: 'Needs attention', mark: '!', tone: 'bg-amber-100 text-amber-900' },
@@ -104,6 +109,26 @@ const shown = computed(() => (result.value?.form?.sections ?? [])
   .map((s) => ({ ...s, items: s.items.filter((i) => show.value === 'all' || i.status === show.value) }))
   .filter((s) => s.items.length))
 
+const loadedAt = ref(0)
+/** Only what the checklist found wanting: the numbers are the diagrams' and the General Plan's. */
+const gaps = computed(() => {
+  const r = result.value
+  if (!r?.form) return { numbers: [], roads: [] }
+  const all = findRecordGaps({ project: r.project, steps: r.steps, parcels: r.parcels, projects: projects.value, permit: r.permitFields })
+  const plans = r.form.sections.some((s) => s.id === 'C' || s.id === 'D')
+  return { numbers: plans ? all.numbers : [], roads: all.roads }
+})
+/** Something is wrong that making the documents again answers. */
+const remake = computed(() => !!result.value?.form && (
+  result.value.form.notices.some((n) => n.level === 'attention' && n.step === 'survey-plan')
+  || result.value.form.sections.some((s) => s.items.some((i) => i.status === 'attention' && i.step === 'survey-plan'))))
+
+/** Survey Plan makes the documents again when it opens, because the corrections were stamped. */
+function corrected(project: any) {
+  projects.value = projects.value.map((p) => (p.id === project?.id ? { ...p, ...project } : p))
+  openStep('survey-plan')
+}
+
 const stepLabel = (dbKey: string) => getStepByDbKey(dbKey)?.label ?? 'the workflow'
 
 function choose(id: number) {
@@ -120,6 +145,7 @@ async function load(id: number) {
     const loaded = await loadRecordChecklist(id)
     if (id !== projectId.value) return
     result.value = loaded
+    loadedAt.value = Date.now()
     show.value = loaded.form && tally(loaded.form.sections).attention === 0 ? 'all' : 'attention'
   } catch (e: any) {
     if (id === projectId.value) error.value = e?.response?.data?.error ?? e?.message ?? 'The record could not be checked.'

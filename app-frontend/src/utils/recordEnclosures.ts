@@ -85,7 +85,7 @@ export function chooseEnclosures(
     for (const file of use) {
       taken.add(`${file.relDir}/${file.name}`)
       choices.push({ label, file })
-      if (PLAN_ROWS.includes(label) && time(file) && time(file) < changedAt) problems.push(`${file.name} was made before the co-ordinates or the land's name last changed. Generate it again first.`)
+      if (PLAN_ROWS.includes(label) && time(file) && time(file) < changedAt) problems.push(`${file.name} was made before the survey's details last changed. Generate it again first.`)
     }
   }
   return { choices, replaced, problems }

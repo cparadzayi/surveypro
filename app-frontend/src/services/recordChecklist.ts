@@ -1,12 +1,16 @@
 import api from './api'
 import { getOutputManifest } from './documentStorage'
-import { checkPermit, permitFrom, surveyFacts } from '@/utils/permitCheck'
+import { checkPermit, permitFillsProject, permitFrom, surveyFacts, type PermitProjectFields } from '@/utils/permitCheck'
 import { checkRecordAgainstForm, type ChecklistInput, type RecordCheck } from '@/utils/recordChecklist'
 import { normalizeComposition } from '@/utils/recordComposition'
 import { loadBaseMapParcels } from '@/utils/surveyParcels'
 
 export interface ProjectChecklist {
   project: any
+  steps: any
+  parcels: any[]
+  /** What the permit gives for details the project has none of. */
+  permitFields: PermitProjectFields
   record: RecordCheck['record']
   form: ReturnType<typeof checkRecordAgainstForm>
 }
@@ -27,5 +31,5 @@ export async function loadRecordChecklist(projectId: number): Promise<ProjectChe
     composition: normalizeComposition(steps['record-composition']),
     permit: permit ? checkPermit(permit, surveyFacts(project, steps, parcels)) : null,
   }
-  return { project, record: checked.data.record, form: checkRecordAgainstForm(input) }
+  return { project, steps, parcels, permitFields: permitFillsProject(input.permit ?? []), record: checked.data.record, form: checkRecordAgainstForm(input) }
 }

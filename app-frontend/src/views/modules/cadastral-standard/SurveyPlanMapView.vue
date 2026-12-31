@@ -496,7 +496,7 @@ import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
 import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
 import { buildDSGCertificateBlob } from '@/composables/useDSGCertificate'
-import { certificateBeforeRename, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, type LandChange } from './landRename'
+import { certificateBeforeRename, documentsChangeOf, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, type LandChange } from './landRename'
 import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
@@ -5194,22 +5194,24 @@ async function redrawOutdatedDiagrams(landChangedAt: number | null = null): Prom
     notifyWarning('The remaining diagrams are still out of date; they will be redrawn the next time this step is opened.', { title: 'Diagram redraw cancelled', details })
     return false
   } else if (failed.length) {
-    notifyWarning(`${failed.length} diagram(s) could not be redrawn and still show the coordinates or the land's name as they were. Do not print them.`, { title: 'Diagrams out of date', details, sticky: true })
+    notifyWarning(`${failed.length} diagram(s) could not be redrawn and still show the old details. Do not print them.`, { title: 'Diagrams out of date', details, sticky: true })
   } else {
-    notifySuccess(`${outdated.length} saved diagram(s) were drawn before the coordinates or the land's name last changed, and have been redrawn.`, { title: 'Diagrams brought up to date', details })
+    notifySuccess(`${outdated.length} saved diagram(s) were drawn before the survey's details last changed, and have been redrawn.`, { title: 'Diagrams brought up to date', details })
   }
 }
 
-/** The land was renamed in Project Setup and this project's record still carries the old name. */
+/** The land was renamed in Project Setup, or details corrected on the record checklist, and the record is older than that. */
 async function pendingLandChange(): Promise<LandChange | null> {
   const workingDirectory = (props.projectInfo as any).workingDirectory
   if (!props.projectId || !workingDirectory) return null
   try {
-    const change = landChangeOf((await api.get(`/survey-projects/${props.projectId}/workflow`)).data?.workflow_state?.step_data)
+    const steps = (await api.get(`/survey-projects/${props.projectId}/workflow`)).data?.workflow_state?.step_data
+    const change = documentsChangeOf(steps)
     if (!change || triedAlready(props.projectId, change)) return null
-    if (!recordIsDue((await getOutputManifest(workingDirectory)).files, change)) return null
-    // Never made from a project list that has not caught up with the new name.
-    if (!sameLand((props.projectInfo as any).designation, change.land)) return null
+    const { files } = await getOutputManifest(workingDirectory)
+    if (!recordIsDue(files, change)) return null
+    // Never made from a project list that has not caught up with a new name.
+    if (recordIsDue(files, landChangeOf(steps)) && !sameLand((props.projectInfo as any).designation, change.land)) return null
     return change
   } catch (e: any) {
     console.warn('[LandRename] could not check the saved record:', e?.message)
@@ -5222,13 +5224,16 @@ async function pendingLandChange(): Promise<LandChange | null> {
  * copies, whose file names carry the old name, go to `superseded` beside them. The record brings the DSG Certificate
  * up to date itself. Nothing old is moved until its replacement is saved.
  */
+/** The working plan is being made again by the app: a saved copy of the same name is moved aside, without asking. */
+let remaking = false
+
 async function remakeForNewLandName(change: LandChange) {
   const workingDirectory = (props.projectInfo as any).workingDirectory
   markTried(props.projectId, change)
-  notify({ kind: 'info', title: 'Bringing the documents up to date', message: `The land is now "${change.land}". The Complete Survey Record is being made again under that name.` })
+  notify({ kind: 'info', title: 'Bringing the documents up to date', message: change.corrected ? 'The Complete Survey Record is being made again with the details you saved.' : `The land is now "${change.land}". The Complete Survey Record is being made again under that name.` })
   await loadSideAnnotations()
   if (await generateComprehensivePDF() !== true) {
-    if (!viewGone) notifyWarning(`The saved Complete Survey Record still names the land as before. Generate it again before lodging.`, { title: 'Record not made again', sticky: true })
+    if (!viewGone) notifyWarning(change.corrected ? 'The saved Complete Survey Record does not have the details you saved. Generate it again before lodging.' : 'The saved Complete Survey Record still names the land as before. Generate it again before lodging.', { title: 'Record not made again', sticky: true })
     return
   }
   const details: string[] = []
@@ -5249,22 +5254,24 @@ async function remakeForNewLandName(change: LandChange) {
       await nextTick()
       config.value.scale = old.scale ?? 'auto'
       Object.assign(exportFormats, old.formats)
+      remaking = true
       await generatePlanDocuments()
     } finally {
+      remaking = false
       config.value.planType = saved.planType
       await nextTick()
       config.value.scale = saved.scale
       Object.assign(exportFormats, saved.formats)
     }
-    // One of the same name was written over; the others are moved, once the new one is there.
+    // One of the same name was moved as the new one was saved; the others are moved now that it is there.
     const now = (await getOutputManifest(workingDirectory)).files
     const isNew = now.some((f) => f.relDir === old.files[0].relDir && (f.mtimeMs ?? 0) >= change.at)
     if (isNew) await moveAside(outdatedWorkingPlans(now, change.at).files)
-    else details.push('The working plan was not made again: the saved one still has the old name.')
+    else details.push('The working plan was not made again: the saved one is out of date.')
   }
   const others = otherOutdatedPlans(files, change.at)
-  if (others.length) details.push(`Generate again before lodging, still under the old name: ${others.join(', ')}`)
-  notifySuccess(`The documents now name the land "${change.land}".`, { title: 'Documents brought up to date', details, sticky: true })
+  if (others.length) details.push(`Generate again before lodging, made before the change: ${others.join(', ')}`)
+  notifySuccess(change.corrected ? 'The Complete Survey Record now has the details you saved. The record checklist shows what is left.' : `The documents now name the land "${change.land}".`, { title: 'Documents brought up to date', details, sticky: true })
 }
 
 async function generatePlanDocuments() {
@@ -5612,6 +5619,8 @@ async function generatePlanDocumentsWith(
     let overwriteAll = false
     const confirmOverwrite = async (name: string): Promise<boolean> => {
       if (overwriteAll) return true
+      // It may have been edited in CAD, so it is kept in `superseded`; if it cannot be moved (open elsewhere), ask.
+      if (remaking && (await supersedeDocument(workingDirectory, `output/${subdir}`, name)).ok) return true
       const ok = await confirmDialog({
         title: 'Overwrite existing plan?',
         message: `"${name}" already exists in output/${subdir}.\n\nOverwrite it, and any other existing files in this plan?`,
@@ -5807,7 +5816,7 @@ async function generateComprehensivePDF(): Promise<true | void> {
     // Every other row comes from the project's folders and goes into the record with the rest.
     const collected = await collectEnclosures({
       projectId: Number(props.projectId), workingDirectory: recordWorkingDirectory, composition: recordComposition.value, drawn: drawnRows,
-      changedAt: Math.max(coordinatesChangedAt(workflowState?.step_data, dbParcels as any[]) ?? 0, landChangeOf(workflowState?.step_data)?.at ?? 0),
+      changedAt: Math.max(coordinatesChangedAt(workflowState?.step_data, dbParcels as any[]) ?? 0, documentsChangeOf(workflowState?.step_data)?.at ?? 0),
     })
     const lodgementDocs = withEnclosures(
       withRecordPlans(lodgementCheck.documents, { diagrams: recordDiagramSubjects().length, workingPlan: true, drawn: drawnSteps }),

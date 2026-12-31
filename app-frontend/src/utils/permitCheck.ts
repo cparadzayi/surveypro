@@ -115,6 +115,9 @@ export function surveyFacts(project: any, stepData: any, parcels: any[]): Survey
   }
 }
 
+/** Project details a permit can supply, by the names `PUT /survey-projects/:id` takes. */
+export interface PermitProjectFields { deedOfTransferNo?: string; clientName?: string }
+
 export interface PermitFinding {
   /** `differs` is for the surveyor to settle; `note` is for information; `agrees` needs nothing. */
   level: 'differs' | 'note' | 'agrees'
@@ -123,6 +126,8 @@ export interface PermitFinding {
   /** Names this difference as it stands, so that settling it lapses when either side changes. */
   key: string
   settled: boolean
+  /** What the permit would put on the project; `empty` when nothing is there to replace. */
+  use?: { fields: PermitProjectFields; empty: boolean }
 }
 
 const words = (s: string) => s.toLowerCase().replace(/,?\s+(in the\s+)?[a-z]+ district\.?\s*$/, '').split(/[^a-z0-9]+/).filter((w) => w && !['the', 'of', 'a', 'and'].includes(w))
@@ -157,6 +162,11 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
     out.push({ level, topic, text, key, settled: level === 'differs' && permit.settled.includes(key) })
   }
 
+  const supply = (topic: string, fields: PermitProjectFields, empty: boolean) => {
+    const f = out.find((x) => x.topic === topic && x.level === 'differs')
+    if (f) f.use = { fields, empty }
+  }
+
   if (permit.number) {
     const ref = survey.reference
     if (ref === null) add('note', 'Permit number', `The Report on Survey is not saved yet. It must cite ${permit.number}.`)
@@ -172,6 +182,7 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
   if (permit.deedNo) {
     if (survey.deeds.some((d) => citesNumber(d, permit.deedNo) || plain(d) === plain(permit.deedNo))) add('agrees', 'Title deed', permit.deedNo)
     else add('differs', 'Title deed', `The permit gives ${permit.deedNo}; Project Setup has ${survey.deeds.length ? survey.deeds.join(' and ') : 'no deed number'}.`, permit.deedNo, ...survey.deeds)
+    supply('Title deed', { deedOfTransferNo: permit.deedNo }, !survey.deeds.length)
   }
 
   const owners = permit.owners.split(/[,;&\n]|\band\b/i).map((o) => o.trim()).filter(Boolean)
@@ -180,6 +191,7 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
     const missing = owners.filter((o) => plain(o) && !client.has(plain(o.split(/\s+/).pop()!)))
     if (!missing.length) add('agrees', 'Owners', survey.client)
     else add('differs', 'Owners', `The permit names ${permit.owners}; the project's client is ${survey.client || 'not given'}. Check who signs the beacon receipt.`, permit.owners, survey.client)
+    supply('Owners', { clientName: permit.owners }, !survey.client)
   }
 
   const issued = parseSurveyDate(permit.date)
@@ -253,6 +265,11 @@ export function permitReference(permit: PermitDetails | null, reference: string)
   const dated = issued?.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
   const by = permit.authority ? ` of the ${permit.authority.replace(/^the\s+/i, '')}` : ''
   return { number: permit.number, text: `${permit.number}${by}${dated ? `${by ? ',' : ''} dated ${dated}` : ''}`, fill: !ref }
+}
+
+/** What to put on the project from the permit: only details it has none of, and none the surveyor chose to leave. */
+export function permitFillsProject(findings: PermitFinding[]): PermitProjectFields {
+  return Object.assign({}, ...findings.filter((f) => f.use?.empty && !f.settled).map((f) => f.use!.fields))
 }
 
 /** The differences still to settle, for the warning shown before a record is made. Empty when there are none. */

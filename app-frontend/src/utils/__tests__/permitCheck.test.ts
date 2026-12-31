@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blankPermit, checkPermit, citesNumber, lodgeBy, parseArea, parsePermitLots, permitFrom, permitReference, permitWarnings, surveyFacts,
+  blankPermit, checkPermit, citesNumber, lodgeBy, parseArea, parsePermitLots, permitFillsProject, permitFrom, permitReference, permitWarnings, surveyFacts,
   type PermitDetails, type SurveyFacts,
 } from '../permitCheck'
 
@@ -76,6 +76,17 @@ describe('permit check', () => {
     const settled = [run().find((f) => f.topic === 'Permit number')!.key]
     expect(permitReference({ ...permit, settled }, 'SD/06')).toBeNull()
     expect(permitReference({ ...permit, settled }, 'SD/07')).not.toBeNull()
+  })
+
+  it('fills an empty deed number and client, and only offers to replace what is there', () => {
+    expect(permitFillsProject(run())).toEqual({ deedOfTransferNo: '0382/2026' })
+    expect(run().find((f) => f.topic === 'Owners')!.use).toEqual({ fields: { clientName: permit.owners }, empty: false })
+    expect(permitFillsProject(run({}, { client: '' }))).toEqual({ deedOfTransferNo: '0382/2026', clientName: permit.owners })
+    expect(permitFillsProject(run({}, { deeds: ['810/74'] }))).toEqual({})
+    const settled = [run().find((f) => f.topic === 'Title deed')!.key]
+    expect(permitFillsProject(run({ settled }))).toEqual({})
+    // Once filled, there is nothing left to say of them.
+    expect(topics('differs', run({}, { deeds: ['0382/2026'], client: permit.owners }))).toEqual(['Permit number', 'Name of the land'])
   })
 
   it('checks only what was typed, and waits for what is not there yet', () => {

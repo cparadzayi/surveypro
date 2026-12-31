@@ -1,5 +1,5 @@
 import api from './api'
-import { checkPermit, permitFrom, permitWarnings, surveyFacts, type PermitDetails, type SurveyFacts } from '@/utils/permitCheck'
+import { checkPermit, permitFrom, permitWarnings, surveyFacts, type PermitDetails, type PermitProjectFields, type SurveyFacts } from '@/utils/permitCheck'
 import { getOutputManifest } from './documentStorage'
 import { readPermit, type PermitReading } from '@/utils/permitExtract'
 import { surveyPapersHeld } from '@/utils/surveyPapers'
@@ -16,6 +16,10 @@ export async function loadPermitCheck(projectId: number): Promise<{ permit: Perm
 
 export async function savePermit(projectId: number, permit: PermitDetails): Promise<void> {
   await api.patch(`/survey-projects/${projectId}/workflow`, { step: 'permit', action: 'update', metadata: permit })
+}
+
+export async function saveProjectFields(projectId: number, fields: PermitProjectFields): Promise<void> {
+  await api.put(`/survey-projects/${projectId}`, fields)
 }
 
 // A scan reads the same every time, so one already read this session is not read again (a changed file is another key).

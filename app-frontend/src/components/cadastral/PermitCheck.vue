@@ -10,7 +10,7 @@
     <p v-if="!projectId" class="mt-2 text-sm text-gray-500">Choose a saved project first.</p>
     <p v-else-if="failed" class="mt-2 text-sm text-red-700">{{ failed }}</p>
     <template v-else>
-      <p class="my-2 text-sm text-gray-600">Uploading the permit fills these in from the scan. Check each one against the paper, then save. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
+      <p class="my-2 text-sm text-gray-600">Uploading the permit fills these in from the scan. Check each one against the paper, then save. An empty deed number or client in the project is then filled in from it. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
       <button type="button" class="mb-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50" :disabled="busy || reading || !loaded || !workingDirectory.trim()" @click="readScan">{{ reading ? 'Reading the permit…' : 'Read the uploaded permit' }}</button>
       <div v-if="scan" class="mb-3 rounded-md bg-blue-50 p-2 text-sm text-blue-900" role="status" data-testid="permit-scan">
         <p>{{ scan.text }}</p>
@@ -35,10 +35,12 @@
         <span v-if="stale" class="text-sm text-amber-700">Not saved yet</span>
       </div>
 
+      <p v-if="taken" class="mt-3 rounded-md bg-blue-50 p-2 text-sm text-blue-900" role="status" data-testid="permit-taken">{{ taken }}</p>
       <ul v-if="findings.length" class="mt-3 space-y-2" data-testid="permit-findings">
         <li v-for="f in findings" :key="f.key + f.text" class="rounded-md p-2 text-sm" :class="f.level === 'differs' && !f.settled ? 'bg-amber-50 text-amber-900' : f.level === 'agrees' ? 'bg-green-50 text-green-900' : 'bg-gray-50 text-gray-700'">
           <strong>{{ f.settled ? 'Left as it is' : LABEL[f.level] }} · {{ f.topic }}.</strong> {{ f.text }}
           <button v-if="f.level === 'differs'" type="button" class="ml-1 underline disabled:opacity-50" :disabled="busy || stale" @click="settle(f)">{{ f.settled ? 'Bring back' : 'Leave as it is' }}</button>
+          <button v-if="f.use && !f.settled" type="button" class="ml-2 underline disabled:opacity-50" :disabled="busy || stale" @click="usePermit(f)">Use the permit's</button>
         </li>
       </ul>
       <p v-if="findings.length" class="mt-2 text-xs text-gray-500">Neighbours, road widths and the permit's other conditions are not checked: compare them with the layout by eye.</p>
@@ -51,12 +53,13 @@ import { computed, reactive, ref, watch } from 'vue'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import { notifyFailure } from '@/composables/useNotifications'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
-import { loadPermitCheck, readUploadedPermit, savePermit } from '@/services/permitCheck'
-import { blankPermit, checkPermit, parseArea, parsePermitLots, permitFrom, type PermitDetails, type PermitFinding, type SurveyFacts } from '@/utils/permitCheck'
+import { loadPermitCheck, readUploadedPermit, savePermit, saveProjectFields } from '@/services/permitCheck'
+import { blankPermit, checkPermit, parseArea, parsePermitLots, permitFillsProject, permitFrom, type PermitDetails, type PermitFinding, type PermitProjectFields, type SurveyFacts } from '@/utils/permitCheck'
 import { FIELD_NAMES, type PermitField } from '@/utils/permitExtract'
 
 const LABEL = { differs: 'Differs', note: 'Note', agrees: 'Agrees' }
 const props = defineProps<{ projectId: number | null; workingDirectory: string }>()
+const emit = defineEmits<{ projectFilled: [fields: PermitProjectFields] }>()
 
 const unsaved = useUnsavedWork('permit-check', 'Permit details')
 const form = reactive<PermitDetails>(blankPermit())
@@ -67,6 +70,7 @@ const loaded = ref(false)
 const failed = ref('')
 const busy = ref(false)
 const reading = ref(false)
+const taken = ref('')
 const scan = ref<{ text: string; points: string[] } | null>(null)
 
 const findings = computed(() => (saved.value && survey.value ? checkPermit(saved.value, survey.value) : []))
@@ -93,6 +97,7 @@ watch(() => props.projectId, async (id) => {
   failed.value = ''
   survey.value = null
   scan.value = null
+  taken.value = ''
   show(null)
   if (!id) return
   try {
@@ -111,6 +116,7 @@ async function save(settled = form.settled) {
   const id = props.projectId
   if (!id) return
   busy.value = true
+  taken.value = ''
   try {
     await savePermit(id, { ...blankPermit(), ...permitFrom(form), settled })
     // Read back with the survey as it stands, which may have changed since the page opened.
@@ -119,9 +125,28 @@ async function save(settled = form.settled) {
     survey.value = got.survey
     show(got.permit)
     scan.value = null
+    await putOnProject(id, permitFillsProject(findings.value))
   } catch (e) {
     notifyFailure('The permit details were not saved', e)
   } finally { busy.value = false }
+}
+
+/** Put details from the permit on the project, then check again. */
+async function putOnProject(id: number, fields: PermitProjectFields) {
+  const said = [fields.deedOfTransferNo && `deed number ${fields.deedOfTransferNo}`, fields.clientName && `client ${fields.clientName}`].filter(Boolean)
+  if (!said.length) return
+  await saveProjectFields(id, fields)
+  if (id !== props.projectId) return
+  emit('projectFilled', fields)
+  survey.value = (await loadPermitCheck(id)).survey
+  taken.value = `Saved on the project from the permit: ${said.join('; ')}.`
+}
+
+async function usePermit(f: PermitFinding) {
+  const id = props.projectId
+  if (!id || !f.use) return
+  busy.value = true
+  try { await putOnProject(id, f.use.fields) } catch (e) { notifyFailure('The project was not changed', e) } finally { busy.value = false }
 }
 
 /** Fill the empty boxes from the uploaded permit. What the surveyor typed stays; where the scan reads otherwise it is said. Nothing is saved. */

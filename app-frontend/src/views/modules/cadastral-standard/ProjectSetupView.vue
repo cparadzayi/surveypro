@@ -475,7 +475,7 @@
             :sr-number="selectedProject?.sr_no"
             @permit-uploaded="permitCheck?.readScan()"
           />
-          <PermitCheck ref="permitCheck" class="mt-3" :project-id="Number(selectedProject?.id) || null" :working-directory="setupData.workingDirectory" />
+          <PermitCheck ref="permitCheck" class="mt-3" :project-id="Number(selectedProject?.id) || null" :working-directory="setupData.workingDirectory" @project-filled="takePermitFields" />
         </div>
 
         <!-- Info Box -->
@@ -553,6 +553,7 @@ import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import PermitCheck from '../../../components/cadastral/PermitCheck.vue'
+import type { PermitProjectFields } from '../../../utils/permitCheck'
 import SurveyPapersUpload from '../../../components/cadastral/SurveyPapersUpload.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'
 import { useAuthStore } from '../../../stores/auth'
@@ -641,6 +642,15 @@ const surveyorsError = ref('')
 const showAddProjectForm = ref(false)
 const newProjectName = ref('')
 const permitCheck = ref<InstanceType<typeof PermitCheck> | null>(null)
+// The permit check has saved these on the project: show them here too, so that saving the setup does not put the old ones back.
+function takePermitFields(fields: PermitProjectFields) {
+  const project = projects.value.find((p) => p.id === setupData.value.projectId) as any
+  if (fields.clientName && project) project.client_name = fields.clientName
+  if (fields.deedOfTransferNo) {
+    setupData.value.deedOfTransferNo = fields.deedOfTransferNo
+    if (project) project.deed_of_transfer_no = fields.deedOfTransferNo
+  }
+}
 const pendingNewProject = ref<{ name: string; tempId: string } | null>(null)
 
 // Computed

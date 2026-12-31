@@ -23,8 +23,10 @@ export interface PermitDetails {
   land: string
   deedNo: string
   owners: string
-  /** Area of the land being subdivided, as written ("2.0 ha"). */
+  /** Area of the land being subdivided, as the permit writes it ("2.0 ha"), often rounded. */
   area: string
+  /** Its area as the title deed writes it, which the surveyed pieces are added up against. Not on the permit. */
+  deedArea: string
   /** One lot per line, "Lot 1, 4000"; "Lots 1-4, 4000" names several. */
   lots: string
   /** Months from issue within which the permit says to lodge; blank when it sets no time. */
@@ -34,7 +36,7 @@ export interface PermitDetails {
 }
 
 export const blankPermit = (): PermitDetails => ({
-  number: '', authority: '', date: '', land: '', deedNo: '', owners: '', area: '', lots: '', lodgeMonths: '', settled: [],
+  number: '', authority: '', date: '', land: '', deedNo: '', owners: '', area: '', deedArea: '', lots: '', lodgeMonths: '', settled: [],
 })
 
 /** The saved details, or null when none were entered. */
@@ -49,7 +51,10 @@ export function permitFrom(saved: any): PermitDetails | null {
 export interface PermitLot { name: string; areaM2: number | null }
 
 /** An area in square metres: "4000", "4 000 m²", "4,000", "2.0 ha", "0,4 ha"; null when it cannot be read. */
-export function parseArea(text: string): number | null {
+export const parseArea = (text: string): number | null => writtenArea(text)?.m2 ?? null
+
+/** The area, and what its last written figure is worth: "2.0234 ha" is written to 1 m², "2.0 ha" to 1 000 m². */
+export function writtenArea(text: string): { m2: number; unit: number } | null {
   const m = /^([\d.,\s]+?)\s*(ha\.?|hectares?|m2|m²|sq\.?\s*m\.?|square metres?)?$/i.exec(String(text ?? '').trim())
   if (!m) return null
   const hectares = /^h/i.test(m[2] ?? '')
@@ -57,7 +62,7 @@ export function parseArea(text: string): number | null {
   n = !hectares && /^\d{1,3}(,\d{3})+$/.test(n) ? n.replace(/,/g, '') : n.replace(',', '.')
   if (!/^\d+(\.\d+)?$/.test(n)) return null
   // To the square centimetre: 0.4 * 10000 is not exact.
-  return Math.round(Number(n) * (hectares ? 10_000 : 1) * 10_000) / 10_000
+  return { m2: Math.round(Number(n) * (hectares ? 10_000 : 1) * 10_000) / 10_000, unit: (hectares ? 10_000 : 1) / 10 ** (n.split('.')[1]?.length ?? 0) }
 }
 
 /** The lots typed, and the lines that could not be read. */
@@ -209,7 +214,6 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
   }
 
   const { lots } = parsePermitLots(permit.lots)
-  const parent = parseArea(permit.area)
   if (lots.length && !survey.parcels.length) add('note', 'Lots', 'No parcels are digitised yet, so the lots cannot be compared.')
   else if (lots.length) {
     const surveyedLots = survey.parcels.filter((p) => p.kind === 'lot')
@@ -243,12 +247,27 @@ export function checkPermit(permit: PermitDetails, survey: SurveyFacts, today = 
       if (over.length) add('differs', 'Areas', `Outside the ${limit} variance allowed from the planned layout: ${list(over)}.`, ...over.map((r) => `${r.name} ${r.permit} ${bankersRound(r.survey, 0)}`))
       if (within.length) add('agrees', 'Areas', `Within the ${limit} variance allowed from the planned layout: ${list(within)}.`)
     }
-    const roads = survey.parcels.filter((p) => p.kind === 'road')
-    const sum = lots.every((l) => l.areaM2) ? lots.reduce((a, l) => a + l.areaM2!, 0) : null
-    if (parent && sum && roads.length && sum >= parent) add('note', 'Areas', `The permit's lots add up to ${m2(sum)}, all of its ${m2(parent)}, which leaves nothing for the road (${m2(roads.reduce((a, p) => a + p.areaM2, 0))} surveyed).`)
   }
-  if (parent && survey.parcels.some((p) => p.kind === 'remainder') && survey.parcels.every((p) => p.areaM2 > 0)) {
-    add('note', 'Whole property', `Permit ${m2(parent)}, survey ${m2(survey.parcels.reduce((a, p) => a + p.areaM2, 0))} with the remainder${survey.parcels.some((p) => p.kind === 'road') ? ' and road' : ''}.`)
+
+  // The pieces surveyed are the whole of the land: they are added up against the deed, or against the permit's own figure
+  // where the deed's was not typed. Held to the figures as written, with no limit of the app's own.
+  const whole = writtenArea(permit.deedArea) ?? writtenArea(permit.area)
+  const onDeed = !!writtenArea(permit.deedArea)
+  const has = (kind: SurveyFacts['parcels'][number]['kind']) => survey.parcels.some((p) => p.kind === kind)
+  if (whole && (onDeed || has('remainder')) && survey.parcels.length && survey.parcels.every((p) => p.areaM2 > 0)) {
+    const total = survey.parcels.reduce((a, p) => a + p.areaM2, 0)
+    const parts = ['lots', ...(has('remainder') ? ['remainder'] : []), ...(has('road') ? ['road'] : [])]
+    const names = parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0]
+    const written = (onDeed ? permit.deedArea : permit.area) + (/[a-z²]\s*$/i.test(onDeed ? permit.deedArea : permit.area) ? '' : ' m²')
+    const sum = `The ${names} add up to ${m2(total)}`
+    const closer = onDeed ? '' : ' Type the area on the title deed for a closer check.'
+    const off = total - whole.m2
+    if (Math.abs(off) <= whole.unit / 2 + 1e-6) add('agrees', 'Total area', `${sum}, which is the ${onDeed ? "title deed's" : "permit's"} ${written} as written.${closer}`)
+    else {
+      const by = Math.abs(off) < 1 ? 'less than 1 m²' : m2(Math.abs(off))
+      const pct = bankersRound((Math.abs(off) / whole.m2) * 100, 2)
+      add('differs', 'Total area', `${sum}, ${by} ${off < 0 ? 'under' : 'over'} the ${onDeed ? "title deed's" : "permit's"} ${written} (${pct < 0.01 ? 'under 0.01' : pct}%).${has('remainder') ? '' : ' No remainder is digitised.'}${closer}`, written, String(bankersRound(total, 0)))
+    }
   }
   return out
 }

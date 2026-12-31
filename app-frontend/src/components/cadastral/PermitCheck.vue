@@ -21,8 +21,9 @@
         <label class="lbl">Issued by<input v-model="form.authority" class="fld" placeholder="e.g. City of Gweru" /></label>
         <label class="lbl">Date of issue<DateInputDDMMYYYY v-model="form.date" class="fld" /></label>
         <label class="lbl sm:col-span-2">Land being subdivided, without the district<input v-model="form.land" class="fld" placeholder="e.g. Subdivision C of Lot 4 of the Umsungwe Block" /></label>
-        <label class="lbl">Area of the land<input v-model="form.area" class="fld" placeholder="e.g. 2.0 ha" /></label>
+        <label class="lbl">Area of the land on the permit<input v-model="form.area" class="fld" placeholder="e.g. 2.0 ha" /></label>
         <label class="lbl">Title deed number<input v-model="form.deedNo" class="fld" /></label>
+        <label class="lbl">Area on the title deed<input v-model="form.deedArea" class="fld" placeholder="from the deed, e.g. 2.0234 ha" /></label>
         <label class="lbl">Owners<input v-model="form.owners" class="fld" placeholder="separated by commas" /></label>
         <label class="lbl">Months allowed to lodge<input v-model="form.lodgeMonths" class="fld" inputmode="numeric" placeholder="as the permit says; blank if none" /></label>
         <label class="lbl sm:col-span-2">Lots and areas, one per line
@@ -89,7 +90,7 @@ const problems = computed(() => {
   const { unread } = parsePermitLots(form.lots)
   return [
     ...(unread.length ? [`Not read: "${unread.join('", "')}". Write a lot as "Lot 1, 4000".`] : []),
-    ...(form.area.trim() && !parseArea(form.area) ? ['Write the area as "2.0 ha" or "20000 m²".'] : []),
+    ...([form.area, form.deedArea].some((a) => a.trim() && !parseArea(a)) ? ['Write the area as "2.0 ha" or "20000 m²".'] : []),
     ...(form.lodgeMonths.trim() && !/^[1-9]\d{0,2}$/.test(form.lodgeMonths.trim()) ? ['Months allowed to lodge must be a whole number.'] : []),
   ]
 })

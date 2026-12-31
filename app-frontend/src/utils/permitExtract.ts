@@ -10,7 +10,8 @@ import { toISODate } from './surveyDate'
 export interface ScanLine { t: string; x: number; y: number; h: number; r: number }
 /** Readings of the same scan, each a list of pages, each a list of lines. */
 export type ScanReadings = ScanLine[][][]
-export type PermitField = Exclude<keyof PermitDetails, 'settled'>
+// The deed's area is on the deed, not the permit.
+export type PermitField = Exclude<keyof PermitDetails, 'settled' | 'deedArea'>
 
 export interface PermitReading {
   found: Partial<Record<PermitField, string>>
@@ -167,7 +168,7 @@ export function readPermit(readings: ScanReadings): PermitReading {
       return `${name}, ${best}`
     }).join('\n')
   }
-  const missing = (Object.keys(blankPermit()) as (keyof PermitDetails)[]).filter((k): k is PermitField => k !== 'settled' && !found[k as PermitField])
+  const missing = (Object.keys(blankPermit()) as (keyof PermitDetails)[]).filter((k): k is PermitField => k !== 'settled' && k !== 'deedArea' && !found[k as PermitField])
   if (missing.length && Object.keys(found).length) doubts.push(`Not found: ${missing.map((k) => FIELD_NAMES[k]).join(', ')}.`)
   return { found, doubts }
 }

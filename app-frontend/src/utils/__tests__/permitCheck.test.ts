@@ -24,11 +24,10 @@ const text = (topic: string, f = run()) => f.filter((x) => x.topic === topic).ma
 describe('permit check', () => {
   it('finds what differs on Masunungure, and what agrees', () => {
     expect(topics('differs')).toEqual(['Permit number', 'Name of the land', 'Title deed', 'Owners'])
-    expect(topics('agrees')).toEqual(['Dates', 'Lots', 'Areas'])
+    expect(topics('agrees')).toEqual(['Dates', 'Lots', 'Areas', 'Total area'])
     expect(text('Permit number')).toContain('cites "SD/06", but the permit is S05/2026')
     expect(text('Areas')).toContain('Lot 1: permit 4 000 m², survey 3 657 m² (-8.6%)')
-    expect(text('Areas')).toContain('leaves nothing for the road (1 911 m² surveyed)')
-    expect(text('Whole property')).toBe('Permit 20 000 m², survey 20 222 m² with the remainder and road.')
+    expect(text('Total area')).toBe("The lots, remainder and road add up to 20 222 m², which is the permit's 2.0 ha as written. Type the area on the title deed for a closer check.")
     expect(text('Lodging deadline')).toBe('Lodge by 18/11/2027, 322 days from today.')
   })
 
@@ -127,6 +126,21 @@ describe('permit check', () => {
   it('cites the number itself, not one that contains it', () => {
     expect(citesNumber('Permit s.05/2026 of 18 Nov', 'S05/2026')).toBe(true)
     for (const other of ['SD05/2026', 'SS05/2026', 'S05/20261', '', 'S05']) expect(citesNumber(other, 'S05/2026')).toBe(false)
+  })
+
+  it('adds the surveyed pieces up against the area on the deed, to the figures it is written in', () => {
+    const total = (over: Partial<PermitDetails>, facts: Partial<SurveyFacts> = {}) => run(over, facts).filter((f) => f.topic === 'Total area').map((f) => [f.level, f.text])
+    expect(total({ deedArea: '2.0234 ha' })).toEqual([['differs', "The lots, remainder and road add up to 20 222 m², 12 m² under the title deed's 2.0234 ha (0.06%)."]])
+    expect(total({ deedArea: '2.0222 ha' })).toEqual([['agrees', "The lots, remainder and road add up to 20 222 m², which is the title deed's 2.0222 ha as written."]])
+    expect(total({ deedArea: '20 222' })[0][1]).toContain("title deed's 20 222 m² as written")
+    expect(total({ deedArea: '2.02 ha' })[0][0]).toBe('agrees')
+    expect(total({ deedArea: '1.9 ha' })[0][1]).toContain('over the title deed')
+    // Without a remainder the permit's figure says nothing, but the deed's is still to be made up.
+    const lots = { parcels: survey.parcels.filter((p) => p.kind === 'lot') }
+    expect(total({}, lots)).toEqual([])
+    expect(total({ deedArea: '2.0234 ha' }, lots)[0][1]).toContain('No remainder is digitised.')
+    const key = run({ deedArea: '2.0234 ha' }).find((f) => f.topic === 'Total area')!.key
+    expect(run({ deedArea: '2.0234 ha', settled: [key] }).find((f) => f.topic === 'Total area')!.settled).toBe(true)
   })
 
   it('reads areas as they are written', () => {

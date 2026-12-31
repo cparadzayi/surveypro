@@ -32,7 +32,7 @@ import { extractScheduleRow } from './dxfScheduleHelpers.js';
 import { analyzeSafeAreas } from "./analyzeSafeAreas.js";
 import { getOutsideFigureVertices } from "./outsideFigureBeacons.js";
 import { LabelingSystem } from "./pdfkitLabeling.js";
-import { bankersRound, roundBearingSouth, degToDMS } from "../utils/zim-geo.js";
+import { bankersRound, roundBearingSouth, degToDMS, signedCoordinate } from "../utils/zim-geo.js";
 import { TrueGeoPDFGenerator, GeospatialFeature } from "./trueGeoPDF.js";
 import { LayerManager } from "./layerManager.js";
 import { AdaptiveRenderer } from "./adaptiveRenderer.js";
@@ -10185,10 +10185,10 @@ function drawOutsideFigureData(
     // Add +/- prefix to coordinates. SI 727 / diagram convention: comma decimal
     // separator (see the diagram's formatSI) — so "97123.45" reads "+97123,45".
     const y = edgeY
-      ? (edgeY >= 0 ? `+${edgeY.toFixed(2)}` : edgeY.toFixed(2)).replace(".", ",")
+      ? signedCoordinate(edgeY)
       : "";
     const x = edgeX
-      ? (edgeX >= 0 ? `+${edgeX.toFixed(2)}` : edgeX.toFixed(2)).replace(".", ",")
+      ? signedCoordinate(edgeX)
       : "";
 
     doc.rect(tableX, currentY, tableWidth, rowHeight).stroke();

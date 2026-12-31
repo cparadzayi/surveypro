@@ -9,13 +9,15 @@
  * A length is STANDARD when it occurs on at least MIN_REPEATS sides and on at least MIN_SHARE of all of them: a handful
  * of equal sides on an irregular plan is a coincidence, not a layout, and keeps its figures.
  */
+import { bankersRound } from '../utils/zim-geo.js'
+
 export const MIN_REPEATS = 8
 export const MIN_SHARE = 0.03
 
 /** A side length as the plan prints it: metres to the centimetre, so 11.999 and 12.001 are both "12.00". */
 export function sideLengthKey(d) {
   const n = Number(d)
-  return Number.isFinite(n) ? (Math.round(n * 100) / 100).toFixed(2) : ''
+  return Number.isFinite(n) ? bankersRound(n, 2).toFixed(2) : ''
 }
 
 const isOutsideFigure = (p) => {

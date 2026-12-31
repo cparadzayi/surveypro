@@ -73,6 +73,8 @@ Key route files: `auth.js` (JWT), `survey-projects.js`, `landParcels.js`, `parce
 ### Numeric rounding — one implementation only
 Banker's rounding (round-half-to-even) is implemented **once**, in `app-frontend/src/utils/dms.ts`, and mirrored by `bankersRound` in `app-backend/src/utils/zim-geo.js`. Five frontend modules used to carry divergent copies; three guarded the tie branch with comparisons that can never be true for a double (`< Number.EPSILON`, or `=== 0.5` against a float remainder), so exact ties silently fell through to `Math.round` and disagreed with the persisted coordinates by a centimetre. All copies are now re-exports of `utils/dms.ts`.
 
+**What counts as "exactly half" grows with the number (Dec 2026).** Both copies tested the remainder against a fixed 1e-12, but 2143158.135 x 100 is 214315813.49999997, so 16 in 100 half-centimetre X co-ordinates (and some Y) were rounded as if they were no half: 42 figures in five projects (visioncity, magsh2, maglas2283, nil_chitsike, goodyear2026) moved by a centimetre when it was corrected to `Math.max(1e-12, |n| x EPSILON x 2)`; none in the lodged S.R. 236, 237 or Brackenhurst. A co-ordinate is never printed with a bare `toFixed(2)`: on the backend use `signedCoordinate` (`zim-geo.js`), as the PDF and DXF Outside Figure Data do. Sides saved before the correction keep the old figure (150C of Nil); `edgesAsListed` (`utils/outsideFigureOrder.ts`) corrects them as the plan reads them, and saved data is not rewritten.
+
 **Do not add another copy.** `app-frontend/src/utils/__tests__/bankersRoundParity.test.ts` asserts parity against the backend rule and would catch a regression — but only for modules it already imports.
 
 ### Coordinate Reference System (CRS) Strategy

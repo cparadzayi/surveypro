@@ -13,6 +13,7 @@
  */
 
 import { northClockwise } from '../../../app-shared/figureOrder'
+import { bankersRound } from './dms'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Public types
@@ -92,7 +93,7 @@ export function buildEdgeTable(vertsIn: OfdVertex[]): {
     const dist = distanceM(from, to)
     return {
       side: `${from.pointId}-${to.pointId}`,
-      distance: Math.round(dist * 100) / 100,
+      distance: bankersRound(dist, 2),
       direction: toDMS(bearingDeg(from, to)),
       pointId: from.pointId,
       fromType: from.type,

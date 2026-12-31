@@ -5,6 +5,7 @@ import type { SiteCalibration } from '../utils/siteCalibration'
 import { useSurveyLookupStore } from '../stores/surveyLookup'
 import { paginateFieldBook } from '../utils/fieldBookPagination'
 import { isCalculatedPoint } from '../utils/calculatedPoint'
+import { bankersRound } from '../utils/dms'
 import { parseSurveyDate, toISODate } from '../utils/surveyDate'
 import api from '../services/api'
 import { listCoordinatePoints } from '../services/spatial'
@@ -116,10 +117,10 @@ function buildCoordinateList() {
       coordinates: {
         y: (typeof p.coordinateList?.y === 'string' && p.coordinateList.y) ? p.coordinateList.y :
            (typeof p.fieldBook?.y === 'string' && p.fieldBook.y) ? p.fieldBook.y :
-           (typeof p.original?.y === 'number' ? p.original.y.toFixed(2) : ''),
+           (typeof p.original?.y === 'number' ? bankersRound(p.original.y, 2).toFixed(2) : ''),
         x: (typeof p.coordinateList?.x === 'string' && p.coordinateList.x) ? p.coordinateList.x :
            (typeof p.fieldBook?.x === 'string' && p.fieldBook.x) ? p.fieldBook.x :
-           (typeof p.original?.x === 'number' ? p.original.x.toFixed(2) : '')
+           (typeof p.original?.x === 'number' ? bankersRound(p.original.x, 2).toFixed(2) : '')
       },
       status: p.status,
       description: p.description
@@ -456,8 +457,8 @@ async function loadWorkflowState(surveyProjectId: number) {
             x: (p.x || 0).toFixed(3) 
           },
           coordinateList: { 
-            y: (p.y || 0).toFixed(2), 
-            x: (p.x || 0).toFixed(2) 
+            y: bankersRound(p.y || 0, 2).toFixed(2), 
+            x: bankersRound(p.x || 0, 2).toFixed(2) 
           },
           status: p.status,
           description: p.description,

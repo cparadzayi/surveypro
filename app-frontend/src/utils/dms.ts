@@ -88,7 +88,9 @@ export function bankersRound(value: number, decimals = 0): number {
   const n = value * factor
   const f = Math.floor(n)
   const r = n - f
-  if (Math.abs(r - 0.5) < 1e-12) {
+  // A half is stored a little off (2143158.135 x 100 = 214315813.49999997), by an amount that grows with the
+  // number, so what counts as "exactly half" does too. A fixed 1e-12 missed halves on co-ordinates.
+  if (Math.abs(r - 0.5) <= Math.max(1e-12, Math.abs(n) * Number.EPSILON * 2)) {
     return (f % 2 === 0 ? f : f + 1) / factor
   }
   return Math.round(n) / factor

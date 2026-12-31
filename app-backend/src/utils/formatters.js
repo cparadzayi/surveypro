@@ -1,3 +1,5 @@
+import { bankersRound as sharedBankersRound } from './zim-geo.js'
+
 /**
  * Formatters & Utilities
  * Provides formatting functions for survey plan data
@@ -29,21 +31,7 @@ export function bankersRound(value, decimals = 0) {
     throw new Error('Decimals must be a non-negative integer')
   }
   
-  const multiplier = Math.pow(10, decimals)
-  const scaled = value * multiplier
-  const floor = Math.floor(scaled)
-  const fraction = scaled - floor
-  
-  // Check if exactly half (within floating point precision)
-  const epsilon = 1e-10
-  if (Math.abs(fraction - 0.5) < epsilon) {
-    // Exactly half - round to nearest even
-    const rounded = floor % 2 === 0 ? floor : floor + 1
-    return rounded / multiplier
-  } else {
-    // Not exactly half - use standard rounding
-    return Math.round(scaled) / multiplier
-  }
+  return sharedBankersRound(value, decimals) // the one rule, zim-geo.js
 }
 
 /**

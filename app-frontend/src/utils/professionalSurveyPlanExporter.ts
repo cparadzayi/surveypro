@@ -7,6 +7,7 @@
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { formatAreaM2 } from './areaFormatting'
+import { bankersRound } from './dms'
 import { parcelsOfLand } from '../../../app-shared/standSubject'
 
 export interface SurveyPlanData {
@@ -1278,8 +1279,8 @@ function drawOutsideFigureData(
     // Format coordinates with + sign
     // Note: In Cape Lo, y=Westing (smaller ~96000), x=Southing (larger ~2247000)
     // Template shows Y column with smaller values, X column with larger values
-    const yCoord = edge.y >= 0 ? `+ ${edge.y.toFixed(2)}` : `- ${Math.abs(edge.y).toFixed(2)}`
-    const xCoord = edge.x >= 0 ? `+ ${edge.x.toFixed(2)}` : `- ${Math.abs(edge.x).toFixed(2)}`
+    const yCoord = edge.y >= 0 ? `+ ${bankersRound(edge.y, 2).toFixed(2)}` : `- ${bankersRound(Math.abs(edge.y), 2).toFixed(2)}`
+    const xCoord = edge.x >= 0 ? `+ ${bankersRound(edge.x, 2).toFixed(2)}` : `- ${bankersRound(Math.abs(edge.x), 2).toFixed(2)}`
     
     // Display: Y column gets y value (Westing ~96000), X column gets x value (Southing ~2247000)
     pdf.text(yCoord, x + colWidths.sides + colWidths.metres + colWidths.direction + colWidths.constants, currentY)

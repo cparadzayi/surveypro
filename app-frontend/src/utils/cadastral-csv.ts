@@ -16,6 +16,7 @@ import {
 
 import { parseSurveyDate, SURVEY_DATE_COLUMNS } from './surveyDate';
 import { isCalculatedPoint } from './calculatedPoint';
+import { bankersRound } from './dms';
 import { pointStatusOrDefault } from './beaconStatus';
 
 import { capeLoToWGS84, type CapeLoPoint } from './coordinateTransform';
@@ -338,8 +339,8 @@ export function validateAndParseCSV(csv: string, loZone?: number): CSVValidation
           x: (!isNaN(rawX) ? rawX.toFixed(3) : '')
         },
         coordinateList: {
-          y: (!isNaN(rawY) ? rawY.toFixed(2) : ''),
-          x: (!isNaN(rawX) ? rawX.toFixed(2) : '')
+          y: (!isNaN(rawY) ? bankersRound(rawY, 2).toFixed(2) : ''),
+          x: (!isNaN(rawX) ? bankersRound(rawX, 2).toFixed(2) : '')
         },
         status: pointStatus as any,
         description: pointDescription,

@@ -23,7 +23,7 @@ function backendBankersRound(value: number, decimals = 0): number {
   const n = value * factor;
   const f = Math.floor(n);
   const r = n - f;
-  if (Math.abs(r - 0.5) < 1e-12) {
+  if (Math.abs(r - 0.5) <= Math.max(1e-12, Math.abs(n) * Number.EPSILON * 2)) {
     return (f % 2 === 0 ? f : f + 1) / factor;
   }
   return Math.round(n) / factor;
@@ -67,6 +67,20 @@ describe('bankersRound — parity with backend zim-geo.js', () => {
       expect(precisionRound(v, 2)).toBe(expected);
       expect(areaRound(v, 2)).toBe(expected);
       expect(registryRound(v, 2)).toBe(expected);
+    }
+  });
+
+  it('rounds every half centimetre to even, whatever the size of the co-ordinate', () => {
+    // The right answer in whole centimetres, so no floating point is involved in it.
+    for (const metres of [45000, 75959, 97083, 2143158, 2248005, 3999999]) for (let c = 0; c < 100; c++) for (const sign of [1, -1]) {
+      const cents = metres * 100 + c;
+      const even = cents % 2 ? cents + 1 : cents;
+      const printed = `${Math.floor(even / 100)}.${String(even % 100).padStart(2, '0')}`;
+      const value = Number(`${metres}.${String(c).padStart(2, '0')}5`);
+      expect(bankersRound(sign * value, 2).toFixed(2)).toBe(sign < 0 ? `-${printed}` : printed);
+      // A millimetre either side is no half.
+      expect(bankersRound(value + 0.001, 2)).toBe((cents + 1) / 100);
+      expect(bankersRound(value - 0.001, 2)).toBe(cents / 100);
     }
   });
 

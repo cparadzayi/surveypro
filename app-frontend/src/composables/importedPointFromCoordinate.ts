@@ -4,6 +4,7 @@
  * step_data['csv-import'].points JSON copy is absent. Mirrors the mapping at
  * useCadastralWorkflow.ts (restore of csvStepData.points).
  */
+import { bankersRound } from '../utils/dms'
 import { parseSurveyDate } from '../utils/surveyDate'
 
 export interface CoordRow {
@@ -22,7 +23,7 @@ export function coordinateToImportedPoint(cp: CoordRow) {
     id: cp.name,
     original: { y, x },
     fieldBook: { y: y.toFixed(3), x: x.toFixed(3) },
-    coordinateList: { y: y.toFixed(2), x: x.toFixed(2) },
+    coordinateList: { y: bankersRound(y, 2).toFixed(2), x: bankersRound(x, 2).toFixed(2) },
     status: cp.status ?? undefined,
     description: cp.description ?? undefined,
     surveyDate: parseSurveyDate(cp.survey_date),

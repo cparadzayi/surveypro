@@ -13,6 +13,7 @@
  */
 
 import { findBlockPosition } from './dxfBlockPlacer.js'
+import { signedCoordinate } from '../utils/zim-geo.js'
 import {
   OUTSIDE_FIGURE_DATA,
   SURVEYOR_GENERAL_BOX,
@@ -426,8 +427,8 @@ export function emitOFDTable(addText, addLine, position, outsideFigureData, font
     const distM = edgeDistanceMetres(edge)              // accepts `distance` or `metres`
     const dist = distM != null ? distM.toFixed(2) : ''
     // SI 727 / diagram convention: comma decimal separator.
-    const yV   = typeof edge.y === 'number' ? ((edge.y >= 0 ? '+' : '') + edge.y.toFixed(2)).replace('.', ',') : ''
-    const xV   = typeof edge.x === 'number' ? ((edge.x >= 0 ? '+' : '') + edge.x.toFixed(2)).replace('.', ',') : ''
+    const yV   = typeof edge.y === 'number' ? signedCoordinate(edge.y) : ''
+    const xV   = typeof edge.x === 'number' ? signedCoordinate(edge.x) : ''
     const vals = [edge.side || '', dist, '', edge.pointId || '', yV, xV]
     for (let i = 0; i < 6; i++) if (i !== 2) cText(x[i], x[i + 1], yv, vals[i], ofBodyH)
     // DIRECTION: degree / minute / second aligned under the "° ' \"" units.

@@ -1,6 +1,7 @@
 import { createProject, createLayer, createFeature, type Project, type Layer } from './spatial'
 import type { AdjustedCoordinate } from '../types/adjusted-coordinates'
 import type { SurveyProject } from '../composables/useSurveyors'
+import { bankersRound } from '../utils/dms'
 
 /**
  * Service for managing project points layers
@@ -92,10 +93,10 @@ function coordinateToFeatureProperties(coord: AdjustedCoordinate) {
     calcs_reference: coord.calculationsPage.toString(),
     
     // Coordinate values (as strings for display)
-    y_coordinate: coord.y.toFixed(2),
-    x_coordinate: coord.x.toFixed(2),
-    northing: coord.y.toFixed(2),
-    easting: coord.x.toFixed(2),
+    y_coordinate: bankersRound(coord.y, 2).toFixed(2),
+    x_coordinate: bankersRound(coord.x, 2).toFixed(2),
+    northing: bankersRound(coord.y, 2).toFixed(2),
+    easting: bankersRound(coord.x, 2).toFixed(2),
     
     // Adjustment metadata (if available)
     is_duplicate: coord.adjustment?.isDuplicate || false,

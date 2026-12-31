@@ -1,3 +1,5 @@
+import { bankersRound } from './dms'
+import { sideBearing } from '../../../app-shared/straightLine'
 import { northClockwiseOrder } from '../../../app-shared/figureOrder'
 
 /**
@@ -50,5 +52,34 @@ export function orderEdgesNorthClockwise(
     bearing = (((bearing + 180) % 360) + 360) % 360
     const distance = Number(e.distance ?? Math.hypot(dy, dx))
     return { ...e, from: e.to, to: e.from, bearingDeg: bearing, directionDMS: dms(bearing, distance) }
+  })
+}
+
+/**
+ * Saved sides with their ends as the Co-ordinate List gives them. A side saved before the rounding of halves was
+ * corrected holds a corner a centimetre off the list (150C of Nil: 2251669.81 for 2251669.805, listed .80). Only an
+ * end that is its named point within rounding is touched, and only such a side's distance and direction are worked
+ * out again.
+ */
+export function edgesAsListed(
+  edges: StoredEdge[],
+  points: { name?: string; y: number | string; x: number | string }[],
+  dms: (bearingDeg: number, distance: number) => string,
+): StoredEdge[] {
+  const at = new Map(points.map((p) => [p.name, { y: Number(p.y), x: Number(p.x) }]))
+  const listed = (end: any) => {
+    const p = end && at.get(end.id ?? end.name)
+    if (!p || Math.abs(p.y - end.y) > 0.0151 || Math.abs(p.x - end.x) > 0.0151) return end
+    const y = bankersRound(p.y, 2), x = bankersRound(p.x, 2)
+    return y === bankersRound(Number(end.y), 2) && x === bankersRound(Number(end.x), 2) ? end : { ...end, y, x }
+  }
+  return edges.map((e) => {
+    const from = listed(e.from), to = listed(e.to)
+    if ((from === e.from && to === e.to) || !from || !to) return e
+    const dy = to.y - from.y, dx = to.x - from.x
+    const distance = bankersRound(Math.hypot(dy, dx), 2)
+    const own = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 360
+    const bearingDeg = sideBearing(from, to, [...at.values()], own, undefined, (v: number) => bankersRound(v, 2)) as number
+    return { ...e, from, to, distance, distanceRounded: distance, bearingDeg, directionDMS: dms(bearingDeg, distance) }
   })
 }

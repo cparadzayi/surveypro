@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { orderEdgesNorthClockwise, orderVerticesNorthClockwise } from '../outsideFigureOrder'
+import { edgesAsListed, orderEdgesNorthClockwise, orderVerticesNorthClockwise } from '../outsideFigureOrder'
 import { buildEdgeTable } from '../ofdClipping'
 
 // Cape Lo: Y = westing, X = southing. North = smaller X, east = smaller Y.
@@ -57,5 +57,27 @@ describe('buildEdgeTable states the sides from the northmost vertex, clockwise',
     expect(a.constants.pointId).toBe('NW')
     const b = buildEdgeTable([vert(NW, 'NW'), vert(NE, 'NE'), vert(SE, 'SE'), vert(SW, 'SW')])
     expect(b.edges.map((e) => e.side)).toEqual(a.edges.map((e) => e.side))
+  })
+})
+
+describe('edgesAsListed', () => {
+  const dms = (b: number) => b.toFixed(4)
+  const points = [{ name: '150C', y: 97306.668, x: 2251669.805 }, { name: 'B', y: 97400, x: 2251700 }, { name: 'C', y: 97350, x: 2251800 }]
+  const end = (id: string, y: number, x: number) => ({ id, y, x })
+  const saved: any[] = [
+    { from: end('150C', 97306.67, 2251669.81), to: end('B', 97400, 2251700), distance: 99, distanceRounded: 99, directionDMS: 'as saved' },
+    { from: end('B', 97400, 2251700), to: end('C', 97350, 2251800), distance: 111.8, distanceRounded: 111.8, directionDMS: 'as saved' },
+  ]
+  it('gives a corner saved a centimetre off the figure the Co-ordinate List prints, and works its side out again', () => {
+    const [first, second] = edgesAsListed(saved, points, dms) as any[]
+    expect(first.from).toMatchObject({ y: 97306.67, x: 2251669.8 })
+    expect(first.distance).toBe(98.09)
+    expect(first.directionDMS).toBe(dms(Math.atan2(93.33, 30.2) * 180 / Math.PI))
+    expect(second).toBe(saved[1])
+  })
+  it('leaves a point that has really moved, or is not in the list, to the checks for that', () => {
+    const moved = [{ ...points[0], x: 2251669.9 }, points[1]]
+    expect(edgesAsListed(saved, moved, dms)[0]).toBe(saved[0])
+    expect(edgesAsListed(saved, [], dms)).toEqual(saved)
   })
 })

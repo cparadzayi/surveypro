@@ -240,6 +240,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
 import { isOfficialControlStatus } from '../../utils/beaconStatus';
+import { bankersRound } from '../../utils/dms';
 
 // A trig beacon (TRIG) and an official control point (OCP) are national control: their names are fixed.
 const isControl = (status: string | null | undefined) => isOfficialControlStatus(status);
@@ -428,8 +429,8 @@ async function confirmEdit() {
     const prev = row.currentName;
     await props.editHandler(prev, patch);
     if (patch.name)        { row.currentName = patch.name; row.originalName = patch.name; }
-    if (patch.y !== undefined) { row.numericY = patch.y; row.originalY = patch.y; row.y = patch.y.toFixed(2); }
-    if (patch.x !== undefined) { row.numericX = patch.x; row.originalX = patch.x; row.x = patch.x.toFixed(2); }
+    if (patch.y !== undefined) { row.numericY = patch.y; row.originalY = patch.y; row.y = bankersRound(patch.y, 2).toFixed(2); }
+    if (patch.x !== undefined) { row.numericX = patch.x; row.originalX = patch.x; row.x = bankersRound(patch.x, 2).toFixed(2); }
     if (patch.description !== undefined) { row.description = patch.description; row.originalDescription = patch.description; }
     row.saved = true;
     savedCount.value++;

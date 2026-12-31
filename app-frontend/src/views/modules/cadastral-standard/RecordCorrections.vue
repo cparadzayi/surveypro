@@ -6,19 +6,21 @@
       The Complete Survey Record is then made again, with the saved diagrams and working plan.
     </p>
 
-    <fieldset v-if="gaps.numbers.length" class="mt-4">
+    <fieldset v-if="rows.length" class="mt-4">
       <legend class="legend">Diagram and deed numbers</legend>
       <div class="grid gap-3 sm:grid-cols-2">
-        <div v-for="g in gaps.numbers" :key="g.field">
+        <div v-for="g in rows" :key="g.field">
           <label class="label" :for="`fix-${g.field}`">{{ g.label }}</label>
           <input :id="`fix-${g.field}`" v-model="numbers[g.field]" class="field" type="text" autocomplete="off" />
-          <p v-if="g.known && numbers[g.field] === g.known.value" class="hint">From {{ g.known.from }}.</p>
+          <p v-if="g.field === 'deedOfTransferNo' && fromSearch && numbers[g.field] === fromSearch" class="hint">From the title deed in the searches{{ deedNow ? `, in place of ${deedNow}` : '' }}.</p>
+          <p v-else-if="g.known && numbers[g.field] === g.known.value" class="hint">From {{ g.known.from }}.</p>
           <p v-else-if="g.offered && !numbers[g.field]" class="hint">
             {{ g.offered.from }}, of the same land, has {{ g.offered.value }}.
             <button type="button" class="link" @click="numbers[g.field] = g.offered.value">Use it</button>
           </p>
         </div>
       </div>
+      <SearchNumbers v-if="gaps.numbers.length && workingDirectory" :project-id="projectId" :working-directory="workingDirectory" :land="land ?? ''" :deed-no="numbers.deedOfTransferNo || deedNow" @use="takeDeed" />
     </fieldset>
 
     <fieldset v-if="gaps.roads.length" class="mt-4">
@@ -51,17 +53,30 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
+import SearchNumbers from '@/components/cadastral/SearchNumbers.vue'
 import { saveRecordCorrections } from '@/services/recordCorrections'
 import { parseWidth, type NumberField, type RecordGaps } from '@/utils/recordCorrections'
 
 // Mounted anew for each project (:key), so what is typed is never carried to another survey.
-const props = defineProps<{ projectId: number; gaps: RecordGaps; remake: boolean }>()
+const props = defineProps<{
+  projectId: number; gaps: RecordGaps; remake: boolean
+  /** The land's name and folder, for its searches, and the parent diagram's deed as entered. */
+  land?: string; workingDirectory?: string; deedNow?: string
+}>()
 const emit = defineEmits<{ saved: [project: any] }>()
 
 const numbers = reactive<Partial<Record<NumberField, string>>>(Object.fromEntries(props.gaps.numbers.map((g) => [g.field, g.known?.value ?? ''])))
 const roads = reactive<Record<string, { name: string; width: string }>>(
   Object.fromEntries(props.gaps.roads.map((g) => [g.key, { name: g.knownName?.value ?? '', width: g.knownWidth?.value ?? '' }])))
 const saving = ref(false)
+/** The diagram deed read off the title deed, once taken. It may replace the one entered, which then gets a box here too. */
+const fromSearch = ref('')
+const rows = computed(() => (fromSearch.value && !props.gaps.numbers.some((g) => g.field === 'deedOfTransferNo')
+  ? [...props.gaps.numbers, { field: 'deedOfTransferNo' as const, label: 'Immediate parent title deed number', known: undefined, offered: undefined }] : props.gaps.numbers))
+function takeDeed(value: string) {
+  fromSearch.value = value
+  numbers.deedOfTransferNo = value
+}
 const error = ref('')
 
 const hasGaps = computed(() => props.gaps.numbers.length + props.gaps.roads.length > 0)
@@ -76,7 +91,8 @@ async function save() {
   try {
     const typed = Object.fromEntries(Object.entries(numbers).map(([k, v]) => [k, v?.trim()]).filter(([, v]) => v))
     emit('saved', await saveRecordCorrections(props.projectId, typed,
-      props.gaps.roads.map((g) => ({ sides: g.sides, name: roads[g.key].name, widthM: parseWidth(roads[g.key].width) }))))
+      props.gaps.roads.map((g) => ({ sides: g.sides, name: roads[g.key].name, widthM: parseWidth(roads[g.key].width) })),
+      !!fromSearch.value && typed.deedOfTransferNo === fromSearch.value))
   } catch (e: any) {
     error.value = `Not everything was saved: ${e?.response?.data?.error ?? e?.message ?? 'the server did not answer'}. Try again.`
   } finally {

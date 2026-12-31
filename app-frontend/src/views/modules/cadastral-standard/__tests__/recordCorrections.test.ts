@@ -5,8 +5,13 @@ import { createApp, nextTick, type App } from 'vue'
 const api = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), patch: vi.fn() }))
 vi.mock('@/services/api', () => ({ default: api }))
 vi.mock('../../../../services/api', () => ({ default: api }))
+const searches = vi.hoisted(() => ({ readSearches: vi.fn(), paperPageUrl: vi.fn() }))
+vi.mock('@/services/searchNumbers', () => searches)
+const permit = vi.hoisted(() => ({ loadPermitCheck: vi.fn(), savePermit: vi.fn() }))
+vi.mock('../../../../services/permitCheck', () => permit)
 import RecordCorrections from '../RecordCorrections.vue'
 import { documentsChangeOf } from '../landRename'
+import { blankPermit } from '../../../../utils/permitCheck'
 
 const gaps = {
   numbers: [{ field: 'originalTitleDeedNo' as const, label: 'Original title deed number', offered: { value: '810/74', from: 'maglas1686' } }],
@@ -27,6 +32,9 @@ afterEach(() => { app?.unmount(); document.body.innerHTML = '' })
 
 beforeEach(() => {
   saved.mockReset()
+  searches.readSearches.mockReset().mockResolvedValue({ files: [], unread: [] })
+  searches.paperPageUrl.mockReset().mockResolvedValue('blob:x')
+  permit.savePermit.mockReset(); permit.loadPermitCheck.mockReset().mockResolvedValue({ permit: null })
   api.put.mockReset().mockResolvedValue({}); api.patch.mockReset().mockResolvedValue({})
   api.get.mockReset().mockImplementation(async (url: string) => (/workflow/.test(url)
     ? { data: { workflow_state: { step_data: { 'survey-plan': { sideAnnotations: { 2: [{ side: 'AB', role: 'road', label: 'Main Road' }] } } } } } }
@@ -70,6 +78,51 @@ describe('the corrections on the record checklist', () => {
     await submit()
     expect(host.textContent).toContain('Not everything was saved: offline')
     expect(saved).not.toHaveBeenCalled()
+  })
+
+  const box = { x: 0.7, y: 0, w: 0.3, h: 0.2 }
+  const search = { files: [{ relDir: 'input/searches', name: 's.pdf', reading: { deed: { value: '1174/48', page: 3 }, diagrams: [{ page: 7, parts: { number: box, panel: box } }] } }], unread: [] }
+  const settle = async () => { await new Promise((done) => setTimeout(done)); await nextTick() }
+
+  it('offers the diagram deed from the title deed in place of another, and marks the permit\'s as left', async () => {
+    searches.readSearches.mockResolvedValue(search)
+    const facts = { land: '', deeds: ['1174/48'], client: '', reference: '', surveyDate: '', parcels: [] }
+    permit.loadPermitCheck.mockResolvedValue({ permit: { ...blankPermit(), deedNo: '0382/2026', settled: ['kept'] }, survey: facts })
+    open({ workingDirectory: 'wd', land: 'Lot 7', deedNow: '0382/2026' })
+    await settle()
+    expect(host.textContent).toContain('Yours is 0382/2026.')
+    expect(host.querySelector('#fix-deedOfTransferNo')).toBeNull()
+    host.querySelector<HTMLButtonElement>('[data-testid=search-numbers] button.link')!.click()
+    await nextTick()
+    expect(host.querySelector<HTMLInputElement>('#fix-deedOfTransferNo')!.value).toBe('1174/48')
+    await submit()
+    expect(api.put).toHaveBeenCalledWith('/survey-projects/5', { deedOfTransferNo: '1174/48' })
+    expect(permit.savePermit.mock.calls[0][1].settled).toEqual(['kept', 'Title deed|0382/2026|1174/48'])
+  })
+
+  it('fills an empty deed box from the search, but never one the surveyor typed in', async () => {
+    searches.readSearches.mockResolvedValue(search)
+    open({ workingDirectory: 'wd', gaps: { roads: [], numbers: [{ field: 'deedOfTransferNo', label: 'Deed' }] } })
+    await settle()
+    expect(host.querySelector<HTMLInputElement>('#fix-deedOfTransferNo')!.value).toBe('1174/48')
+    app.unmount(); document.body.innerHTML = ''
+    let finish!: (v: any) => void
+    searches.readSearches.mockReturnValue(new Promise((r) => { finish = r }))
+    open({ workingDirectory: 'wd', gaps: { roads: [], numbers: [{ field: 'deedOfTransferNo', label: 'Deed' }] } })
+    await type('#fix-deedOfTransferNo', '5/48')
+    finish(search)
+    await settle()
+    expect(host.querySelector<HTMLInputElement>('#fix-deedOfTransferNo')!.value).toBe('5/48')
+  })
+
+  it('shows the old diagram\'s handwritten numbers and does not read them', async () => {
+    searches.readSearches.mockResolvedValue(search)
+    open({ workingDirectory: 'wd', deedNow: '1174/48' })
+    await settle()
+    expect(searches.paperPageUrl).toHaveBeenCalledWith(5, 'input/searches', 's.pdf', 7)
+    expect(host.querySelectorAll('[data-testid=search-numbers] img')).toHaveLength(2)
+    expect(host.textContent).toContain('That is the number entered.')
+    expect(host.querySelector<HTMLInputElement>('#fix-originalTitleDeedNo')!.value).toBe('')
   })
 
   it('takes the later of a rename and a correction', () => {

@@ -1,6 +1,7 @@
 # Read the words off a scan (PDF, JPG or PNG) with Windows' own PDF renderer and text recognition: nothing is
-# installed and nothing leaves this computer. Prints one line of ASCII JSON: { pages: [ [ { t, x, y, h, r } ] ] }, each a
-# line of text with its left edge, top, height and right edge in pixels. Run by src/utils/readScan.js.
+# installed and nothing leaves this computer. Prints one line of ASCII JSON: { pages: [ [ { t, x, y, h, r } ] ], widths: [ ] }, each a
+# line of text with its left edge, top, height and right edge in pixels, and each page's width as it was really drawn
+# (Windows enlarges a PDF page by the screen's scaling). Run by src/utils/readScan.js.
 param([Parameter(Mandatory)][string]$Path, [int]$Width = 1700, [int]$MaxPages = 15)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
@@ -31,6 +32,7 @@ function Read-Picture($stream, [bool]$fit) {
   } else {
     $bitmap = Wait-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
   }
+  $null = $widths.Add($bitmap.PixelWidth)
   $result = Wait-Result ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
   , @($result.Lines | ForEach-Object {
       $words = @($_.Words); $a = $words[0].BoundingRect; $z = $words[-1].BoundingRect
@@ -40,6 +42,7 @@ function Read-Picture($stream, [bool]$fit) {
 
 $file = Wait-Result ([Windows.Storage.StorageFile]::GetFileFromPathAsync($Path)) ([Windows.Storage.StorageFile])
 $pages = New-Object System.Collections.ArrayList
+$widths = New-Object System.Collections.ArrayList
 if ([IO.Path]::GetExtension($Path) -eq '.pdf') {
   $pdf = Wait-Result ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
   for ($i = 0; $i -lt [Math]::Min($pdf.PageCount, $MaxPages); $i++) {
@@ -55,6 +58,6 @@ if ([IO.Path]::GetExtension($Path) -eq '.pdf') {
   $streamType = [Windows.Storage.Streams.IRandomAccessStream]
   $null = $pages.Add((Read-Picture (Wait-Result ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) $streamType) $true))
 }
-$json = ConvertTo-Json -InputObject @{ pages = $pages } -Depth 6 -Compress
+$json = ConvertTo-Json -InputObject @{ pages = $pages; widths = $widths } -Depth 6 -Compress
 # ASCII, whatever code page the console is on.
 [Console]::Out.Write([regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value }))

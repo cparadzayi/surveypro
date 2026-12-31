@@ -297,6 +297,8 @@
               />
             </div>
 
+            <SearchNumbers v-if="searchesFor" :key="searchesFor.projectId" v-bind="searchesFor" :deed-no="setupData.deedOfTransferNo" @use="setupData.deedOfTransferNo = $event" @area="permitCheck?.takeDeedArea($event)" />
+
             <!-- The File, S.R., G.P. and Compilation numbers are given by the Surveyor-General after examination: they are entered once, on the Survey Plan screen. -->
 
             <!-- District -->
@@ -555,6 +557,7 @@ import { SURVEY_TYPES } from '@/utils/surveyTypes'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import PermitCheck from '../../../components/cadastral/PermitCheck.vue'
+import SearchNumbers from '@/components/cadastral/SearchNumbers.vue'
 import { landForSetup, type PermitProjectFields } from '../../../utils/permitCheck'
 import SurveyPapersUpload from '../../../components/cadastral/SurveyPapersUpload.vue'
 import WorkingDirectorySelector from '../../../components/cadastral/WorkingDirectorySelector.vue'
@@ -645,6 +648,12 @@ const showAddProjectForm = ref(false)
 const newProjectName = ref('')
 const permitCheck = ref<InstanceType<typeof PermitCheck> | null>(null)
 // The permit check has saved these on the project: show them here too, so that saving the setup does not put the old ones back.
+/** A saved project with one of the four numbers still to enter, as it was opened: its searches are read for them. */
+const searchesFor = computed(() => {
+  const p = projects.value.find((x) => x.id === setupData.value.projectId) as any
+  if (!p?.working_directory || [p.parent_diagram_no, p.deed_of_transfer_no, p.original_title_diagram_no, p.original_title_deed_no].every((n) => String(n ?? '').trim())) return null
+  return { projectId: Number(p.id), workingDirectory: String(p.working_directory), land: String(p.designation ?? '') }
+})
 function takePermitFields(fields: PermitProjectFields) {
   const project = projects.value.find((p) => p.id === setupData.value.projectId) as any
   if (fields.clientName && project) project.client_name = fields.clientName

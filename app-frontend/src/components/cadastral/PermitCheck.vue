@@ -107,6 +107,7 @@ watch(() => props.projectId, async (id) => {
   survey.value = null
   scan.value = null
   taken.value = ''
+  areaWaiting = ''
   show(null)
   if (!id) return
   try {
@@ -115,6 +116,7 @@ watch(() => props.projectId, async (id) => {
     survey.value = got.survey
     show(got.permit)
     loaded.value = true
+    if (areaWaiting) takeDeedArea(areaWaiting)
   } catch (e) {
     console.error('[PermitCheck]', e)
     if (id === props.projectId) failed.value = 'The permit details could not be loaded. Reload the page to try again.'
@@ -189,7 +191,16 @@ async function readScan() {
     if (id === props.projectId) scan.value = { text: `The permit could not be read (${e?.response?.data?.error || e?.message || 'unknown error'}). Type its details in.`, points: [] }
   } finally { reading.value = false }
 }
-defineExpose({ readScan })
+/** The area read off the title deed in the searches, where a permit is entered without one. Not saved until the surveyor saves. */
+let areaWaiting = ''
+function takeDeedArea(area: string) {
+  if (!loaded.value) { areaWaiting = area; return }
+  if (!saved.value || form.deedArea.trim()) return
+  form.deedArea = area
+  unsaved.mark()
+  scan.value = { text: `Filled in from the title deed in the searches: area on the title deed, ${area}. Check it against the deed, then save.`, points: [] }
+}
+defineExpose({ readScan, takeDeedArea })
 
 function settle(f: PermitFinding) {
   void save(f.settled ? form.settled.filter((k) => k !== f.key) : [...form.settled, f.key])

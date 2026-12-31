@@ -7,7 +7,7 @@ import { writeFileWithRetry } from '../utils/fsWriteRetry.js'
 import { collectOutputManifest, attachPageCounts } from '../utils/outputManifest.js'
 import { projectPaper, removeInputFile, supersedeOutputFile, SupersedeError } from '../utils/supersedeFile.js'
 import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
-import { readInputScan } from '../utils/readScan.js'
+import { paperPage, readInputScan } from '../utils/readScan.js'
 import { resolveWorkingDirectory } from '../utils/workingDirectory.js'
 
 const execAsync = promisify(exec)
@@ -343,20 +343,24 @@ export default async function documentRoutes(fastify, options) {
   // One of a project's papers, for the Complete Survey Record to enclose. It hands out file contents, so the folder is
   // the one saved on a project of the caller's own schema, never one named in the request.
   const own = { preHandler: [fastify.authenticate, authenticateWithSchema, requireSchema] }
-  fastify.get('/documents/paper', own, async (request, reply) => {
-    const { projectId, relDir, name } = request.query ?? {}
+  const sendPaper = (read) => async (request, reply) => {
+    const { projectId, relDir, name, page } = request.query ?? {}
     try {
       const id = Number(projectId)
       const { rows } = Number.isInteger(id) && id > 0 ? await request.db.query('SELECT working_directory FROM survey_projects WHERE id = $1', [id]) : { rows: [] }
       if (!rows[0]?.working_directory) return reply.code(404).send({ ok: false, error: 'The project has no working directory' })
-      const file = projectPaper(resolveWorkingDirectory(rows[0].working_directory), relDir, name)
-      return reply.type('application/octet-stream').send(await fs.promises.readFile(file))
+      const { type, bytes } = await read(resolveWorkingDirectory(rows[0].working_directory), relDir, name, page)
+      return reply.type(type).send(bytes)
     } catch (error) {
       if (error instanceof SupersedeError) return reply.code(error.status).send({ ok: false, error: error.message })
       fastify.log.error(error)
       return reply.code(500).send({ ok: false, error: 'The file could not be read' })
     }
-  })
+  }
+  fastify.get('/documents/paper', own, sendPaper(async (dir, relDir, name) => (
+    { type: 'application/octet-stream', bytes: await fs.promises.readFile(projectPaper(dir, relDir, name)) })))
+  // One page of it as a picture (a search's old diagram, whose handwriting the surveyor must read).
+  fastify.get('/documents/paper-page', own, sendPaper(paperPage))
 
   // Open document in system default viewer
   fastify.post('/documents/open', auth, async (request, reply) => {

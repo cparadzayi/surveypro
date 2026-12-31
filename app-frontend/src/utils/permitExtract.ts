@@ -42,7 +42,7 @@ function mostSupported(all: string[]): string | undefined {
 }
 
 /** The value printed to the right of a label. A photographed page slopes, so it is the nearest row, not the same one. */
-function beside(page: ScanLine[], label: ScanLine): ScanLine | undefined {
+export function beside(page: ScanLine[], label: ScanLine): ScanLine | undefined {
   return page.filter((l) => l !== label && l.x > label.r - label.h && Math.abs(l.y - label.y) < 2 * Math.max(label.h, l.h))
     .sort((a, b) => Math.abs(a.y - label.y) - Math.abs(b.y - label.y))[0]
 }

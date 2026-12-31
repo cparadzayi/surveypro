@@ -10,7 +10,7 @@
     <p v-if="!projectId" class="mt-2 text-sm text-gray-500">Choose a saved project first.</p>
     <p v-else-if="failed" class="mt-2 text-sm text-red-700">{{ failed }}</p>
     <template v-else>
-      <p class="my-2 text-sm text-gray-600">Uploading the permit fills these in from the scan. Check each one against the paper, then save. An empty deed number or client in the project is then filled in from it. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
+      <p class="my-2 text-sm text-gray-600">Uploading the permit fills these in from the scan. Check each one against the paper, then save. An empty deed number or client in the project is then filled in from it, and the saved Report on Survey cites it. The app lists where the survey's documents differ, here and before the Complete Survey Record is made.</p>
       <button type="button" class="mb-3 rounded-md border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-100 disabled:opacity-50" :disabled="busy || reading || !loaded || !workingDirectory.trim()" @click="readScan">{{ reading ? 'Reading the permit…' : 'Read the uploaded permit' }}</button>
       <div v-if="scan" class="mb-3 rounded-md bg-blue-50 p-2 text-sm text-blue-900" role="status" data-testid="permit-scan">
         <p>{{ scan.text }}</p>
@@ -57,7 +57,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import { notifyFailure } from '@/composables/useNotifications'
 import { useUnsavedWork } from '@/composables/useUnsavedWork'
-import { loadPermitCheck, readUploadedPermit, savePermit, saveProjectFields } from '@/services/permitCheck'
+import { bringReportUpToPermit, loadPermitCheck, readUploadedPermit, savePermit, saveProjectFields } from '@/services/permitCheck'
 import { blankPermit, checkPermit, parseArea, parsePermitLots, permitFillsProject, permitFrom, type PermitDetails, type PermitFinding, type PermitProjectFields, type SurveyFacts } from '@/utils/permitCheck'
 import { FIELD_NAMES, type PermitField } from '@/utils/permitExtract'
 
@@ -127,6 +127,7 @@ async function save(settled = form.settled) {
   taken.value = ''
   try {
     await savePermit(id, { ...blankPermit(), ...permitFrom(form), settled })
+    await bringReportUpToPermit(id).catch((e) => notifyFailure('The Report on Survey was not updated from the permit', e))
     // Read back with the survey as it stands, which may have changed since the page opened.
     const got = await loadPermitCheck(id)
     if (id !== props.projectId) return

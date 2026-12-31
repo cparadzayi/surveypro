@@ -1112,7 +1112,7 @@ import { surveyDateForPrint, undatedPointDate } from '@/utils/surveyDate';
 import { checkLodgementDocuments } from '@/composables/useLodgementCheck';
 import { useRecordComposition } from '@/composables/useRecordComposition';
 import { buildLodgementWarnings } from '@/utils/lodgementDocuments';
-import { permitRecordWarnings } from '@/services/permitCheck';
+import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck';
 import { saveSurveyRecordSections } from '@/composables/useSurveyRecordOutputs';
 import { buildReportDataFromWorkflow } from '@/utils/reportDataFromWorkflow';
 import { sampleDataProblem, foundBeaconRows } from '@/utils/sampleBeacons';
@@ -8432,6 +8432,9 @@ async function exportAreaConsistencyPDF() {
       : null;
     const { documents: lodgementDocs, missing: missingDocs, verification, unknownSheetPlans } =
       await checkLodgementDocuments(recordWorkingDirectory, recordComposition);
+
+    // The report is read from the open workflow below. If this fails, the permit check names the difference.
+    if (recordProjectId) await bringReportUpToPermit(Number(recordProjectId)).catch((e) => console.warn('[ComprehensivePDF] report not updated from the permit:', e));
 
     if (recordWorkingDirectory) {
       // Warning wording is assembled by one tested helper so both record generators

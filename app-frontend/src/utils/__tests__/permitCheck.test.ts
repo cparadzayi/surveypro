@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  blankPermit, checkPermit, citesNumber, landForSetup, lodgeBy, parseArea, parsePermitLots, permitFillsProject, permitFrom, permitReference, permitWarnings, surveyFacts,
+  blankPermit, checkPermit, citesNumber, landForSetup, lodgeBy, parseArea, parsePermitLots, permitFillsProject, permitFrom, permitReference, permitWarnings, referenceFromPermit, surveyFacts,
   type PermitDetails, type SurveyFacts,
 } from '../permitCheck'
 
@@ -76,6 +76,17 @@ describe('permit check', () => {
     const settled = [run().find((f) => f.topic === 'Permit number')!.key]
     expect(permitReference({ ...permit, settled }, 'SD/06')).toBeNull()
     expect(permitReference({ ...permit, settled }, 'SD/07')).not.toBeNull()
+  })
+
+  it('replaces the saved report\'s reference, but not another authority or one left on purpose', () => {
+    const text = 'S05/2026 of the City of Gweru, dated 18 November 2026'
+    expect(referenceFromPermit(permit, 'SD/06')).toBe(text)
+    expect(referenceFromPermit(permit, '')).toBe(text)
+    expect(referenceFromPermit(permit, 'S05/2026')).toBeNull()
+    expect(referenceFromPermit(permit, 'in terms of an Order of the High Court of Zimbabwe')).toBeNull()
+    expect(referenceFromPermit(null, 'SD/06')).toBeNull()
+    const settled = [run().find((f) => f.topic === 'Permit number')!.key]
+    expect(referenceFromPermit({ ...permit, settled }, 'SD/06')).toBeNull()
   })
 
   it('fills an empty deed number and client, and only offers to replace what is there', () => {

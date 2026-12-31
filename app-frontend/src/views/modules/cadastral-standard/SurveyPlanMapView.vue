@@ -496,7 +496,7 @@ import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
 import { buildDSGCertificateBlob } from '@/composables/useDSGCertificate'
 import { certificateBeforeRename, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, type LandChange } from './landRename'
-import { permitRecordWarnings } from '@/services/permitCheck'
+import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
 import { adoptedPointRef } from '@/utils/adoptedBasis'
@@ -5708,6 +5708,9 @@ async function generateComprehensivePDF(): Promise<true | void> {
   const stopIfCancelled = () => { if (abort.signal.aborted) throw new DOMException('Generation cancelled', 'AbortError') }
   
   try {
+    // Before the workflow is read: the record draws the report from it. If this fails, the permit check names the difference.
+    await bringReportUpToPermit(Number(props.projectId)).catch((e) => console.warn('[ComprehensivePDF] report not updated from the permit:', e))
+
     // Load workflow state to get ALL survey points
     console.log('[ComprehensivePDF] 📥 Loading workflow state from API...')
     const workflowResponse = await api.get(`/survey-projects/${props.projectId}/workflow`)

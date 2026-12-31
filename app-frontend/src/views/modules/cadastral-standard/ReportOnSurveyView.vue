@@ -490,7 +490,7 @@ import type { ReportOnSurveyData } from '../../../types/cadastral'
 import { resolveSurveyDesignation } from '../../../utils/surveyDesignation'
 import { surveyDateForPrint } from '../../../utils/surveyDate'
 import { displayTrigName } from '../../../../../app-shared/trigName'
-import { loadPermitCheck, readUploadedPermit } from '../../../services/permitCheck'
+import { bringReportUpToPermit, loadPermitCheck, readUploadedPermit } from '../../../services/permitCheck'
 import { blankPermit, checkPermit, permitReference, type PermitDetails, type SurveyFacts } from '../../../utils/permitCheck'
 import { purposeReferenceFieldLabel } from '../../../utils/reportPurpose'
 import { localControlFrom } from '../../../utils/siteCalibration'
@@ -604,8 +604,8 @@ function takeProjectSurveyType() {
 watch(() => workflowState.projectInfo?.surveyType, takeProjectSurveyType)
 
 // The report learns from the permit: from Project Setup's permit check, or, when that is not saved yet, from the uploaded
-// scan itself. The reference is filled in while empty and offered while it cites something else; what the surveyor wrote
-// is never replaced without the button. The land and stands are Project Setup's, so a difference is only pointed out.
+// scan itself. A saved permit has been held to the paper, so its reference goes into the saved report by itself; one only
+// read from the scan fills an empty reference and is offered while the report cites something else. The land and stands are Project Setup's, so a difference is only pointed out.
 const permit = ref<PermitDetails | null>(null)
 const permitSurvey = ref<SurveyFacts | null>(null)
 const permitText = ref('')
@@ -626,6 +626,11 @@ async function learnFromPermit() {
   const id = Number((workflowState.projectInfo as any)?.projectId)
   if (!id) return
   try {
+    const reference = await bringReportUpToPermit(id)
+    if (reference) {
+      reportData.value.purpose = { ...reportData.value.purpose, reference }
+      permitText.value = `The reference was updated from the permit and saved: ${reference}.`
+    }
     const got = await loadPermitCheck(id)
     permitSurvey.value = got.survey
     permit.value = got.permit

@@ -268,6 +268,16 @@ export function permitReference(permit: PermitDetails | null, reference: string)
 }
 
 /**
+ * The reference the saved Report on Survey is to carry once the permit has been held to the paper and saved: the permit's,
+ * in place of an empty or other one. Null when the report has it, when the difference was left on purpose, and when the
+ * survey rests on another authority ("in terms of an Order of the High Court ..."), which only the surveyor replaces.
+ */
+export function referenceFromPermit(permit: PermitDetails | null, reference: string): string | null {
+  if (/^in terms of\b/i.test(reference.trim())) return null
+  return permitReference(permit, reference)?.text ?? null
+}
+
+/**
  * The land's name for Project Setup's two boxes. A survey whose setup names a township (or, as Masunungure's, a
  * subdivision) there keeps that shape: "Subdivision C" of "Lot 4 of the Umsungwe Block". Otherwise the parent names it alone.
  */

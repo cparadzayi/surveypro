@@ -1,5 +1,7 @@
 import api from './api'
-import { checkPermit, permitFrom, permitWarnings, surveyFacts, type PermitDetails, type PermitProjectFields, type SurveyFacts } from '@/utils/permitCheck'
+import { useCadastralWorkflow } from '@/composables/useCadastralWorkflow'
+import { notifySuccess } from '@/composables/useNotifications'
+import { checkPermit, permitFrom, permitWarnings, referenceFromPermit, surveyFacts, type PermitDetails, type PermitProjectFields, type SurveyFacts } from '@/utils/permitCheck'
 import { getOutputManifest } from './documentStorage'
 import { readPermit, type PermitReading } from '@/utils/permitExtract'
 import { surveyPapersHeld } from '@/utils/surveyPapers'
@@ -37,6 +39,28 @@ export async function readUploadedPermit(workingDirectory: string): Promise<{ fi
   const reading = readPermit(data.readings)
   alreadyRead.set(key, reading)
   return { file: newest.name, reading }
+}
+
+/**
+ * Put the saved permit's reference into the saved Report on Survey, there and in the open workflow, and say so. The new
+ * reference, or null when nothing had to change (no permit or report saved, or `referenceFromPermit` leaves it).
+ */
+export async function bringReportUpToPermit(projectId: number): Promise<string | null> {
+  const steps = (await api.get(`/survey-projects/${projectId}/workflow`)).data?.workflow_state?.step_data
+  const report = steps?.['report-on-survey']?.report_data
+  const old = String(report?.purpose?.reference ?? '').trim()
+  const reference = report ? referenceFromPermit(permitFrom(steps.permit), old) : null
+  if (!reference) return null
+  await api.patch(`/survey-projects/${projectId}/workflow`, {
+    step: 'report-on-survey', action: 'update', metadata: { report_data: { ...report, purpose: { ...report.purpose, reference } } },
+  })
+  const { workflowState } = useCadastralWorkflow()
+  const open = workflowState.reportOnSurvey as any
+  if (open && Number((workflowState.projectInfo as any)?.projectId) === projectId) {
+    workflowState.reportOnSurvey = { ...open, purpose: { ...open.purpose, reference } }
+  }
+  notifySuccess(`The Report on Survey now cites the permit: "${reference}"${old ? ` (it read "${old}")` : ''}. A Complete Survey Record made before this must be made again.`, { title: 'Report on Survey updated', sticky: true })
+  return reference
 }
 
 /** For the question asked before a Complete Survey Record is made. A check that cannot be run says so; it stops nothing. */

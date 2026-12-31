@@ -68,9 +68,10 @@ export function printedConnections(text) {
   return out
 }
 
-/** Distances lettered on a diagram's connection ray: "59,32m" (comma decimals, metres). */
+/** Distances lettered on a diagram's connection ray: "59,32m", "2 303,81m" (comma decimals, metres). */
 export function letteredDistances(text) {
-  return [...String(text ?? '').matchAll(/(?<![\d,])(\d{1,4},\d{2})\s?m\b/g)].map((m) => Number(m[1].replace(',', '.')))
+  return [...String(text ?? '').matchAll(/(?<![\d,])((?:\d{1,3}(?: \d{3})+|\d{1,4}),\d{2})\s?m\b/g)]
+    .map((m) => Number(m[1].replace(/ /g, '').replace(',', '.')))
 }
 
 /**
@@ -313,6 +314,10 @@ export function submittedPages(keywords) {
 
 /** The text of a PDF, page by page, with each visual line on its own line, submitted papers left out. Needs pdfjs-dist (a backend dependency). */
 export async function extractPdfText(path) {
+  return (await extractPdfPages(path)).join('\n')
+}
+
+export async function extractPdfPages(path) {
   const { readFileSync } = await import('node:fs')
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const data = new Uint8Array(readFileSync(path))
@@ -331,7 +336,7 @@ export async function extractPdfText(path) {
     const lines = [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r.sort((a, b) => a.x - b.x).map((i) => i.s).join('  '))
     pages.push(lines.join('\n'))
   }
-  return pages.join('\n')
+  return pages
 }
 
 /**

@@ -100,6 +100,7 @@ describe('verifyPrinted', () => {
     test('reads the Connecting data and the lettered distances', () => {
       expect(printedConnections(calcs)).toEqual([{ stand: '403', from: 'SD2', to: '87C', directionSec: 224 * 3600 + 53 * 60, distance: 59.32 }])
       expect(letteredDistances(diagram('59,32m'))).toEqual([59.32, 25.19])
+      expect(letteredDistances('E  2 303,81m')).toEqual([2303.81])
     })
 
     test('a diagram lettering the distance the co-ordinates give passes', () => {

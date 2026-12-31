@@ -1,0 +1,64 @@
+import { afterAll, beforeAll, describe, expect, it, jest } from '@jest/globals'
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import Fastify from 'fastify'
+import PDFDocument from 'pdfkit'
+
+let dir, project
+const query = jest.fn(async (sql, params) => {
+  if (/FROM survey_projects/.test(sql)) return { rows: params[0] === 1 ? [project] : [] }
+  if (/coordinate_points/.test(sql)) return { rows: [{ name: 'A1', status: 'P', y: -85000.123, x: 2144000.456, description: 'peg', adopted_from: null, survey_date: null }] }
+  return { rows: [] }
+})
+jest.unstable_mockModule('../../utils/schemaAuth.js', () => ({
+  authenticateWithSchema: async (request) => { request.db = request.headers['x-no-schema'] ? null : { query } },
+  requireSchema: async (request, reply) => { if (!request.db) return reply.code(400).send({ ok: false }) },
+}))
+const { buildApp, rejectAll } = await import('./helpers/buildApp.js')
+const { default: routes } = await import('../recordCheck.js')
+
+const pdf = (file, lines) => new Promise((resolve) => {
+  const doc = new PDFDocument(); const parts = []
+  doc.on('data', (b) => parts.push(b)); doc.on('end', () => { writeFileSync(file, Buffer.concat(parts)); resolve() })
+  lines.forEach((l) => doc.text(l)); doc.end()
+})
+
+let app
+beforeAll(async () => {
+  dir = mkdtempSync(path.join(os.tmpdir(), 'record-check-'))
+  project = { id: 1, sr_no: null, working_directory: dir, workflow_state: null }
+  app = buildApp(Fastify)
+  await app.register(routes)
+})
+afterAll(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }) })
+const get = (id, headers = {}) => app.inject({ url: `/survey-projects/${id}/record-check`, headers: { authorization: 'Bearer test', ...headers } })
+
+describe('GET /survey-projects/:id/record-check', () => {
+  it('needs a signed-in user', async () => {
+    const shut = buildApp(Fastify, { authenticate: rejectAll() })
+    await shut.register(routes)
+    expect((await shut.inject('/survey-projects/1/record-check')).statusCode).toBe(401)
+    await shut.close()
+  })
+  it('needs a schema, and answers 404 for a project that is not the caller\'s', async () => {
+    expect((await get(1, { 'x-no-schema': '1' })).statusCode).toBe(400)
+    expect((await get(2)).statusCode).toBe(404)
+    expect((await get('abc')).statusCode).toBe(404)
+  })
+  it('says there is no record before one is made', async () => {
+    expect((await get(1)).json()).toEqual({ ok: true, record: null })
+  })
+  it('reads back the newest record and holds it to the points', async () => {
+    const calcs = path.join(dir, 'output', 'calculations')
+    mkdirSync(calcs, { recursive: true })
+    await pdf(path.join(calcs, 'Old_Complete_Survey_Record.pdf'), ['old'])
+    utimesSync(path.join(calcs, 'Old_Complete_Survey_Record.pdf'), 1, 1)
+    await pdf(path.join(calcs, 'New_Complete_Survey_Record.pdf'), ['CO-ORDINATE LIST', 'A1 -85 000.13 +2 144 000.46'])
+    const body = (await get(1)).json()
+    expect(body.record.name).toBe('New_Complete_Survey_Record.pdf')
+    expect(body.pages).toHaveLength(1)
+    expect(body.findings).toEqual([expect.objectContaining({ level: 'error', code: 'NEAR_MISS' })])
+    expect(body.generalPlan).toBeNull()
+  })
+})

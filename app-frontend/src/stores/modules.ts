@@ -239,13 +239,15 @@ export const useModulesStore = defineStore('modules', {
             title: 'Survey record',
             items: [
               { slug: 'workflow', title: 'Survey workflow', icon: '📋' },
-              { slug: 'beacon-receipt', title: 'Beacon receipt', icon: '✍️' }
+              { slug: 'beacon-receipt', title: 'Beacon receipt', icon: '✍️' },
+              { slug: 'record-checklist', title: 'Record checklist', icon: '✅' }
             ]
           }
         ],
         submenus: [
           { slug: 'workflow', title: 'Cadastral Workflow', description: `Complete ${CADASTRAL_STEP_COUNT}-step cadastral records production`, icon: '📋', badge: 'New' },
           { slug: 'beacon-receipt', title: 'Beacon receipt', description: 'The letter the client signs for the beacons, and its signed copy', icon: '✍️', badge: 'New' },
+          { slug: 'record-checklist', title: 'Record checklist', description: "The Complete Survey Record checked against the Surveyor-General's checklist", icon: '✅', badge: 'New' },
           { slug: 'parcels', title: 'Parcels', description: 'Stand / parcel management', disabled: true },
           { slug: 'beacons', title: 'Beacons', description: 'Boundary beacons list', disabled: true },
           { slug: 'inverse', title: 'Inverse', description: 'Bearing & distance between points', disabled: true },

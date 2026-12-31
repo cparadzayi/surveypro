@@ -120,6 +120,13 @@ export function useGlobalRibbon() {
             title: 'Make the beacon receipt for the client to sign, and upload the signed copy',
             when: modules.canAccessModule('cadastral-standard'),
           },
+          {
+            id: 'open-record-checklist',
+            icon: '✅',
+            label: 'Record Checklist',
+            title: "Check the Complete Survey Record against the Surveyor-General's checklist",
+            when: modules.canAccessModule('cadastral-standard'),
+          },
         ], hasProject.value
           ? `${currentProject.value?.name} is open.`
           : 'No project open — the workflow needs one.'),
@@ -169,6 +176,7 @@ export function useGlobalRibbon() {
       // workflow so this button lands on the step ribbon with no extra hop.
       case 'open-workflow': return router.push('/modules/cadastral-standard/workflow')
       case 'open-beacon-receipt': return router.push('/modules/cadastral-standard/beacon-receipt')
+      case 'open-record-checklist': return router.push('/modules/cadastral-standard/record-checklist')
       case 'open-manual': return window.open('/help/user-manual.pdf', '_blank', 'noopener')
       case 'open-sis': return router.push('/modules/conversions/datum')
       default: return

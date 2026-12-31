@@ -1,6 +1,5 @@
 import fs from 'fs'
 import path from 'path'
-import os from 'os'
 import { exec } from 'child_process'
 import { promisify } from 'util'
 import { classifyFsWriteError } from '../utils/fsWriteErrors.js'
@@ -9,20 +8,9 @@ import { collectOutputManifest, attachPageCounts } from '../utils/outputManifest
 import { projectPaper, removeInputFile, supersedeOutputFile, SupersedeError } from '../utils/supersedeFile.js'
 import { authenticateWithSchema, requireSchema } from '../utils/schemaAuth.js'
 import { readInputScan } from '../utils/readScan.js'
+import { resolveWorkingDirectory } from '../utils/workingDirectory.js'
 
 const execAsync = promisify(exec)
-
-/**
- * Resolve working directory to absolute path
- */
-function resolveWorkingDirectory(workingDirectory) {
-  if (path.isAbsolute(workingDirectory)) {
-    return workingDirectory
-  }
-  // Use USERPROFILE on Windows, HOME on Unix/Linux
-  const homeDir = process.env.USERPROFILE || process.env.HOME || os.homedir()
-  return path.join(homeDir, workingDirectory)
-}
 
 export default async function documentRoutes(fastify, options) {
   // Every route in this plugin writes to, lists, or opens files on the server

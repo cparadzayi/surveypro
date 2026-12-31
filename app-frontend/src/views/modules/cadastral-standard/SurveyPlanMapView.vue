@@ -281,6 +281,7 @@
 
         <!-- The client signs for the beacons on a screen of its own -->
         <router-link :to="{ path: '/modules/cadastral-standard/beacon-receipt', query: { project: String(projectId) } }" class="config-group text-sm text-blue-700 underline">Beacon receipt for the client to sign →</router-link>
+        <router-link :to="{ path: '/modules/cadastral-standard/record-checklist', query: { project: String(projectId) } }" class="config-group text-sm text-blue-700 underline">Check the record against the checklist →</router-link>
 
         <!-- Properties at a beacon that the working plan does not draw (the examiners ask for them on the WP and its insets) -->
         <div class="config-group" role="group" aria-labelledby="cfg-wp-abutters-label">

@@ -39,6 +39,7 @@ export function workflowProgressNote(completedIds: string[], knownIds: string[])
  *   - `wf-prev` / `wf-next`         previous / next step
  *   - `wf-export-all`               the ZIP bundle export
  *   - `wf-beacon-receipt`           the client's beacon receipt screen
+ *   - `wf-record-checklist`         the record checked against the Surveyor-General's checklist
  *   - `wf-service-docs`             help / reference PDFs
  */
 export function useWorkflowRibbon(opts: {
@@ -160,6 +161,14 @@ export function useWorkflowRibbon(opts: {
             },
           ]),
           group('Generated', docs, 'Documents appear here once their step has produced a file.'),
+          group('Before lodging', [
+            {
+              id: 'wf-record-checklist',
+              icon: '✅',
+              label: 'Record Checklist',
+              title: "Check the Complete Survey Record against the Surveyor-General's checklist",
+            },
+          ]),
           group('Export', [
             {
               id: 'wf-export-all',

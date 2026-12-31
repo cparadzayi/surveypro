@@ -111,6 +111,8 @@
             <!-- keydown is stopped too: Enter on this link must not also open the project -->
             <router-link v-if="canUseCadastral" :to="{ path: '/modules/cadastral-standard/beacon-receipt', query: { project: String(project.id) } }"
               class="text-sm text-gray-600 underline hover:text-indigo-700" :aria-label="`Beacon receipt for ${project.name}`" @click.stop @keydown.stop>Beacon receipt</router-link>
+            <router-link v-if="canUseCadastral" :to="{ path: '/modules/cadastral-standard/record-checklist', query: { project: String(project.id) } }"
+              class="text-sm text-gray-600 underline hover:text-indigo-700" :aria-label="`Record checklist for ${project.name}`" @click.stop @keydown.stop>Checklist</router-link>
             <span class="text-indigo-600 group-hover:text-indigo-700 text-sm font-medium">
               Open →
             </span>

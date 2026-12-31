@@ -8696,7 +8696,7 @@ async function exportAreaConsistencyPDF() {
       lastDisplayedPageNumber,
       result.sections,
       { reportData, narrativeOptions },
-      { collected, savedSteps }
+      { collected, savedSteps, checklist: { surveyOf: coverPageInfo.surveyType, district: coverPageInfo.district } }
     );
     
   } catch (error: any) {
@@ -8717,7 +8717,7 @@ async function generateComprehensivePDF(
   lastDisplayedPageNumber: number,
   twoPassSections?: { cover: Blob; fieldBook: Blob; coordinateList: Blob; calculations: Blob; beaconComparison?: Blob },
   reportInputs?: { reportData: ReportOnSurveyData | null; narrativeOptions: NarrativeReportOptions },
-  { collected, savedSteps }: { collected: CollectedEnclosures; savedSteps: any } = { collected: { enclosures: [], replaced: [], problems: [] }, savedSteps: {} }
+  { collected, savedSteps, checklist }: { collected: CollectedEnclosures; savedSteps: any; checklist?: { surveyOf: string; district?: string } } = { collected: { enclosures: [], replaced: [], problems: [] }, savedSteps: {} }
 ) {
   try {
     console.log('[MapLibre] 📄 Generating Cumulative Comprehensive PDF...');
@@ -8781,7 +8781,8 @@ async function generateComprehensivePDF(
       narrativeOptions: reportInputs?.narrativeOptions,
       dispensation,
       dsg: dsgCertificate,
-      enclosures: collected.enclosures
+      enclosures: collected.enclosures,
+      checklist,
     });
     
     if (!result.success) {
@@ -8805,6 +8806,7 @@ async function generateComprehensivePDF(
           ...(result.dispensationBlob ? ['Dispensation Certificate included'] : []),
           ...(result.dsgBlob ? ['DSG Certificate (1/96) included'] : []),
           ...collected.enclosures.map((e) => `${e.label}: ${e.name} (${e.pages} page${e.pages === 1 ? '' : 's'})`),
+          ...(result.checklistNotes ?? []),
           ...collected.replaced.map((n) => `Left out, replaced by a later upload: ${n}`),
         ],
         sticky: true,

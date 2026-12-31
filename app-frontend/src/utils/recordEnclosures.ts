@@ -98,11 +98,14 @@ export function missingDiagramWarning(standCount: number, enclosures: Enclosure[
   return [`Only ${held} saved diagram${held === 1 ? '' : 's'} for ${standCount} stands. Make the record from the Survey Plan step, which draws every stand's diagram.`]
 }
 
-/** The letter's rows once the files are read: a row not drawn by the record is ticked only when its paper is in it. */
+/**
+ * The letter's rows once the files are read: a row not drawn by the record is ticked only when its paper is in it.
+ * The Checklist always is: the surveyor's own where one was uploaded, else the form the app fills in (recordChecklistForm.ts).
+ */
 export function withEnclosures(documents: LodgementDocumentStatus[], enclosures: Enclosure[], drawn: Iterable<string>): LodgementDocumentStatus[] {
   const own = new Set<string>([...RECORD_ENCLOSED_SECTIONS, ...drawn])
   const held = new Set(enclosures.map((e) => e.label))
-  return documents.map((d) => (own.has(d.label) ? d : { ...d, present: held.has(d.label) }))
+  return documents.map((d) => (own.has(d.label) ? d : { ...d, present: d.label === 'Checklist' || held.has(d.label) }))
 }
 
 /** The record's plans in order: the diagrams, the General Plan, the Working Plan, drawn now or taken from the folders. */

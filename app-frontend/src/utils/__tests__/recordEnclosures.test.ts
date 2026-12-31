@@ -60,7 +60,7 @@ describe('what the Complete Survey Record takes in', () => {
     const rows = resolveLodgementDocuments([f('input/permit.pdf'), f('input/searches/a.pdf')], null)
     const enclosed = [{ label: 'Searches', name: 'a.pdf', pages: 1, blob: null as any }] as Enclosure[]
     const ticked = withEnclosures(rows, enclosed, ['Working Plan']).filter((d) => d.present).map((d) => d.label)
-    expect(ticked).toEqual(['Searches'])
+    expect(ticked).toEqual(['Checklist', 'Searches'])
   })
 
   it('says when a record of saved diagrams lacks some stand\'s', () => {

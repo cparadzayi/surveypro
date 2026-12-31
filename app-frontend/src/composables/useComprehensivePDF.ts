@@ -19,6 +19,8 @@ import type { ReportOnSurveyData } from '@/types/cadastral'
 import { buildDispensationCertificateBlob, type DispensationInput } from './useDispensationCertificate'
 import { plansInOrder, savedCertificates, submittedPapers, type Enclosure } from '@/utils/recordEnclosures'
 import { buildDSGCertificateBlob, type DSGCertificateData } from './useDSGCertificate'
+import { checklistFilledLines, checklistFormBlob } from '@/utils/recordChecklistForm'
+import { loadRecordChecklist } from '@/services/recordChecklist'
 
 export interface NarrativeReportOptions {
   surveyorName: string
@@ -62,6 +64,8 @@ export interface ComprehensivePDFOptions {
   annexures?: { label: string; blob: Blob }[]
   /** Everything else the cover letter lists, read from the project's folders (services/recordEnclosures.ts). */
   enclosures?: Enclosure[]
+  /** The land and district headed on the Surveyor-General's checklist, made here unless `enclosures` holds the surveyor's own. */
+  checklist?: { surveyOf: string; district?: string }
   /**
    * Asked before each slow stage and once more just before anything is written. Returning true stops
    * the run with `cancelled: true` and nothing saved. After the save has started it is not asked again:
@@ -90,6 +94,8 @@ export interface ComprehensivePDFResult {
   dispensationBlob?: Blob
   /** The DSG certificate section on its own */
   dsgBlob?: Blob
+  /** How the checklist was filled in, and what it leaves to the surveyor */
+  checklistNotes?: string[]
 }
 
 /**
@@ -210,6 +216,33 @@ export async function appendSubmittedPapers(recordBytes: Uint8Array, papers: { l
 }
 
 /**
+ * Check the record just saved against the Surveyor-General's form, read back as it was printed, and save it again with
+ * the form filled in. Whatever goes wrong, the saved record stands, with a blank form to be filled in by hand.
+ */
+export async function fillChecklist(input: {
+  projectId: number; workingDirectory: string; fileName: string; filePath?: string
+  heading: { surveyOf: string; district?: string }; ownDocuments: Uint8Array; papers: { label: string; blob: Blob }[]
+}): Promise<{ blob?: Blob; notes: string[] }> {
+  const blank = (why: string) => ({ notes: [`⚠ The checklist is blank: ${why}. Fill it in by hand, or make the record again.`] })
+  try {
+    const { form, record, project } = await loadRecordChecklist(input.projectId)
+    const saved = (input.filePath ?? input.fileName).split(/[\\/]/).pop()
+    if (!form || record?.name !== saved) return blank('the saved record could not be read back')
+    const bytes = await appendSubmittedPapers(input.ownDocuments, [
+      { label: 'Checklist', blob: checklistFormBlob({ ...input.heading, sections: form.sections, project }) }, ...input.papers,
+    ])
+    const blob = new Blob([bytes as any], { type: 'application/pdf' })
+    const result = await saveDocument({
+      workingDirectory: input.workingDirectory, documentType: 'calculations-part1', fileName: input.fileName, pdfBlob: blob, overwrite: true,
+    })
+    return result.success ? { blob, notes: checklistFilledLines(form.sections) } : blank(`the filled-in form could not be saved (${result.error})`)
+  } catch (error) {
+    console.error('[ComprehensivePDF] checklist not filled in:', error)
+    return blank('the record could not be checked')
+  }
+}
+
+/**
  * Generate Comprehensive_Latest PDF with Calculations Part 1 + Area & Consistency
  * 
  * @param options - Configuration options for PDF generation
@@ -235,6 +268,7 @@ export async function generateComprehensiveLatestPDF(
     plans,
     annexures,
     enclosures = [],
+    checklist,
     shouldCancel,
     onSaveStart,
     loZone = narrativeOptions?.loZone ?? null,
@@ -303,7 +337,11 @@ export async function generateComprehensiveLatestPDF(
     const ownDocuments = await appendPlans(withDSG.merged, [
       ...savedCertificates(enclosures), ...plansInOrder(plans ?? [], enclosures), ...(annexures ?? []),
     ])
-    const finalMergedBytes = await appendSubmittedPapers(ownDocuments, submittedPapers(enclosures))
+    const papers = submittedPapers(enclosures)
+    const makesForm = checklist && !papers.some((p) => p.label === 'Checklist') ? checklist : null
+    // The form is filled in from the record as printed, which has to be saved first: until then it is blank.
+    const finalMergedBytes = await appendSubmittedPapers(ownDocuments, makesForm
+      ? [{ label: 'Checklist', blob: checklistFormBlob({ ...makesForm, sections: null }) }, ...papers] : papers)
     const dispensationBlob = withDispensation.dispensationBlob
     const dsgBlob = withDSG.dsgBlob
 
@@ -334,6 +372,10 @@ export async function generateComprehensiveLatestPDF(
       if (saveResult.success) {
         console.log('[ComprehensivePDF] ✅ Saved to:', saveResult.filePath)
 
+        const filled = makesForm
+          ? await fillChecklist({ projectId, workingDirectory, fileName: filename, filePath: saveResult.filePath, heading: makesForm, ownDocuments, papers })
+          : null
+
         // Mark new parcels as included in PDF (only for Area Computation workflow)
         if (!skipParcelTracking && onNewParcels) {
           await onNewParcels(computedParcels)
@@ -342,7 +384,8 @@ export async function generateComprehensiveLatestPDF(
         return {
           success: true,
           filePath: saveResult.filePath,
-          pdfBlob: blob,
+          checklistNotes: filled?.notes,
+          pdfBlob: filled?.blob ?? blob,
           areasOnlyBlob,
           narrativeBlob,
           dispensationBlob,

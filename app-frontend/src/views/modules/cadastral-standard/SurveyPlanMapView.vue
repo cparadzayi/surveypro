@@ -6183,6 +6183,7 @@ async function generateComprehensivePDF(): Promise<true | void> {
     const finalResult = await generateComprehensivePDFComposable({
       plans: planSet.plans,
       enclosures: collected.enclosures,
+      checklist: { surveyOf: coverPageInfo.surveyType ?? projectName, district: coverPageInfo.district },
       annexures: comparisonAnnexure ? [{ label: 'Annexure A: method of the Beacon Comparison', blob: comparisonAnnexure }] : [],
       computedParcels: computedParcels as any,
       calcPart1Blob: result.pdf,
@@ -6251,6 +6252,7 @@ async function generateComprehensivePDF(): Promise<true | void> {
       if (dsgUpdate) contentsLines.push(`• The DSG Certificate was brought up to date and dated today: "${dsgUpdate.now}" (it read "${dsgUpdate.was}")`)
       if (comparisonAnnexure) contentsLines.push('• Annexure A: method of the Beacon Comparison')
       for (const e of collected.enclosures) contentsLines.push(`• ${e.label}: ${e.name} (${e.pages} page${e.pages === 1 ? '' : 's'})`)
+      contentsLines.push(...finalResult.checklistNotes ?? [])
       for (const n of collected.replaced) contentsLines.push(`• Left out, replaced by a later upload: ${n}`)
       for (const w of planSet.warnings) contentsLines.push(`• ⚠ ${w}`)
       for (const w of alignmentNotes) contentsLines.push(`• ⚠ SI 727, Section 16(5): ${w}`)

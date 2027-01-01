@@ -36,8 +36,9 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { confirmDialog, notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
-import { getOutputManifest, removeInputDocument, saveScan } from '@/services/documentStorage'
+import { removeInputFile } from '@/composables/useRemoveInputFile'
+import { notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
+import { getOutputManifest, saveScan } from '@/services/documentStorage'
 import { scanExtension } from '@/utils/beaconReceipt'
 import type { ManifestFile } from '@/utils/lodgementDocuments'
 import { issuedSrNumber } from '@/utils/srNumber'
@@ -75,24 +76,10 @@ function pick(kind: SurveyPaper) {
 }
 
 async function remove(f: ManifestFile) {
-  const dir = props.workingDirectory.trim()
   const both = held.value.permit.includes(f) && held.value.layout.includes(f)
-  if (!await confirmDialog({
-    title: 'Remove this file?',
-    message: `"${f.name}"${both ? ' counts as both the permit and the layout. It' : ''} will no longer be listed with the survey's papers. It is moved to the project's "removed" folder, not deleted.`,
-    confirmLabel: 'Remove', tone: 'danger',
-  })) return
-  busy.value = true
-  try {
-    const done = await removeInputDocument(dir, f.relDir, f.name)
-    if (!done.ok) throw new Error(done.error)
-    notifySuccess(`${f.name} is now in the project's "removed" folder.`, { title: 'File removed' })
-  } catch (e) {
-    notifyFailure('The file was not removed', e)
-  } finally {
-    await refresh()
-    busy.value = false
-  }
+  await removeInputFile(props.workingDirectory.trim(), f,
+    `${both ? 'counts as both the permit and the layout. It ' : ''}will no longer be listed with the survey's papers.`,
+    (on) => { busy.value = on }, refresh)
 }
 
 async function upload(event: Event) {

@@ -117,7 +117,10 @@
             <button type="button" class="btn-primary" :disabled="!workingDirectory || busy || !chosen.length" @click="fileInput?.click()">Upload signed copy</button>
             <input ref="fileInput" type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png" aria-label="Signed beacon receipt" @change="upload" />
             <ul v-if="signedFiles.length" class="mt-2 break-all text-sm text-green-700" data-testid="beacon-receipt-signed">
-              <li v-for="f in signedFiles" :key="f.relDir + f.name">✓ {{ f.name }}</li>
+              <li v-for="f in signedFiles" :key="f.relDir + f.name">
+                ✓ {{ f.name }}
+                <button type="button" :disabled="busy" class="ml-1 text-red-700 underline disabled:opacity-50" @click="remove(f)">Remove<span class="sr-only"> {{ f.name }}</span></button>
+              </li>
             </ul>
           </section>
         </div>
@@ -141,6 +144,7 @@ import { useRoute, useRouter } from 'vue-router'
 import api from '@/services/api'
 import DateInputDDMMYYYY from '@/components/DateInputDDMMYYYY.vue'
 import { notifyFailure, notifySuccess, notifyWarning } from '@/composables/useNotifications'
+import { removeInputFile } from '@/composables/useRemoveInputFile'
 import { listAdoptedBeacons } from '@/services/adoptedBeacons'
 import { getOutputManifest, saveDocument, saveScan } from '@/services/documentStorage'
 import { listCoordinatePoints } from '@/services/spatial'
@@ -360,6 +364,8 @@ async function make() {
     notifyFailure('Could not make the beacon receipt', e)
   } finally { busy.value = false }
 }
+
+const remove = (f: ManifestFile) => removeInputFile(workingDirectory.value, f, 'will no longer be lodged as a signed beacon receipt.', (on) => { busy.value = on }, refreshFiles)
 
 async function upload(event: Event) {
   const el = event.target as HTMLInputElement

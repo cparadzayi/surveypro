@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { convertOriginals } from '../metricConversion'
+import { BEACONS, umsungwe } from './fixtures/umsungweLists'
 import { checkRecordAgainstForm, listRows, readDiagram, recordParts, tally, type ChecklistInput } from '../recordChecklist'
 
 // One stand of S.R. 237/2026 as the server reads it back: SLA-SLC placed, SLE and 97Z adopted, a tie from SLE to DB.
@@ -87,6 +89,26 @@ describe('what used to be left to the surveyor though the record shows it', () =
     expect(compared('26 of 28 lines within the limit; the failing lines run through the network, so no single beacon can be set aside.').status).toBe('confirm')
     expect(compared('25 of 28 lines within the limit; set aside: SLB.\nThe line SLA - X exceeds para 7(5), but the lines alone do not\nshow which beacon moved; this is').status).toBe('confirm')
     expect(compared('28 of 28 lines within the limit; no beacon set aside.', ['SLA'])).toMatchObject({ status: 'confirm', text: expect.stringContaining('not compared: SLB') })
+  })
+
+  it('ticks the conversion to metric that the Calculations show and the comparison uses', () => {
+    const lists = convertOriginals(umsungwe(), BEACONS)
+    const s = (v: number) => `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(2)}`
+    const page = ['CALCULATIONS  System Lo 29° (Metres)  107', 'Conversion to metric of the original co-ordinates', 'Recorded in Cape feet. 1 Cape foot = 0.314855575 m.',
+      ...lists.flatMap((l) => l.rows.flatMap((r) => [[r.name, s(r.y), s(r.x), s(r.yM), s(r.xM)].join('  '), ...(l.carry ? [[r.name, s(r.yC), s(r.xC)].join('  ')] : [])]))].join('\n')
+    const at = (calcs: string, edit = (_beacons: any[], _comparison: any) => {}) => {
+      const i = input({}, [FIELD, FIELD1, LIST, CALCS, 'BEACON COMPARISON REPORT', calcs, AREA, REPORT, DIAGRAM, PLAN])
+      const beacons = lists.flatMap((l) => l.rows).map((r) => ({ beaconId: r.name, originalData: { coordinates: { y: r.yC, x: r.xC } }, currentCoordinates: { y: 0, x: 0 } }))
+      const beaconComparison: any = { metricConversion: umsungwe() }
+      edit(beacons, beaconComparison)
+      i.steps['report-on-survey'] = { report_data: { beacons, beaconComparison } }
+      return item(i, key(/^Conversions to metric/))
+    }
+    expect(at(page)).toMatchObject({ status: 'passed', text: expect.stringContaining('all 8 beacons: 1 Cape foot = 0.314855575 m') })
+    expect(at(page.replace('+240.46', '+240.47'))).toMatchObject({ status: 'attention', step: 'survey-plan', text: expect.stringContaining('PG6') })
+    expect(at(page, (b) => { b[0].originalData.coordinates.y += 0.01 })).toMatchObject({ status: 'attention', step: 'found-beacons' })
+    expect(at(page, (_, c) => { c.metricConversion.lists.pop() })).toMatchObject({ status: 'confirm', text: expect.stringContaining('6 of 8') })
+    expect(at(page, (_, c) => { delete c.metricConversion }).status).toBe('confirm')
   })
 
   it('ticks the permit that is held and in time, and says what is missing otherwise', () => {

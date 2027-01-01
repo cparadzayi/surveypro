@@ -881,6 +881,7 @@
           :fixed-points="fixedPointsForBeaconAssessment"
           :existing-beacons="workflowState.reportOnSurvey?.beacons"
           :existing-original-sr="workflowState.reportOnSurvey?.beaconComparison?.originalSRNumber"
+          :existing-conversion="workflowState.reportOnSurvey?.beaconComparison?.metricConversion"
           :project-id="selectedProjectId || workflowState.projectInfo?.projectId"
           @save="handleFoundBeaconsSave"
           @back="workflowState.currentStep = 'control-point-selection'"

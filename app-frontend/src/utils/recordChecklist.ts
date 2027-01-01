@@ -16,6 +16,9 @@ import { designationStandNames, isOutsideFigureParcel, isRemainderParcel, isRoad
 import { filesForDocument, resolveLodgementDocuments } from './lodgementDocuments'
 import { composeSurveySource } from './planDesignation'
 import { bankersRound, shoelaceAreaYX } from './registryGeometry'
+import { comparisonPoints } from './beaconComparisonSection'
+import { signedCoordinate } from './calculations-part1'
+import { checkConversion, UNIT_NAME } from './metricConversion'
 import { issuedSrNumber } from './srNumber'
 import { deriveAbutters } from '../../../app-shared/abutters'
 import { SI727_SCALE_LADDER } from '../../../app-shared/si727Scales'
@@ -386,6 +389,26 @@ function comparison(c: Facts): ChecklistResult {
   return pass(`In the record${sketch}: all ${foundHere.length} found beacons are compared. ${verdict?.[0] ?? 'Its conclusion is printed with it.'}`)
 }
 
+/** The conversion worked out again from the saved lists, and held to the page printed and to the figures compared. */
+function conversions(c: Facts): ChecklistResult {
+  if (!c.parts.comparison.length) return na('All figures of this survey are in metres.')
+  const report = c.steps?.['report-on-survey']?.report_data
+  const compared = comparisonPoints(report ?? {})
+  let worked: ReturnType<typeof checkConversion>
+  try { worked = checkConversion(report?.beaconComparison?.metricConversion, compared) } catch (e: any) { return fix(e.message, 'found-beacons') }
+  if (!worked) return yours('This survey is in metres. If the original co-ordinates were in Cape feet or roods, enter their list in Found Beacons Assessment: the Calculations then show the conversion.')
+  if (worked.differs.length) return fix(`The comparison does not use the converted figures of: ${few(worked.differs)}.`, 'found-beacons')
+  const text = joined(c, 'calculations').replace(/ {2,}/g, ' ')
+  const f = (v: number) => signedCoordinate(bankersRound(Math.abs(v), 2) * Math.sign(v), 2)
+  const rows = worked.lists.flatMap((l) => l.rows.map((r) => ({ r, l })))
+  const unprinted = rows.filter(({ r, l }) => !text.includes(`1 ${UNIT_NAME[l.unit].one} = ${l.factor} m`) && l.unit !== 'metre'
+    || !text.includes(`${r.name} ${f(r.y)} ${f(r.x)} ${f(r.yM)} ${f(r.xM)}`) || (!!l.carry && !text.includes(`${r.name} ${f(r.yC)} ${f(r.xC)}`))).map(({ r }) => r.name)
+  if (unprinted.length) return fix(`The Calculations do not show the conversion of: ${few(unprinted)}. Make the record again.`, 'survey-plan')
+  if (worked.missing.length) return yours(`The conversion is shown for ${rows.length} of ${compared.length} beacons. Not in the lists entered: ${few(worked.missing)}.`)
+  const factors = [...new Set(worked.lists.filter((l) => l.unit !== 'metre').map((l) => `1 ${UNIT_NAME[l.unit].one} = ${l.factor} m`))]
+  return pass(`Shown in the Calculations and recomputed for all ${rows.length} beacons${factors.length ? `: ${factors.join('; ')}` : ''}.`)
+}
+
 function areas(c: Facts): ChecklistResult {
   const text = joined(c, 'areas')
   const missing = c.lots.filter((p) => !new RegExp(`Stand/Erf: *${c.nameOf(p).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} *$`, 'mi').test(text)).map(c.nameOf)
@@ -482,7 +505,7 @@ const SECTION_A: [string, Check][] = [
     return bad.length ? fix(`Not described or not referenced as adopted: ${few(bad)}.`, 'csv-import') : pass(`${few(adopted.map((p) => p.name))}: described, and referenced to ${[...new Set(adopted.map((p) => rows.get(p.name)!.calcs))].join(', ')}.`)
   }],
   ['Conversions from local origins', (c) => c.steps?.['report-on-survey']?.report_data?.surveyBasis?.localSystem ? yours('The survey is based on a local system. The app does not check the conversion.') : na(`The survey is on Lo ${c.zone}°, not on a local system.`)],
-  ['Conversions to metric', (c) => c.parts.comparison.length ? yours('This survey is in metres. If the original co-ordinates were in feet, confirm their conversion.') : na('All figures of this survey are in metres.')],
+  ['Conversions to metric', conversions],
   ['Base reduction', GNSS('no base was measured')],
   ['Reduction of measured distances, transcription', GNSS('no distances were taped')],
   ['Error figure', GNSS('no triangulation')],

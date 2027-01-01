@@ -7,6 +7,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs'
 import { verifyPrinted, extractPdfPages, readPdf, mostProbableFigures, printedConnections, alignmentFindings, srNumberFindings } from './printVerify.js'
 import { beaconAlignment } from '../../../app-shared/beaconAlignment.js'
 import { recordFreshness } from '../../../app-shared/recordFreshness.js'
+import { METRES_PER } from '../../../app-shared/metricFactors.js'
 import { bankersRound } from './zim-geo.js'
 
 /**
@@ -70,6 +71,10 @@ export async function checkRecord({ query, schema, project, pdf, diagramsDir = n
   }
   collect(stepData['control-point-selection'])
   collect(stepData['site-calibration'])
+  // The Calculations' conversion to metric prints the old lists' figures as recorded and in metres.
+  for (const list of stepData['report-on-survey']?.report_data?.beaconComparison?.metricConversion?.lists ?? []) {
+    for (const p of list.points ?? []) for (const v of [p.y, p.x]) collect([v, bankersRound(v * (METRES_PER[list.unit] ?? 1), 2)])
+  }
   // The Calculations' most-probable-position page prints figures computed from the comparison (the carried
   // co-ordinates and the shift), worked out again here.
   extraFigures.push(...mostProbableFigures(text, comparison))

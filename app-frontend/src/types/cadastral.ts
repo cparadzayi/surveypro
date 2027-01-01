@@ -307,6 +307,9 @@ export interface BeaconComparisonConfig {
   
   /** Original survey S.R. Number */
   originalSRNumber?: string;
+
+  /** The old lists the original co-ordinates were converted from (utils/metricConversion.ts). */
+  metricConversion?: import('@/utils/metricConversion').MetricConversion;
   
   /** Tolerance threshold (meters) */
   toleranceThreshold: number; // e.g., 0.020 for urban, 0.200 for rural

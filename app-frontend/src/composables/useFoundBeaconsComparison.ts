@@ -62,7 +62,7 @@ export function buildFoundBeacons(
 export function buildComparisonConfig(
   points: StorePoint[],
   result: EngineResult | null,
-  opts: { method?: 'tabulation' | 'sketch' | 'both'; toleranceThreshold?: number; originalSRNumber?: string } = {},
+  opts: { method?: 'tabulation' | 'sketch' | 'both'; toleranceThreshold?: number; originalSRNumber?: string; metricConversion?: BeaconComparisonConfig['metricConversion'] } = {},
 ): BeaconComparisonConfig {
   const rejected = (result?.pts ?? []).filter((r) => r.finalStatus === 'REJECT').map((r) => r.name)
   const m = result?.method
@@ -112,6 +112,7 @@ export function buildComparisonConfig(
     conclusion,
     // The original survey(s), as typed ("10367, 70/94"); srReference prefixes "S.R." where it is printed.
     ...(opts.originalSRNumber?.trim() ? { originalSRNumber: opts.originalSRNumber.trim() } : {}),
+    ...(opts.metricConversion?.lists.length ? { metricConversion: opts.metricConversion } : {}),
     ...(result?.method ? { checkMethod: result.method } : {}),
     ...(result?.surveyClass ? { surveyClass: result.surveyClass } : {}),
     ...(result?.reduction ? { reduction: result.reduction } : {}),

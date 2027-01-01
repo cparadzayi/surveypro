@@ -32,6 +32,8 @@
       </p>
     </div>
 
+    <MetricConversionEntry :saved="existingConversion" :points="points" @change="conversion = $event" @apply="useConverted" />
+
     <!-- Shared comparison engine, embedded (no lite scaffold chrome) -->
     <CompareView embedded :project-id="projectId" />
 
@@ -67,6 +69,8 @@ import { useSurveyAdjustmentStore } from '../../../stores/surveyAdjustmentStore'
 import {
   buildFoundBeacons, buildComparisonConfig, toHistoricalRows, pointsFromExistingBeacons,
 } from '../../../composables/useFoundBeaconsComparison'
+import MetricConversionEntry from './MetricConversionEntry.vue'
+import type { MetricConversion } from '../../../utils/metricConversion'
 import CompareView from '../lite/compare/CompareView.vue'
 import { sampleRowsIn, sampleDataProblem } from '../../../utils/sampleBeacons'
 import { srReference } from '../../../utils/srNumber'
@@ -76,6 +80,8 @@ interface Props {
   existingBeacons?: FoundBeacon[]
   /** The original survey's S.R. number(s) saved with the comparison before (beaconComparison.originalSRNumber). */
   existingOriginalSr?: string
+  /** The old lists those co-ordinates were converted from, saved with the comparison before. */
+  existingConversion?: MetricConversion
   projectId?: number
 }
 const props = defineProps<Props>()
@@ -90,6 +96,17 @@ const { points, result } = storeToRefs(store)
 const saving = ref(false)
 const originalSr = ref(props.existingOriginalSr ?? '')
 const saveError = ref<string | null>(null)
+const conversion = ref<{ conversion: MetricConversion | null; error: string }>({ conversion: null, error: '' })
+
+/** Take the converted co-ordinates into the comparison, which is then worked out again. */
+function useConverted(rows: { name: string; y: number; x: number }[]) {
+  const by = new Map(rows.map((r) => [r.name, r]))
+  const ran = !!result.value
+  store.setPoints(points.value.map((p: any) => { const r = by.get(p.name); return { ...p, ...(r && { yH: r.y, xH: r.x }) } }))
+  if (ran) store.compute()
+  const sources = conversion.value.conversion?.lists.map((l) => l.source) ?? []
+  if (!originalSr.value.trim() && !sources.some((s) => /[,;]/.test(s))) originalSr.value = sources.join(', ')
+}
 const canSave = computed(() => !!result.value && points.value.length >= 3)
 
 // Reset the shared singleton store on entry so lite-tool state cannot bleed in:
@@ -118,13 +135,14 @@ onMounted(async () => {
 async function saveAssessment() {
   if (!canSave.value) return
   saveError.value = sampleDataProblem(points.value as any, 'The comparison')
+  if (!saveError.value && conversion.value.error) saveError.value = `Original co-ordinates in Cape feet or roods: ${conversion.value.error}`
   if (saveError.value) return
   saving.value = true
   try {
     const pts = points.value as any
     const res = result.value as any
     const beacons = buildFoundBeacons(pts, res)
-    const comparisonConfig = buildComparisonConfig(pts, res, { originalSRNumber: originalSr.value })
+    const comparisonConfig = buildComparisonConfig(pts, res, { originalSRNumber: originalSr.value, metricConversion: conversion.value.conversion ?? undefined })
 
     if (props.projectId) {
       try {

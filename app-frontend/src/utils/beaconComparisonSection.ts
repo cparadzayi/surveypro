@@ -11,6 +11,7 @@ import { roundComparisonRow, formatComparisonCoordinate, listCoordinate } from '
 import type { ReportOnSurveyData } from '../types/cadastral';
 import { srReference } from './srNumber';
 import { layoutComparisonSketch, drawComparisonSketch, comparisonSketchLegend } from './beaconComparisonSchematicDraw';
+import { checkConversion, type ConvertedList } from './metricConversion';
 import { formatDMS } from './surveyMath.js';
 import { formatSwing, formatDirectionWhole, printedSwingSec } from './dms';
 import { edgeCompliance } from './si727.js';
@@ -619,6 +620,12 @@ function renderBeaconComparisonSketch(
     cursor.margin, cursor.y,
   );
   cursor.y += cursor.lineHeight + 3;
+}
+
+/** The working from the old lists to the co-ordinates compared, for the Calculations; null when none is saved. */
+export function originalsToMetric(reportData: ReportOnSurveyData | null | undefined): ConvertedList[] | null {
+  const conversion = reportData?.beaconComparison?.metricConversion;
+  return conversion ? checkConversion(conversion, comparisonPoints(reportData!))?.lists ?? null : null;
 }
 
 /**

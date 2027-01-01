@@ -43,7 +43,7 @@ import {
   generateBeaconComparisonReportPDF,
   type BeaconComparisonReportOptions,
 } from './beaconComparisonReportGenerator'
-import { setAsideMostProbable } from './beaconComparisonSection'
+import { originalsToMetric, setAsideMostProbable } from './beaconComparisonSection'
 
 export interface TwoPassDocumentData {
   surveyPoints: SurveyPoint[]
@@ -385,7 +385,7 @@ export class TwoPassDocumentGenerator {
       fieldBookPageMap,
       data.connectingData || [],
       data.alignment || [],
-      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData) },
+      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData), conversion: originalsToMetric(data.reportData) },
     ) as CalculationsPart1Result
     
     // Extract page count and point page map from the generated PDF
@@ -607,7 +607,7 @@ export class TwoPassDocumentGenerator {
       fieldBookPageMap,
       data.connectingData || [],
       data.alignment || [],
-      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData) },
+      { loZone: data.loZone, mostProbable: setAsideMostProbable(data.reportData), conversion: originalsToMetric(data.reportData) },
     ) as any // Result is CalculationsPart1Result when measureOnly = false
     
     return result.pdf

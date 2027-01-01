@@ -52,6 +52,16 @@ it('reads a diagram\'s colour washes: what is painted, not a colour that is only
   expect((await readPdf(file, (text) => /^diagram/.test(text))).washes).toEqual([{ figure: 1, road: 2 }, { figure: 0, road: 0 }, null])
 })
 
+it('takes the conversion to metric, as recorded and in metres, as figures of the record', async () => {
+  const file = path.join(dir, 'conversion.pdf')
+  await pdf(file, ['CALCULATIONS', 'A10 +51921.48 +47112.37 +16347.77 +14833.59'])
+  const { checkRecord } = await import('../../utils/recordCheck.js')
+  const strange = async (step_data) => (await checkRecord({ query, project: { id: 1, workflow_state: { step_data } }, pdf: file })).findings.filter((f) => /5192|4711|1634|1483/.test(f.message)).length
+  const lists = [{ source: 'Plan', unit: 'foot', points: [{ name: 'A10', y: 51921.48, x: 47112.37 }] }]
+  expect(await strange({})).toBeGreaterThan(0)
+  expect(await strange({ 'report-on-survey': { report_data: { beaconComparison: { metricConversion: { lists } } } } })).toBe(0)
+})
+
 describe('GET /survey-projects/:id/record-check', () => {
   it('needs a signed-in user', async () => {
     const shut = buildApp(Fastify, { authenticate: rejectAll() })

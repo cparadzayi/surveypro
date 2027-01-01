@@ -5,9 +5,11 @@
  *  - "lo" frame   : Y positive WEST, X positive SOUTH (Gauss/Lo convention).
  *  - Local metric frame used internally is Lo-signed: (Y, X) = (-E, -N).
  */
+import { METRES_PER } from '../../../app-shared/metricFactors'
+
 export const CAPE = {
-  FOOT_M: 0.314855575,
-  ROOD_M: 3.7782669,            // 12 Cape feet
+  FOOT_M: METRES_PER.foot,
+  ROOD_M: METRES_PER.rood,            // 12 Cape feet
   SQFOOT_M2: 0.0991340332,
   SQROOD_M2: 14.2753008,
   MORGEN_M2: 8565.18047,
@@ -15,7 +17,7 @@ export const CAPE = {
 
 /** English (imperial) measures, from the same table of conversion factors (Conversion factors IMP, 2015-01-03). */
 export const ENGLISH = {
-  FOOT_M: 0.304799472,
+  FOOT_M: METRES_PER.englishFoot,
   SQFOOT_M2: 0.092902718,
   ACRE_M2: 4046.8424,
 } as const;

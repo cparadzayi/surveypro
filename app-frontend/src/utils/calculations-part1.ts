@@ -9,6 +9,8 @@ import { formatDateDDMMYYYY } from './dateFormat'
 import type { ConnectingDataRow } from '../views/modules/cadastral-standard/connections'
 import type { AlignmentResult } from '../../../app-shared/beaconAlignment'
 import type { MostProbableResult67 } from '../../../app-shared/coordinateComparison67'
+import { UNIT_NAME, type ConvertedList } from './metricConversion'
+import { srReference } from './srNumber'
 import { isLinePoint } from './beaconStatus'
 import { withStandWord } from '../../../app-shared/standSubject'
 import { bankersRound, formatSwing } from './dms'
@@ -20,6 +22,8 @@ export interface CalculationsExtras {
   loZone?: number | string | null
   /** The most probable position of each beacon the Beacon Comparison set aside (mostProbablePositions). */
   mostProbable?: MostProbableResult67 | null
+  /** The original co-ordinates of the compared beacons, from the old measure to metres (originalsToMetric). */
+  conversion?: ConvertedList[] | null
 }
 
 // Survey point interface for calculations
@@ -238,6 +242,8 @@ export class CalculationsPart1Generator {
       this.generateConnectingDataPages(pdf, connectingData);
       // SI 727 para (5): each new beacon on the parent boundary, with its displacement from the line.
       this.generateAlignmentPages(pdf, alignment);
+      // The original co-ordinates compared there: from Cape measure to metres.
+      this.generateConversionPages(pdf, extras.conversion ?? null);
       // Beacon Comparison: where each beacon set aside most probably stands, from the beacons adopted.
       this.generateMostProbablePages(pdf, extras.mostProbable ?? null);
 
@@ -1156,6 +1162,90 @@ export class CalculationsPart1Generator {
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(10);
       pdf.text(`System ${lo}${units}`, pdf.internal.pageSize.getWidth() / 2, baselineOf(i) ?? FIELD_BOOK_LAYOUT.titleY, { align: 'center' });
+    }
+  }
+
+  /**
+   * CONVERSION TO METRIC of the original co-ordinates the Beacon Comparison uses: the factor, each beacon's figures as
+   * the old survey records them and in metres, and, for a survey on an origin of its own, how it was brought onto the
+   * first survey's system through the beacons both hold.
+   */
+  private generateConversionPages(pdf: jsPDF, lists: ConvertedList[] | null): void {
+    const shown = (lists ?? []).filter((l) => l.rows.length);
+    if (!shown.length) return;
+    const left = this.options.marginLeft;
+    const width = pdf.internal.pageSize.getWidth() - left - this.options.marginRight;
+    const c2 = (v: number) => signedCoordinate(bankersRound(v, 2), 2);
+    let y = 0;
+    const newPage = (continued: boolean) => {
+      pdf.addPage();
+      this.addPageNumber(pdf, this.currentPage);
+      this.currentPage++;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(14);
+      pdf.text('CALCULATIONS', left, FIELD_BOOK_LAYOUT.titleY);
+      pdf.setFontSize(11);
+      pdf.text(`Conversion to metric of the original co-ordinates${continued ? ' (continued)' : ''}`, left, FIELD_BOOK_LAYOUT.titleY + 8);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      y = FIELD_BOOK_LAYOUT.titleY + 17;
+    };
+    const room = (h: number) => { if (y + h > 275) newPage(true); };
+    const say = (text: string) => {
+      const lines: string[] = pdf.splitTextToSize(text, width);
+      room(lines.length * 4.5);
+      for (const line of lines) { pdf.text(line, left, y); y += 4.5; }
+    };
+    const table = (heads: string[], at: number[], rows: string[][]) => {
+      const head = () => {
+        pdf.setFont('helvetica', 'bold');
+        heads.forEach((h, i) => pdf.text(h, left + at[i], y, i ? { align: 'right' } : undefined));
+        pdf.setDrawColor(180);
+        pdf.line(left, y + 1.5, left + width, y + 1.5);
+        pdf.setDrawColor(0);
+        pdf.setFont('helvetica', 'normal');
+        y += 6;
+      };
+      room(18);
+      head();
+      for (const r of rows) {
+        if (y + 5.5 > 275) { newPage(true); head(); }
+        r.forEach((t, i) => pdf.text(t, left + at[i], y, i ? { align: 'right' } : undefined));
+        y += 5.5;
+      }
+      y += 2;
+    };
+
+    newPage(false);
+    say('The original co-ordinates of the found beacons, used in the Beacon Comparison (SI 727 section 67(5)), are converted '
+      + "to metres with the Surveyor-General's conversion factors. Metres = recorded figure x factor, to 2 decimal places. "
+      + "The figures on this page are on the systems of the old surveys, not on the system of this survey.");
+    y += 3;
+    for (const l of shown) {
+      const unit = UNIT_NAME[l.unit];
+      const source = srReference(l.source);
+      room(32);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      for (const line of pdf.splitTextToSize(source, width)) { pdf.text(line, left, y); y += 5; }
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      say(l.unit === 'metre' ? 'Recorded in metres; no conversion is needed.' : `Recorded in ${unit.many}. 1 ${unit.one} = ${l.factor} m.`);
+      y += 3;
+      table(['Beacon', `Y (${unit.short})`, `X (${unit.short})`, 'Y (m)', 'X (m)'], [0, 62, 94, 130, 162],
+        l.rows.map((r) => [r.name, c2(r.y), c2(r.x), c2(r.yM), c2(r.xM)]));
+      if (l.carry) {
+        const first = srReference(lists![0].source);
+        say(`${source} is on an origin of its own. It is brought onto the system of ${first} through the beacons both surveys hold, `
+          + `by a turn and a shift with no change of scale. Swing ${formatSwing(l.carry.swingSec)}.`);
+        y += 3;
+        table(['Common beacon', 'Y (m)', 'X (m)', 'Y there (m)', 'X there (m)', 'dY', 'dX'], [0, 56, 79, 106, 133, 149, 165],
+          l.carry.common.map((k) => [k.here === k.there ? k.here : `${k.here} (there ${k.there})`, c2(k.yM), c2(k.xM), c2(k.yT), c2(k.xT), c2(k.dY), c2(k.dX)]));
+        say('dY and dX: what is left at each common beacon after the turn and the shift.');
+        y += 3;
+        table(['Beacon', 'Y compared (m)', 'X compared (m)'], [0, 62, 94], l.rows.map((r) => [r.name, c2(r.yC), c2(r.xC)]));
+      }
+      y += 4;
     }
   }
 

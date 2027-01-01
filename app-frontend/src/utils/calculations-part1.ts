@@ -218,6 +218,9 @@ export class CalculationsPart1Generator {
       this.calculationsPageLookup = {};
       this.lowTitlePages = new Set();
       
+      // First of all: the original co-ordinates from Cape measure to metres, because what follows uses the metres.
+      this.generateConversionPages(pdf, extras.conversion ?? null);
+
       // Add combined points table
   const lookupStore = useSurveyLookupStore();
   const fieldBookPageLookup = this.generateFieldBookPageLookup(surveyPoints, fieldBookPageMap);
@@ -242,8 +245,6 @@ export class CalculationsPart1Generator {
       this.generateConnectingDataPages(pdf, connectingData);
       // SI 727 para (5): each new beacon on the parent boundary, with its displacement from the line.
       this.generateAlignmentPages(pdf, alignment);
-      // The original co-ordinates compared there: from Cape measure to metres.
-      this.generateConversionPages(pdf, extras.conversion ?? null);
       // Beacon Comparison: where each beacon set aside most probably stands, from the beacons adopted.
       this.generateMostProbablePages(pdf, extras.mostProbable ?? null);
 

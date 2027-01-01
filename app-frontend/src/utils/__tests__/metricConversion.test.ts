@@ -57,6 +57,11 @@ it('the Calculations print the factor, every figure and how S.R. 3411 was brough
     [{ pointId: 'SD1', y: -85765.137, x: 2144017.161, status: 'P', description: '', surveyDate: '2026-01-01' }], info, 116, false, [], {}, undefined, [], [], extras)) as any
   const r = await run({ conversion: convertOriginals(umsungwe(), BEACONS) })
   expect(r.pageCount).toBe((await run({})).pageCount + 1)
+  // First in the Calculations, and the pages after it, which the Co-ordinate List cites, number on from it.
+  const order = Buffer.from(new Uint8Array(await r.pdf.arrayBuffer())).toString('latin1')
+  expect(order.indexOf('Conversion to metric')).toBeLessThan(order.indexOf('(SD1)'))
+  expect(r.calculationsPageLookup.SD1).toBe(117)
+  expect((await run({})).calculationsPageLookup.SD1).toBe(116)
   const text = Buffer.from(new Uint8Array(await r.pdf.arrayBuffer())).toString('latin1')
   for (const t of ['Conversion to metric of the original co-ordinates', '1 Cape foot = 0.314855575 m', '+763.70', '-476.54', '+240.46', '+16330.12', '+15346.67', 'S.R. 3411', 'not on the system of this survey', 'SW \\(there FY\\)']) expect(text).toContain(t)
 })

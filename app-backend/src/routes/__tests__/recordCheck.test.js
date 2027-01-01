@@ -17,6 +17,8 @@ jest.unstable_mockModule('../../utils/schemaAuth.js', () => ({
 }))
 const { buildApp, rejectAll } = await import('./helpers/buildApp.js')
 const { default: routes } = await import('../recordCheck.js')
+const { readPdf } = await import('../../utils/printVerify.js')
+const { FIGURE_GREEN, ROAD_COLOR } = await import('../../services/diagram/washColours.js')
 
 const pdf = (file, lines) => new Promise((resolve) => {
   const doc = new PDFDocument(); const parts = []
@@ -33,6 +35,22 @@ beforeAll(async () => {
 })
 afterAll(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }) })
 const get = (id, headers = {}) => app.inject({ url: `/survey-projects/${id}/record-check`, headers: { authorization: 'Bearer test', ...headers } })
+
+it('reads a diagram\'s colour washes: what is painted, not a colour that is only set', async () => {
+  const file = path.join(dir, 'wash.pdf')
+  const doc = new PDFDocument(); const parts = []
+  const done = new Promise((resolve) => doc.on('end', resolve))
+  doc.on('data', (b) => parts.push(b))
+  doc.text('diagram one')
+  doc.save().fillColor(FIGURE_GREEN).rect(50, 200, 90, 4).fill().restore()
+  doc.save().fillColor(ROAD_COLOR).fillOpacity(1).rect(50, 220, 90, 4).fill().rect(50, 240, 90, 4).fill().restore()
+  doc.rect(50, 260, 9, 9).fill()
+  doc.addPage().text('diagram two').fillColor(FIGURE_GREEN).fillColor('black').rect(50, 200, 9, 9).fill()
+  doc.addPage().text('another page').fillColor(FIGURE_GREEN).rect(50, 200, 9, 9).fill()
+  doc.end(); await done
+  writeFileSync(file, Buffer.concat(parts))
+  expect((await readPdf(file, (text) => /^diagram/.test(text))).washes).toEqual([{ figure: 1, road: 2 }, { figure: 0, road: 0 }, null])
+})
 
 describe('GET /survey-projects/:id/record-check', () => {
   it('needs a signed-in user', async () => {

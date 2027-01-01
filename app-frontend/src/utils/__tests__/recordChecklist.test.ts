@@ -57,6 +57,46 @@ describe('reading the printed record', () => {
   })
 })
 
+describe('what used to be left to the surveyor though the record shows it', () => {
+  const washed = (figure: number, road: number) => { const i = input(); i.check.washes = i.check.pages!.map((p) => (p === DIAGRAM ? { figure, road } : null)); return i }
+  const key = (label: RegExp) => checkRecordAgainstForm(input())!.sections.flatMap((s) => s.items).find((i) => label.test(i.label))!.key
+  const [WASH, ROADS, COMPARISON, PERMIT] = [/^Colour wash/, /^Roads colour washed/, /^Comparison of co-ordinates/, /^Planning approval/].map(key)
+
+  it('ticks the colour wash and the road colour where the diagrams are painted, and only there', () => {
+    expect(item(washed(1, 1), WASH).status).toBe('passed')
+    expect(item(washed(1, 1), ROADS).status).toBe('passed')
+    expect(item(washed(0, 1), WASH)).toMatchObject({ status: 'attention', step: 'survey-plan' })
+    expect(item(washed(1, 0), ROADS)).toMatchObject({ status: 'attention', step: 'survey-plan' })
+    expect([item(input(), WASH).status, item(input(), ROADS).status]).toEqual(['confirm', 'confirm']) // not read
+    const noRoad = washed(1, 0)
+    noRoad.steps['survey-plan'].sideAnnotations = { 1: noRoad.steps['survey-plan'].sideAnnotations[1].filter((a: any) => a !== road), 2: [road] }
+    noRoad.parcels.push({ id: 2, stand: 'REMAINDER', metadata: {} }) // a road on the remainder is on no diagram
+    expect(item(noRoad, ROADS).status).toBe('passed')
+  })
+
+  const compared = (verdict: string, names = ['SLA', 'SLB']) => {
+    const i = input({}, [FIELD, FIELD1, LIST, CALCS, `BEACON COMPARISON REPORT\n${verdict}`, 'BEACON COMPARISON SKETCH', AREA, REPORT, DIAGRAM, PLAN])
+    for (const p of i.check.points!.slice(0, 2)) p.status = 'F'
+    i.steps['beacon-comparison'] = { points: names.map((name) => ({ name })) }
+    return item(i, COMPARISON)
+  }
+  it('ticks the comparison that answers for every found beacon, a beacon set aside included', () => {
+    expect(compared('28 of 28 lines within the limit; no beacon set aside.')).toMatchObject({ status: 'passed', text: expect.stringContaining('with the sketch') })
+    expect(compared('26 of 28 lines within the limit; set aside: SLB.').status).toBe('passed')
+    expect(compared('26 of 28 lines within the limit; no beacon set aside.').status).toBe('confirm')
+    expect(compared('26 of 28 lines within the limit; the failing lines run through the network, so no single beacon can be set aside.').status).toBe('confirm')
+    expect(compared('25 of 28 lines within the limit; set aside: SLB.\nThe line SLA - X exceeds para 7(5), but the lines alone do not\nshow which beacon moved; this is').status).toBe('confirm')
+    expect(compared('28 of 28 lines within the limit; no beacon set aside.', ['SLA'])).toMatchObject({ status: 'confirm', text: expect.stringContaining('not compared: SLB') })
+  })
+
+  it('ticks the permit that is held and in time, and says what is missing otherwise', () => {
+    const late = (level: 'note' | 'differs', text: string) => input({ permit: [{ key: 'k', level, topic: 'Lodging deadline', text }] as any })
+    expect(item(late('note', 'Lodge by 18 November 2027, 321 days from today.'), PERMIT)).toMatchObject({ status: 'passed', text: expect.stringContaining('18 November 2027') })
+    expect(item(late('differs', 'The time to lodge ended.'), PERMIT).status).toBe('attention')
+    expect(item(input(), PERMIT)).toMatchObject({ status: 'confirm', text: expect.stringContaining('months allowed') })
+  })
+})
+
 describe('the checklist', () => {
   it('has no form without a record', () => {
     expect(checkRecordAgainstForm(input({ check: { record: null } }))).toBeNull()

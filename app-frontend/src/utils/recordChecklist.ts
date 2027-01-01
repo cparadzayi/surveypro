@@ -38,6 +38,8 @@ export interface PrintFinding { level: 'error' | 'warning'; code: string; messag
 export interface RecordCheck {
   record: { name: string; mtimeMs: number } | null
   pages?: string[]
+  /** For each page, how many areas of a diagram are painted in the figure's and in the road's colour; null on other pages. */
+  washes?: ({ figure: number; road: number } | null)[]
   points?: CheckedPoint[]
   findings?: PrintFinding[]
   alignment?: { beacon: string; band: string }[]
@@ -166,13 +168,14 @@ function gather(input: ChecklistInput) {
   const notes = Object.values(steps?.['survey-plan']?.sideAnnotations ?? {}).flat() as any[]
   const curved = steps?.['report-on-survey']?.report_data?.curvilinearBoundaries?.applicable
   const river = notes.some((n) => /\b(river|stream|spruit)\b/i.test(String(n?.label ?? '')))
+  const washOf = new Map(pages.map((text, i) => [text, check.washes?.[i] ?? null]))
   const servitudes: any[] = Array.isArray(steps?.servitudes?.servitudes) ? steps.servitudes.servitudes : []
   return {
     ...input, pages, points, parts, byName, zone, ringOf, nameOf, lots, own, notes, servitudes, river,
     curved: curved === true,
     findings: check.findings ?? [],
     rows: listRows(parts.list),
-    diagrams: parts.diagrams.map(readDiagram),
+    diagrams: parts.diagrams.map((text) => ({ ...readDiagram(text), wash: washOf.get(text) ?? null })),
     connections: check.connections ?? [],
     alignment: check.alignment ?? [],
     gnss: !!steps?.['site-calibration']?.site_calibration
@@ -257,7 +260,28 @@ function roads(c: Facts, coloured = false): ChecklistResult {
     return fix([unnamed.length && `Road without a name: ${few(unnamed)}.`, noWidth.length && `Road without a width: ${few(noWidth)}.`].filter(Boolean).join(' '), 'servitudes')
   }
   const names = [...new Set(roadSides(c).map((n: any) => `${n.label} ${n.widthM} m`))]
-  return coloured ? yours(`Named, with widths: ${few(names)}. Check the colour wash on the print.`) : pass(`Named, with widths: ${few(names)}.`)
+  const named = `Named, with widths: ${few(names)}.`
+  if (!coloured) return pass(named)
+  // A diagram is its parcel's by its corners; the remainder's and the road parcel's sides are on no diagram.
+  const onRoad = c.diagrams.map((d) => {
+    const corners = new Set(d.letters.map((l) => l.name))
+    const lot = c.lots.find((p) => corners.size > 0 && new Set(c.ringOf(p)).size === corners.size && c.ringOf(p).every((n) => corners.has(n)))
+    const road = lot && (c.steps?.['survey-plan']?.sideAnnotations?.[lot.id] ?? []).some((a: any) => a?.role === 'road')
+    return { d, known: !!lot && !!d.wash, road }
+  })
+  const bare = onRoad.filter((o) => o.road && o.d.wash && !o.d.wash.road).map((o) => o.d.land || 'a diagram')
+  if (bare.length) return fix(`No road colour is on: ${few(bare, 4)}. Make the record again.`, 'survey-plan')
+  if (!onRoad.length || onRoad.some((o) => !o.known)) return yours(`${named} Check the colour wash on the print.`)
+  const washed = onRoad.filter((o) => o.road).length
+  return washed ? pass(`${named} The road colour is on ${washed === 1 ? 'the diagram' : `all ${washed} diagrams`} with a side on a road.`) : pass(`${named} No diagram has a side on a road.`)
+}
+
+/** The band of colour along the inside of the figure, as painted in the record. */
+function colourWash(c: Facts): ChecklistResult {
+  const bare = perDiagram(c, (d) => d.wash && !d.wash.figure ? ['no colour along its boundary'] : [])
+  if (bare.length) return fix(`${few(bare, 4)}. Make the record again.`, 'survey-plan')
+  if (!c.diagrams.length || c.diagrams.some((d) => !d.wash)) return yours('Check the colour wash on the print.')
+  return pass(`The figure is washed in colour along its boundary on ${all(c)}.`)
 }
 
 function inOrder(names: string[]): string | null {
@@ -325,7 +349,7 @@ function sideMisfits(d: DiagramPage): string[] {
 }
 
 /** Diagrams for which `wrong` finds something, as "1343: ...". */
-const perDiagram = (c: Facts, wrong: (d: DiagramPage) => string[]) => c.diagrams.flatMap((d) => {
+const perDiagram = (c: Facts, wrong: (d: Facts['diagrams'][number]) => string[]) => c.diagrams.flatMap((d) => {
   const w = wrong(d)
   return w.length ? [`${d.land || 'a diagram'}: ${few(w, 5)}`] : []
 })
@@ -354,9 +378,12 @@ function comparison(c: Facts): ChecklistResult {
   const saved = new Set((c.steps?.['beacon-comparison']?.points ?? []).map((p: any) => p?.name))
   const left = foundHere.filter((n) => !saved.has(n))
   const but = left.length ? ` Found but not compared: ${few(left)}.` : ''
-  if (outside === null) return yours(`The comparison is in the record; read its conclusion.${but}`)
-  if (outside || left.length) return yours(`${verdict![0]}${but} Satisfy yourself of the reason.`)
-  return pass(`${verdict![0]} All ${foundHere.length} found beacons are compared.`)
+  // What the item asks is that the comparison is there and answers for every found beacon. A beacon set aside is an
+  // answer; lines outside the limit that no beacon accounts for are a question left to the surveyor.
+  const answered = !outside || (/set aside: /.test(verdict![0]) && !/do not show which beacon moved/.test(text.replace(/\s+/g, ' ')))
+  if (left.length || !answered) return yours(`${verdict?.[0] ?? 'The comparison is in the record.'}${but}${answered ? '' : ' The lines outside the limit are for you to decide.'}`)
+  const sketch = /BEACON COMPARISON SKETCH/.test(text) ? ', with the sketch' : ''
+  return pass(`In the record${sketch}: all ${foundHere.length} found beacons are compared. ${verdict?.[0] ?? 'Its conclusion is printed with it.'}`)
 }
 
 function areas(c: Facts): ChecklistResult {
@@ -373,7 +400,9 @@ function lodgedPermit(c: Facts): ChecklistResult {
   if (!held.length) return fix("No permit or instruction is in the project's folder. Upload it in Project Setup.", 'project-setup')
   const late = c.permit?.find((f) => f.topic === 'Lodging deadline' && !f.settled)
   if (late?.level === 'differs') return fix(late.text, 'project-setup')
-  return yours(`Held: ${few(held.map((f) => f.name), 3)}. ${late?.text ?? 'Confirm that it is still in force.'}`)
+  const files = `Held: ${few(held.map((f) => f.name), 3)}.`
+  if (late?.level === 'note') return pass(`${files} Still in force. ${late.text}`)
+  return yours(`${files} ${late?.text ?? "The permit's date and the months allowed to lodge are not in Project Setup's permit check, so confirm that it is still in force."}`)
 }
 
 function alignment(c: Facts): ChecklistResult {
@@ -561,7 +590,7 @@ const SECTION_C: [string, Check][] = [
   }],
   ['Plot of curvilinear boundary', (c) => curves(c, 'the plot')],
   ['River name and flow', (c) => curves(c, 'the river name and flow')],
-  ['Colour wash', () => yours('Check the colour wash on the print.')],
+  ['Colour wash', colourWash],
   ['Roads colour washed, named and width given', (c) => roads(c, true)],
   ['Topography, if any on the working plan or General Plan', () => yours('The app records no topography. Add any that matters.')],
   ['Size of figure if over 650 mm squared', (c) => {

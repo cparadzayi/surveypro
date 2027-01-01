@@ -4,7 +4,7 @@
  */
 import path from 'node:path'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { verifyPrinted, extractPdfPages, mostProbableFigures, printedConnections, alignmentFindings, srNumberFindings } from './printVerify.js'
+import { verifyPrinted, extractPdfPages, readPdf, mostProbableFigures, printedConnections, alignmentFindings, srNumberFindings } from './printVerify.js'
 import { beaconAlignment } from '../../../app-shared/beaconAlignment.js'
 import { recordFreshness } from '../../../app-shared/recordFreshness.js'
 import { bankersRound } from './zim-geo.js'
@@ -58,7 +58,7 @@ export async function checkRecord({ query, schema, project, pdf, diagramsDir = n
     [project.id],
   ).catch(() => ({ rows: [] }))).rows
 
-  const pages = await extractPdfPages(pdf)
+  const { pages, washes } = await readPdf(pdf, (text) => /DEDUCTIONS FROM THIS DIAGRAM/.test(text))
   const text = pages.join('\n')
   // The trig list and the site calibration print their own figures: take every number of 10 000 or more in those
   // steps (the control selection and the calibration pairs) as legitimate.
@@ -114,5 +114,5 @@ export async function checkRecord({ query, schema, project, pdf, diagramsDir = n
       }) })
     }
   }
-  return { points, pages, findings, alignment, connections, comparisonNames, diagrams }
+  return { points, pages, washes, findings, alignment, connections, comparisonNames, diagrams }
 }

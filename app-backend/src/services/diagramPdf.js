@@ -34,15 +34,14 @@ import { buildBeaconDescription } from './diagram/beaconDescription.js'
 import { formatSI } from './diagram/numberFormat.js'
 import { resolveLoSystem } from '../../../app-shared/block-definitions.js'
 import { parentOrPart } from '../../../app-shared/abutters.js'
+import { FIGURE_GREEN, ROAD_COLOR } from './diagram/washColours.js'
 import { scaleBarLayout, scaleBarFrame } from '../../../app-shared/scaleBar.js'
 
 // SI 727 figure styling.
 const PT_PER_MM = 72 / 25.4
-const FIGURE_GREEN = '#5EE481'                 // inner-border band: the template's hatch colour, RGB 94,228,129 (lot 1 CORR.dwg)
 const INNER_BAND_PT = 1.3 * PT_PER_MM          // ≈ 3.69 pt (~1.3 mm), page-relative band width
 // Adjoining features (SI 727): roads orange, servitudes blue, contiguous dashed.
-// The road colour is the surveyor's template hatch colour, RGB 255,173,92 (lot 1 CORR.dwg).
-const ROAD_COLOR = '#FFAD5C'
+// The colours of the figure's band and of a road are in diagram/washColours.js.
 const SERVITUDE_BLUE = '#1F6FB2'
 const ROAD_STRIP_PT = 1.3 * PT_PER_MM          // nominal, like the inner band
 /** A road's or servitude's name is set at this fraction of the lettering size: a little smaller, so the name fits

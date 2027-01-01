@@ -9,6 +9,7 @@
  *
  * Findings are { level: 'error' | 'warning', code, message }. An error means the document must not be printed.
  */
+import { FIGURE_GREEN, ROAD_COLOR } from '../services/diagram/washColours.js'
 import { bankersRound } from './zim-geo.js'
 import { describeAlignment } from '../../../app-shared/beaconAlignment.js'
 import { sideBearing } from '../../../app-shared/straightLine.js'
@@ -318,15 +319,46 @@ export async function extractPdfText(path) {
 }
 
 export async function extractPdfPages(path) {
+  return (await readPdf(path)).pages
+}
+
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join()
+
+/** How often a page paints an area in the figure's band colour and in the road colour (diagram/washColours.js). */
+async function washOf(page, OPS) {
+  const { fnArray, argsArray } = await page.getOperatorList()
+  const wash = { figure: 0, road: 0 }
+  const fills = new Set([OPS.fill, OPS.eoFill, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke])
+  const kept = []
+  let colour = ''
+  fnArray.forEach((fn, i) => {
+    if (fn === OPS.save) kept.push(colour)
+    else if (fn === OPS.restore) colour = kept.pop() ?? ''
+    else if (fn === OPS.setFillRGBColor) colour = Array.from(argsArray[i]).join()
+    else if (fills.has(fn)) {
+      if (colour === rgb(FIGURE_GREEN)) wash.figure++
+      else if (colour === rgb(ROAD_COLOR)) wash.road++
+    }
+  })
+  return wash
+}
+
+/**
+ * The pages' text, without the submitted papers', and for a page `washOn` accepts by its text its colour washes
+ * (null for the others).
+ */
+export async function readPdf(path, washOn = () => false) {
   const { readFileSync } = await import('node:fs')
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
   const data = new Uint8Array(readFileSync(path))
   const doc = await pdfjs.getDocument({ data, useSystemFonts: true, verbosity: 0 }).promise
   const pages = []
+  const washes = []
   const skip = submittedPages((await doc.getMetadata().catch(() => null))?.info?.Keywords)
   for (let n = 1; n <= doc.numPages; n++) {
     if (skip && n >= skip.from && n <= skip.to) continue
-    const content = await (await doc.getPage(n)).getTextContent()
+    const page = await doc.getPage(n)
+    const content = await page.getTextContent()
     const rows = new Map()
     for (const it of content.items) {
       if (!('str' in it) || !it.str.trim()) continue
@@ -335,8 +367,9 @@ export async function extractPdfPages(path) {
     }
     const lines = [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, r]) => r.sort((a, b) => a.x - b.x).map((i) => i.s).join('  '))
     pages.push(lines.join('\n'))
+    washes.push(washOn(pages[pages.length - 1]) ? await washOf(page, pdfjs.OPS) : null)
   }
-  return pages
+  return { pages, washes }
 }
 
 /**

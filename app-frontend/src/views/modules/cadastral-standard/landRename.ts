@@ -27,13 +27,15 @@ export function landChangeOf(stepData: any): LandChange | null {
 }
 
 /**
- * The latest thing that put the documents out of date: the land renamed, or details corrected on the record checklist
- * (`step_data['survey-plan'].corrected_at`, services/recordCorrections.ts). Both are made good the same way.
+ * The latest thing that put the documents out of date: the land renamed, details corrected on the record checklist
+ * (`step_data['survey-plan'].corrected_at`, services/recordCorrections.ts), or a detail they print saved from any screen
+ * (`details_changed_at`, stamped by the server: app-backend/src/utils/printedDetails.js). All are made good the same way.
  */
 export function documentsChangeOf(stepData: any): LandChange | null {
   const land = landChangeOf(stepData)
-  const corrected = Date.parse(stepData?.['survey-plan']?.corrected_at ?? '')
-  if (!Number.isFinite(corrected) || (land && land.at >= corrected)) return land
+  const times = [stepData?.['survey-plan']?.corrected_at, stepData?.['project-setup']?.details_changed_at].map((t) => Date.parse(t ?? '')).filter(Number.isFinite)
+  const corrected = Math.max(...times)
+  if (!times.length || (land && land.at >= corrected)) return land
   return { at: corrected, land: String(stepData?.['project-setup']?.survey_of ?? ''), corrected: true }
 }
 
@@ -81,3 +83,5 @@ export function otherOutdatedPlans(files: ManifestEntry[], at: number): string[]
 const tried = new Set<string>()
 export const triedAlready = (projectId: unknown, change: LandChange) => tried.has(`${projectId}@${change.at}`)
 export const markTried = (projectId: unknown, change: LandChange) => { tried.add(`${projectId}@${change.at}`) }
+/** The surveyor left the screen before it was done: the next visit tries again. */
+export const unmarkTried = (projectId: unknown, change: LandChange) => { tried.delete(`${projectId}@${change.at}`) }

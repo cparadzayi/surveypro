@@ -496,7 +496,7 @@ import { composeCertificateSurveyOf } from '@/data/dsgCertificatePatterns'
 import { isLinePoint, pointStatusOrDefault } from '@/utils/beaconStatus'
 import { recordFreshness } from '@/utils/recordFreshness'
 import { buildDSGCertificateBlob } from '@/composables/useDSGCertificate'
-import { certificateBeforeRename, documentsChangeOf, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, type LandChange } from './landRename'
+import { certificateBeforeRename, documentsChangeOf, landChangeOf, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, sameLand, triedAlready, unmarkTried, type LandChange } from './landRename'
 import { bringReportUpToPermit, permitRecordWarnings } from '@/services/permitCheck'
 import { registryNames, keepRegistered } from '@/utils/pointReconcile'
 import { listAdoptedBeacons, listOwnSrNumbers, calibrationSourceSr } from '@/services/adoptedBeacons'
@@ -5224,16 +5224,25 @@ async function pendingLandChange(): Promise<LandChange | null> {
  * copies, whose file names carry the old name, go to `superseded` beside them. The record brings the DSG Certificate
  * up to date itself. Nothing old is moved until its replacement is saved.
  */
-/** The working plan is being made again by the app: a saved copy of the same name is moved aside, without asking. */
+/**
+ * The documents are being made again by the app, in place of ones already made: it does not stop to ask. A saved working
+ * plan of the same name is moved aside, and what "Generate anyway?" would have asked about is listed when it is done.
+ */
 let remaking = false
+let leftOpen: string[] = []
 
 async function remakeForNewLandName(change: LandChange) {
   const workingDirectory = (props.projectInfo as any).workingDirectory
   markTried(props.projectId, change)
   notify({ kind: 'info', title: 'Bringing the documents up to date', message: change.corrected ? 'The Complete Survey Record is being made again with the details you saved.' : `The land is now "${change.land}". The Complete Survey Record is being made again under that name.` })
   await loadSideAnnotations()
-  if (await generateComprehensivePDF() !== true) {
-    if (!viewGone) notifyWarning(change.corrected ? 'The saved Complete Survey Record does not have the details you saved. Generate it again before lodging.' : 'The saved Complete Survey Record still names the land as before. Generate it again before lodging.', { title: 'Record not made again', sticky: true })
+  let made: true | void
+  leftOpen = []
+  remaking = true
+  try { made = await generateComprehensivePDF() } finally { remaking = false }
+  if (made !== true) {
+    if (viewGone) unmarkTried(props.projectId, change)
+    else notifyWarning(change.corrected ? 'The saved Complete Survey Record does not have the details you saved. Generate it again before lodging.' : 'The saved Complete Survey Record still names the land as before. Generate it again before lodging.', { title: 'Record not made again', sticky: true })
     return
   }
   const details: string[] = []
@@ -5271,7 +5280,9 @@ async function remakeForNewLandName(change: LandChange) {
   }
   const others = otherOutdatedPlans(files, change.at)
   if (others.length) details.push(`Generate again before lodging, made before the change: ${others.join(', ')}`)
-  notifySuccess(change.corrected ? 'The Complete Survey Record now has the details you saved. The record checklist shows what is left.' : `The documents now name the land "${change.land}".`, { title: 'Documents brought up to date', details, sticky: true })
+  details.unshift(...leftOpen)
+  const toDo = leftOpen.length ? ' See to the points listed here before lodging.' : ''
+  notifySuccess((change.corrected ? 'The Complete Survey Record now has the details you saved. The record checklist shows what is left.' : `The documents now name the land "${change.land}".`) + toDo, { title: 'Documents brought up to date', details, sticky: true })
 }
 
 async function generatePlanDocuments() {
@@ -5827,7 +5838,8 @@ async function generateComprehensivePDF(): Promise<true | void> {
       // Warning wording is assembled by one tested helper so both record generators
       // say exactly the same thing. See lodgementDocuments.buildLodgementWarnings.
       const warnings = [...buildLodgementWarnings(missingDocs, verification, unknownSheetPlans), ...enclosureWarnings(collected.problems), ...await permitRecordWarnings(props.projectId)]
-      if (warnings.length) {
+      if (remaking) leftOpen = warnings
+      else if (warnings.length) {
         const proceed = await confirmDialog({ title: 'Generate anyway?', message: warnings.join('\n\n'), confirmLabel: 'Generate anyway' })
         if (!proceed) {
           console.log('[ComprehensivePDF] Generation cancelled by user (document check)')

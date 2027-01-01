@@ -42,6 +42,9 @@ describe('reading the printed record', () => {
   it('reads a wrapped description and the sections of the list', () => {
     const rows = listRows(['FOUND BEACONS\n103  RM16  -85 623.73  +2 144 100.56  12mm iron peg in concrete  F  E2\n(Reference Mark)\nPLACED BEACONS\n103  SD1  -85 765.14  +2 144 017.16  peg  P  E2'])
     expect(rows.map((r) => [r.name, r.section, r.description])).toEqual([['RM16', 0, '12mm iron peg in concrete (Reference Mark)'], ['SD1', 1, 'peg']])
+    // as Masunungure's 1D is read back; the next page's heading is no part of it
+    const wrapped = listRows(['PLACED BEACONS\n104  1D  -91 437.75  +2 148 908.14  12mm iron peg in concreted  P  E2\ncairn\n104  2A  -91 484.90  +2 148 832.94  peg  P  E2', '105\nCO-ORDINATE LIST  S.R. No. .... / 2026\nStations  Metres'])
+    expect(wrapped.map((r) => r.description)).toEqual(['12mm iron peg in concreted cairn', 'peg'])
   })
   it('reads a diagram, its scale apart from the figures beside it', () => {
     const d = readDiagram(DIAGRAM.replace('Scale 1 : 4000', 'Scale 1 : 500  1297  134'))

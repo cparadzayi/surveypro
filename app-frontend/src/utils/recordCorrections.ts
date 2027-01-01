@@ -30,6 +30,12 @@ export interface RoadGap {
   knownName?: Known
   knownWidth?: Known
 }
+/** The deed entered for the parent diagram is the permit's, i.e. the owners' own: the searches may say otherwise. */
+export function deedIsPermits(deed: unknown, permitDeed: unknown): boolean {
+  const s = (v: unknown) => String(v ?? '').replace(/\s+/g, '')
+  return !!s(deed) && s(deed) === s(permitDeed)
+}
+
 export interface RecordGaps { numbers: NumberGap[]; roads: RoadGap[] }
 
 const said = (v: unknown) => String(v ?? '').trim()

@@ -41,7 +41,7 @@
 
       <RecordCorrections v-if="remake || gaps.numbers.length || gaps.roads.length" :key="`${projectId}-${loadedAt}`"
         :project-id="projectId!" :gaps="gaps" :remake="remake"
-        :land="result.project?.designation || ''" :working-directory="result.project?.working_directory || ''" :deed-now="result.project?.deed_of_transfer_no || ''" @saved="corrected" />
+        :land="result.project?.designation || ''" :working-directory="result.project?.working_directory || ''" :deed-now="result.project?.deed_of_transfer_no || ''" :check-deed="deedIsPermits(result.project?.deed_of_transfer_no, result.steps?.permit?.deedNo)" @saved="corrected" />
 
       <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Show">
         <button v-for="f in filters" :key="f.id" type="button" class="chip" :class="{ on: show === f.id }" :aria-pressed="show === f.id" @click="show = f.id">
@@ -78,7 +78,7 @@ import { loadRecordChecklist, type ProjectChecklist } from '@/services/recordChe
 import { useProjectSelectionStore } from '@/stores/projectSelection'
 import { getStepByDbKey } from '@/config/cadastralWorkflow'
 import { tally, type ChecklistStatus } from '@/utils/recordChecklist'
-import { findRecordGaps } from '@/utils/recordCorrections'
+import { deedIsPermits, findRecordGaps } from '@/utils/recordCorrections'
 import RecordCorrections from './RecordCorrections.vue'
 
 const LOOK: Record<ChecklistStatus, { label: string; mark: string; tone: string }> = {

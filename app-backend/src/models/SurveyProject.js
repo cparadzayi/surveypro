@@ -1,3 +1,4 @@
+import { changedDetails } from '../utils/printedDetails.js'
 import db from '../config/db.js'
 import { attachControlPoints } from '../utils/projectControlPoints.js'
 
@@ -197,6 +198,7 @@ class SurveyProject {
       // Update project if there are fields to update
       let project
       if (fields.length > 0) {
+        const before = (await client.query('SELECT * FROM survey_projects WHERE id = $1 FOR UPDATE', [id])).rows[0]
         values.push(id)
         const query = `
           UPDATE survey_projects 
@@ -206,6 +208,18 @@ class SurveyProject {
         `
         const result = await client.query(query, values)
         project = result.rows[0]
+        // A detail the documents print was changed: they are made again (utils/printedDetails.js). A project whose setup
+        // was never completed has no documents, and nothing to stamp.
+        if (project && changedDetails(before, project).length) {
+          const stamped = await client.query(
+            `UPDATE survey_projects
+                SET workflow_state = jsonb_set(workflow_state::jsonb, '{step_data,project-setup,details_changed_at}', to_jsonb($1::text))
+              WHERE id = $2 AND workflow_state::jsonb #> '{step_data,project-setup}' IS NOT NULL
+              RETURNING *`,
+            [new Date().toISOString(), id]
+          )
+          project = stamped.rows[0] ?? project
+        }
       } else {
         // Just fetch the project if only updating control points
         const result = await client.query('SELECT * FROM survey_projects WHERE id = $1', [id])

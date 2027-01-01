@@ -1433,7 +1433,7 @@ import CoordinateListView from './CoordinateListView.vue';
 import QGISExportView from './QGISExportView.vue';
 import MapLibreAreaView from './MapLibreAreaView.vue';
 import SurveyPlanViewNew from './SurveyPlanViewNew.vue';
-import { landRenamed, recordIsDue } from './landRename';
+import { documentsChangeOf, landRenamed, recordIsDue, triedAlready } from './landRename';
 import ReportOnSurveyView from './ReportOnSurveyView.vue';
 import DSGCertificateView from './DSGCertificateView.vue';
 import ServitudesView from './ServitudesView.vue';
@@ -2408,9 +2408,10 @@ async function handleProjectSetupComplete(setupData: {
       // Reload projects to get updated data
       await fetchSurveyProjects();
       console.log('[Workflow] ✅ Projects reloaded with updated data');
-      if (renamed && setupData.workingDirectory) {
-        const { files } = await getOutputManifest(setupData.workingDirectory);
-        remakeRecord = recordIsDue(files, { at: Date.now(), land: setupData.surveyOf });
+      // A detail the documents print was changed, here or before: the record is made again with it.
+      const change = documentsChangeOf((await api.get(`/survey-projects/${selectedProjectId.value}/workflow`)).data?.workflow_state?.step_data);
+      if (change && setupData.workingDirectory && !triedAlready(selectedProjectId.value, change)) {
+        remakeRecord = recordIsDue((await getOutputManifest(setupData.workingDirectory)).files, change);
       }
     } catch (error) {
       console.error('[Workflow] ❌ Failed to save project setup:', error);
@@ -2424,8 +2425,8 @@ async function handleProjectSetupComplete(setupData: {
   // Saved: the setup is no longer unsaved input.
   markSaved('project-setup');
 
-  // Move to next step (CSV Import - skip control point selection), or, where the land was renamed after a record
-  // was made, to the Survey Plan, which makes the record again.
+  // Move to next step (CSV Import - skip control point selection), or, where the land was renamed or another printed
+  // detail changed after a record was made, to the Survey Plan, which makes the record again.
   workflowState.currentStep = remakeRecord ? 'survey-plan' : 'csv-import';
   
   console.log('✅ Project setup complete. Ready to import CSV data.');

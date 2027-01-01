@@ -11,6 +11,7 @@ const permit = vi.hoisted(() => ({ loadPermitCheck: vi.fn(), savePermit: vi.fn()
 vi.mock('../../../../services/permitCheck', () => permit)
 import RecordCorrections from '../RecordCorrections.vue'
 import { documentsChangeOf } from '../landRename'
+import { deedIsPermits } from '../../../../utils/recordCorrections'
 import { blankPermit } from '../../../../utils/permitCheck'
 
 const gaps = {
@@ -98,6 +99,15 @@ describe('the corrections on the record checklist', () => {
     await submit()
     expect(api.put).toHaveBeenCalledWith('/survey-projects/5', { deedOfTransferNo: '1174/48' })
     expect(permit.savePermit.mock.calls[0][1].settled).toEqual(['kept', 'Title deed|0382/2026|1174/48'])
+  })
+
+  it('checks a deed that is the permit\'s own though no number is missing', async () => {
+    searches.readSearches.mockResolvedValue(search)
+    open({ workingDirectory: 'wd', deedNow: '0382/2026', checkDeed: true, remake: true, gaps: { roads: [], numbers: [] } })
+    await settle()
+    expect(host.textContent).toContain('Use 1174/48')
+    expect(deedIsPermits('0382/2026 ', '0382/2026')).toBe(true)
+    expect(deedIsPermits('', '')).toBe(false)
   })
 
   it('fills an empty deed box from the search, but never one the surveyor typed in', async () => {

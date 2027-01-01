@@ -84,13 +84,16 @@ export function listRows(pages: string[]): ListRow[] {
   const rows: ListRow[] = []
   let heading = ''
   let section = -1
+  let inRow = false
   for (const line of pages.flatMap((p) => p.split('\n'))) {
     const m = LIST_ROW.exec(line.trim())
+    const carriedOn: boolean = inRow && !m && /[a-z]/.test(line) && !line.trim().includes('  ')
+    inRow = !!m || carriedOn
     if (m) rows.push({ calcs: m[1] ?? '', name: m[2], y: figure(m[3]), x: figure(m[4]), description: (m[5] ?? '').split('  ')[0], rest: m[5] ?? '', section: Math.max(section, 0) })
     // A section carried onto the next page repeats its heading, if it is printed at all.
     else if (/^[A-Z][A-Z/. ]*(BEACONS|STATIONS|POINTS|MARKS|O\.C\.Ps?)[A-Z/. ()]*$/.test(line.trim()) && line.trim() !== heading) { heading = line.trim(); section++ }
-    // A long description is carried on in brackets on the line below its row.
-    else if (/^\(.*\)$/.test(line.trim()) && rows.length) rows[rows.length - 1].description += ` ${line.trim()}`
+    // A long description is carried on below its row, in brackets or not ("12mm iron peg in concreted / cairn").
+    else if (carriedOn) rows[rows.length - 1].description += ` ${line.trim()}`
   }
   return rows
 }

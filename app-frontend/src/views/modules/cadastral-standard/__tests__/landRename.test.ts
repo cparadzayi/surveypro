@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { certificateBeforeRename, landChangeOf, landRenamed, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, triedAlready } from '../landRename'
+import { certificateBeforeRename, documentsChangeOf, landChangeOf, landRenamed, markTried, otherOutdatedPlans, outdatedRecords, outdatedWorkingPlans, recordIsDue, triedAlready } from '../landRename'
 
 const at = Date.parse('2026-12-31T10:00:00Z')
 const change = { at, land: 'Subdivision C of Lot 4 of the Umsungwe Block' }
@@ -16,6 +16,14 @@ describe('landRename', () => {
   it('reads the change stamped at the setup', () => {
     expect(landChangeOf({ 'project-setup': { land_changed_at: '2026-12-31T10:00:00Z', survey_of: change.land } })).toEqual(change)
     expect(landChangeOf({ 'project-setup': { survey_of: 'x' } })).toBeNull()
+  })
+
+  it('takes a printed detail saved from any screen as a change, the latest one counting', () => {
+    const steps = (setup: object, corrected_at?: string) => ({ 'project-setup': { survey_of: change.land, ...setup }, 'survey-plan': { corrected_at } })
+    const noon = '2026-12-31T12:00:00Z'
+    expect(documentsChangeOf(steps({ details_changed_at: noon }, '2026-12-31T11:00:00Z'))).toEqual({ at: Date.parse(noon), land: change.land, corrected: true })
+    expect(documentsChangeOf(steps({ details_changed_at: noon, land_changed_at: '2026-12-31T12:00:01Z' }))?.corrected).toBeUndefined()
+    expect(documentsChangeOf(steps({}))).toBeNull()
   })
 
   it('takes a certificate saved before the rename as out of date, whatever words changed', () => {

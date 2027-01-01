@@ -6,7 +6,7 @@
       The Complete Survey Record is then made again, with the saved diagrams and working plan.
     </p>
 
-    <fieldset v-if="rows.length" class="mt-4">
+    <fieldset v-if="rows.length || checkDeed" class="mt-4">
       <legend class="legend">Diagram and deed numbers</legend>
       <div class="grid gap-3 sm:grid-cols-2">
         <div v-for="g in rows" :key="g.field">
@@ -20,7 +20,7 @@
           </p>
         </div>
       </div>
-      <SearchNumbers v-if="gaps.numbers.length && workingDirectory" :project-id="projectId" :working-directory="workingDirectory" :land="land ?? ''" :deed-no="numbers.deedOfTransferNo || deedNow" @use="takeDeed" />
+      <SearchNumbers v-if="(gaps.numbers.length || checkDeed) && workingDirectory" :project-id="projectId" :working-directory="workingDirectory" :land="land ?? ''" :deed-no="numbers.deedOfTransferNo || deedNow" @use="takeDeed" />
     </fieldset>
 
     <fieldset v-if="gaps.roads.length" class="mt-4">
@@ -62,6 +62,8 @@ const props = defineProps<{
   projectId: number; gaps: RecordGaps; remake: boolean
   /** The land's name and folder, for its searches, and the parent diagram's deed as entered. */
   land?: string; workingDirectory?: string; deedNow?: string
+  /** That deed is the permit's own: the searches are read to check it. */
+  checkDeed?: boolean
 }>()
 const emit = defineEmits<{ saved: [project: any] }>()
 
